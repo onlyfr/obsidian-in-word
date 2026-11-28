@@ -28,8 +28,7 @@ namespace ObsidianInWord.Launcher
     public sealed class Connection : IOfficeConnection
     {
         private CancellationTokenSource lifetime;
-        private readonly object launchLock = new object();
-        private DateTime lastLaunch;
+        private readonly EditorLaunch launch = new EditorLaunch();
         private const int Port = 49176;
         private static readonly string Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ObsidianInWord");
 
@@ -44,7 +43,13 @@ namespace ObsidianInWord.Launcher
         public void OnBeginShutdown(ref Array custom) { Stop(); }
         public void OnStartupComplete(ref Array custom) { }
         public void OnAddInsUpdate(ref Array custom) { }
-        private void Stop() { var source = Interlocked.Exchange(ref lifetime, null); if (source != null) source.Cancel(); }
+        private void Stop()
+        {
+            var source = Interlocked.Exchange(ref lifetime, null);
+            if (source == null) return;
+            source.Cancel();
+            launch.Dispose();
+        }
 
         private async Task Listen(CancellationToken token)
         {
@@ -114,20 +119,17 @@ namespace ObsidianInWord.Launcher
                     var ready = Ready(cert);
                     if (!ready)
                     {
-                        lock (launchLock)
+                        launch.StartIfNeeded(token, () => Ready(cert), () =>
                         {
-                            if ((DateTime.UtcNow-lastLaunch).TotalSeconds > 8 && !Ready(cert))
-                            {
-                                var exe = File.ReadAllText(Path.Combine(Settings,"launch-app")).Trim();
-                                Process.Start(new ProcessStartInfo(exe, "--from-word") { UseShellExecute = false })?.Dispose();
-                                lastLaunch = DateTime.UtcNow;
-                            }
-                        }
+                            var exe = File.ReadAllText(Path.Combine(Settings,"launch-app")).Trim();
+                            return Process.Start(new ProcessStartInfo(exe, "--from-word") { UseShellExecute = false });
+                        });
                         var watch = Stopwatch.StartNew();
                         while (watch.ElapsedMilliseconds < 8000 && !token.IsCancellationRequested)
                         {
                             ready = Ready(cert);
                             if (ready || token.WaitHandle.WaitOne(80)) break;
+                            if (launch.Exited) break;
                         }
                     }
                     if (!ready || token.IsCancellationRequested) { Reply(ssl,"503 Service Unavailable","",0); return; }

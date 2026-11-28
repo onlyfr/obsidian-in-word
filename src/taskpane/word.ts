@@ -1,3 +1,4 @@
+import { paragraphFormats } from "./paragraph-format";
 import { plainParagraphEdit, plainWordContent } from "./paragraph-edit";
 import { leftoverChecks } from "./markers";
 import type { MathOutputMode } from "../convert/mathimg";
@@ -140,7 +141,11 @@ export interface ReadResult {
 
 interface ParagraphBaseline {
   markdown: string;
-  paragraphs: {id: string; text: string}[];
+  paragraphs: {id: string; text: string; format?: string}[];
+}
+function snapshotParagraphs(items: Word.Paragraph[], xml: string) {
+  const formats = paragraphFormats(xml,items.map(p => p.text));
+  return items.map((p,i) => ({id:p.uniqueLocalId,text:p.text,format:formats[i]}));
 }
 let paragraphBaseline: ParagraphBaseline | undefined;
 
@@ -228,7 +233,7 @@ export async function readSelectionAsMarkdown(acceptResult: () => boolean = () =
     if (mathReport.unpaired)
       notes.push(`경고: 수식 ${mathReport.unpaired}개를 변환하지 못했습니다(표 안 등). 적용 시 중단됩니다`);
     return {markdown, notes, signature:regionSignature(paragraphs.map(p => p.text)),
-      baseline:supportsIds ? {markdown, paragraphs:paragraphs.map(p => ({id:p.uniqueLocalId,text:p.text}))} : undefined};
+      baseline:supportsIds ? {markdown, paragraphs:snapshotParagraphs(paragraphs,selOoxml.value)} : undefined};
   });
   if (acceptResult()) {
     lastRegion = result.signature;
@@ -274,7 +279,7 @@ export async function applyParagraphEdit(markdown: string): Promise<void> {
     p.load("text,tableNestingLevel,isListItem");
     const xml = p.getOoxml();
     await context.sync();
-    if (p.text !== original.text) throw new Error("Word에서 대상 문단이 바뀌었습니다. 다시 불러오세요.");
+    if (p.text !== original.text || (original.format !== undefined && paragraphFormats(xml.value,[p.text])[0] !== original.format)) throw new Error("Word에서 대상 문단이 바뀌었습니다. 다시 불러오세요.");
     if (!["Before","Equal"].includes(start.value) || !["After","Equal"].includes(end.value) ||
         !control.isNullObject || p.tableNestingLevel || p.isListItem || !plainWordContent(xml.value, original.text))
       throw new Error("전체가 선택된 일반 텍스트 문단만 부분 적용할 수 있습니다.");
@@ -301,6 +306,7 @@ export async function replaceSelectionWithMarkdown(
     const fields = supportsIds ? "items/text,items/uniqueLocalId" : "items/text";
     const sel0 = context.document.getSelection();
     sel0.load("isEmpty,text");
+    const initialXml = supportsIds ? sel0.getOoxml() : undefined;
     sel0.paragraphs.load(fields);
     await context.sync();
     if (sel0.isEmpty)
@@ -308,16 +314,19 @@ export async function replaceSelectionWithMarkdown(
         "선택 영역이 비어 있습니다 (커서만 있음). 바꿀 영역을 선택한 뒤 다시 누르세요 (방금 적용한 영역을 다시 선택하거나 '선택 영역 → 마크다운'으로 다시 불러오세요)",
       );
     // Copy the approved target before any confirmation or asynchronous math rendering.
-    const target = sel0.paragraphs.items.map(p => ({id:supportsIds ? p.uniqueLocalId : "", text:p.text}));
+    const target = initialXml ? snapshotParagraphs(sel0.paragraphs.items,initialXml.value) : sel0.paragraphs.items.map(p => ({id:"",text:p.text,format:undefined}));
     const selectedText = sel0.text;
     const sameIds = base && target.length === base.paragraphs.length &&
       target.every((p,i) => p.id === base.paragraphs[i].id);
     let warning: string | undefined;
     if (base) {
-      const previous = new Map(base.paragraphs.map(p => [p.id, p.text]));
-      const changed = target.findIndex(p => previous.has(p.id) && previous.get(p.id) !== p.text);
+      const previous = new Map(base.paragraphs.map(p => [p.id, p]));
+      const changed = target.findIndex(p => {
+        const old = previous.get(p.id);
+        return old && (old.text !== p.text || (old.format !== undefined && p.format !== undefined && old.format !== p.format));
+      });
       if (changed >= 0)
-        warning = `선택 영역의 ${changed+1}번째 문단 텍스트가 Word에서 바뀌었습니다. 전체를 적용하면 Word의 변경을 덮어씁니다. 다른 문단 한 곳만 편집했다면 취소 후 ‘한 문단만 적용’을 사용하세요. 전체를 바꿀까요?`;
+        warning = `선택 영역의 ${changed+1}번째 문단의 텍스트 또는 서식이 Word에서 바뀌었습니다. 전체를 적용하면 Word의 변경을 덮어씁니다. 다른 문단 한 곳만 편집했다면 취소 후 ‘한 문단만 적용’을 사용하세요. 전체를 바꿀까요?`;
     }
     if (!warning && ((base && !sameIds) || (lastRegion !== null && regionSignature(target.map(p => p.text)) !== lastRegion)))
       warning = "선택한 영역 또는 문단 구성이 달라졌습니다. 지금 선택한 영역 전체를 에디터 내용으로 바꿀까요?";
@@ -406,10 +415,12 @@ export async function replaceSelectionWithMarkdown(
     try {
       selection.load("text");
       selection.paragraphs.load(fields);
+      const finalXml = supportsIds ? selection.getOoxml() : undefined;
       await context.sync();
       const final = selection.paragraphs.items;
+      const formats = finalXml ? paragraphFormats(finalXml.value,final.map(p=>p.text)) : [];
       if (selection.text !== selectedText || final.length !== target.length ||
-          final.some((p,i) => p.text !== target[i].text || (supportsIds && p.uniqueLocalId !== target[i].id)))
+          final.some((p,i) => p.text !== target[i].text || (supportsIds && (p.uniqueLocalId !== target[i].id || formats[i] !== target[i].format))))
         throw new Error("적용을 준비하는 동안 Word 원문 또는 선택 영역이 바뀌었습니다. 다시 확인하세요.");
       const wholeParagraphs = startCmp.value === "Equal" && endCmp.value === "Equal";
       paragraphBaseline = undefined;
@@ -512,6 +523,7 @@ export async function replaceSelectionWithMarkdown(
 
       const after = context.document.getSelection();
       after.paragraphs.load(fields);
+      const afterXml = supportsIds ? after.getOoxml() : undefined;
       await context.sync();
       lastRegion = regionSignature(after.paragraphs.items.map((p) => p.text));
 
@@ -522,7 +534,7 @@ export async function replaceSelectionWithMarkdown(
         loaded,
         new Set([...placeholderIds(markdown), ...mathIds(markdown), ...mathImgIds(markdown), ...tableIds(markdown)]),
       );
-      if (supportsIds) paragraphBaseline = {markdown, paragraphs:after.paragraphs.items.map(p => ({id:p.uniqueLocalId,text:p.text}))};
+      if (afterXml) paragraphBaseline = {markdown, paragraphs:snapshotParagraphs(after.paragraphs.items,afterXml.value)};
       return { missing, notes: [...tableNotes, ...mathNotes, ...styleNotes] };
     } finally {
       prev.untrack();

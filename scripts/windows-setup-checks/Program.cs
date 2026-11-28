@@ -2,10 +2,44 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
+if (args.SequenceEqual(new[] {"--launch-fixture"}))
+{
+    Console.ReadLine();
+    return;
+}
+
 var checks = new List<string>();
 void Must(bool value, string message) { if (!value) throw new Exception(message); }
 void Throws(Action action) { try { action(); } catch { return; }throw new Exception("Expected refusal"); }
 void Test(string name, Action action) { action();checks.Add(name); }
+Test("concurrent opens start one editor and an exited editor can restart immediately", () => {
+    using var launch = new ObsidianInWord.Launcher.EditorLaunch();
+    var starts = 0;
+    System.Diagnostics.Process? child = null;
+    System.Diagnostics.Process Start()
+    {
+        starts++;
+        child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Environment.ProcessPath!, "--launch-fixture") {UseShellExecute=false,RedirectStandardInput=true})!;
+        return child;
+    }
+    void StopChild()
+    {
+        if (child == null || child.HasExited) return;
+        child.StandardInput.Close();
+        Must(child.WaitForExit(5000),"fixture process did not exit");
+    }
+    try
+    {
+        Parallel.For(0,8,_ => launch.StartIfNeeded(CancellationToken.None,() => false,Start));
+        Must(starts==1 && !launch.Exited,"duplicate editor launch");
+        StopChild();
+        Must(launch.Exited,"startup exit not observed");
+        launch.StartIfNeeded(CancellationToken.None,() => false,Start);
+        Must(starts==2 && !launch.Exited,"immediate retry blocked");
+    }
+    finally { StopChild(); }
+});
 const string path = "owned-manifest";
 SetupManager Manager(FakeStore store) => new(store, path, () => WordSetup.CreateCertificate(false));
 

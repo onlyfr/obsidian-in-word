@@ -28,4 +28,27 @@ try{
  await word.replaceSelectionWithMarkdown(draft,async()=>{await change(1,'Edited during confirmation');return true;});
 }catch(e){refusedLateEdit=String(e).includes('준비하는 동안');}
 must(refusedLateEdit && (await texts())[1]==='Edited during confirmation','late Word edit survives confirmation');
-return {lateEdit:true,exactText:true,independentEdit:true,conflict:true,identity:true};
+await reset('<p>First sentence</p><p>Second sentence</p>');
+const formatBase=await word.readSelectionAsMarkdown();
+const formatDraft=formatBase.markdown.replace('First sentence','Pane edit');
+const formatSecond=async(color)=>Word.run(async c=>{
+ const matches=c.document.body.search('Second');matches.load('items');await c.sync();
+ matches.items[0].font.color=color;await c.sync();
+});
+await formatSecond('#FF0000');
+let stylePrompt=false;
+try{await word.replaceSelectionWithMarkdown(formatDraft,async msg=>{stylePrompt=msg.includes('2번째 문단');return false;});}catch{}
+must(stylePrompt,'format-only change prompts on the correct paragraph');
+await word.applyParagraphEdit(formatDraft);
+await selectAll();
+let lateStyle=false,lateError='';
+try{await word.replaceSelectionWithMarkdown(formatDraft,async()=>{await formatSecond('#0000FF');return true;});}
+catch(e){lateError=String(e);lateStyle=lateError.includes('준비하는 동안');}
+must(lateStyle,'late format change survives confirmation '+lateError);
+await word.readSelectionAsMarkdown();
+await Word.run(async c=>{const first=c.document.body.paragraphs.getFirst();first.getRange('Content').font.bold=true;await c.sync();});
+let blockedStyle=false;
+try{await word.applyParagraphEdit(formatDraft.replace('Pane edit','Second draft'));}
+catch(e){blockedStyle=String(e).includes('바뀌었습니다');}
+must(blockedStyle,'partial edit leaves a bold-only change intact');
+return {format:true,lateEdit:true,exactText:true,independentEdit:true,conflict:true,identity:true};
