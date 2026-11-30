@@ -51,4 +51,38 @@ let blockedStyle=false;
 try{await word.applyParagraphEdit(formatDraft.replace('Pane edit','Second draft'));}
 catch(e){blockedStyle=String(e).includes('바뀌었습니다');}
 must(blockedStyle,'partial edit leaves a bold-only change intact');
+const selectRepeated=async()=> {
+ await reset('<p>Start same middle same end</p>');
+ await Word.run(async c=>{
+   const hits=c.document.body.search('same');hits.load('items');await c.sync();
+   hits.items[1].select();await c.sync();
+ });
+ return word.readSelectionAsMarkdown();
+};
+const boldRepeated=async index=>Word.run(async c=>{
+ const hits=c.document.body.search('same');hits.load('items');await c.sync();
+ hits.items[index].font.bold=true;await c.sync();
+});
+await selectRepeated();
+await boldRepeated(0);
+await word.replaceSelectionWithMarkdown('edited',async()=>{throw new Error('unexpected outside formatting warning');});
+must((await texts())[0]==='Start same middle edited end','outside edit permits replacing the selected occurrence');
+await selectRepeated();
+await boldRepeated(1);
+let insidePrompt=false;
+try{await word.replaceSelectionWithMarkdown('edited',async msg=>{insidePrompt=msg.includes('1번째 문단');return false;});}catch{}
+must(insidePrompt && (await texts())[0]==='Start same middle same end','inside formatting change prompts and preserves the selected occurrence');
+await reset('<p>Before first</p><p>last after</p>');
+await Word.run(async c=>{
+ const a=c.document.body.search('first'), b=c.document.body.search('last');
+ a.load('items');b.load('items');await c.sync();a.items[0].expandTo(b.items[0]).select();await c.sync();
+});
+await word.readSelectionAsMarkdown();
+await Word.run(async c=>{
+ const hit=c.document.body.search('last');hit.load('items');await c.sync();
+ hit.items[0].font.italic=true;await c.sync();
+});
+let boundaryPrompt=false;
+try{await word.replaceSelectionWithMarkdown('edit',async msg=>{boundaryPrompt=msg.includes('2번째 문단');return false;});}catch{}
+must(boundaryPrompt,'formatting at the clipped end of a multi-paragraph selection is protected');
 return {format:true,lateEdit:true,exactText:true,independentEdit:true,conflict:true,identity:true};

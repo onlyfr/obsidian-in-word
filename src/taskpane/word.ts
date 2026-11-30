@@ -143,8 +143,8 @@ interface ParagraphBaseline {
   markdown: string;
   paragraphs: {id: string; text: string; format?: string}[];
 }
-function snapshotParagraphs(items: Word.Paragraph[], xml: string) {
-  const formats = paragraphFormats(xml,items.map(p => p.text));
+function snapshotParagraphs(items: Word.Paragraph[], xml: string, selectedText: string) {
+  const formats = paragraphFormats(xml,items.map(p => p.text),selectedText);
   return items.map((p,i) => ({id:p.uniqueLocalId,text:p.text,format:formats[i]}));
 }
 let paragraphBaseline: ParagraphBaseline | undefined;
@@ -155,6 +155,7 @@ export async function readSelectionAsMarkdown(acceptResult: () => boolean = () =
     const loaded = await loadSidecar(context);
     const sidecar = loaded.sidecar;
     const selection = context.document.getSelection();
+    selection.load("text");
     const html = selection.getHtml();
 
     const supportsIds = Office.context.requirements.isSetSupported("WordApi", "1.6");
@@ -233,7 +234,7 @@ export async function readSelectionAsMarkdown(acceptResult: () => boolean = () =
     if (mathReport.unpaired)
       notes.push(`경고: 수식 ${mathReport.unpaired}개를 변환하지 못했습니다(표 안 등). 적용 시 중단됩니다`);
     return {markdown, notes, signature:regionSignature(paragraphs.map(p => p.text)),
-      baseline:supportsIds ? {markdown, paragraphs:snapshotParagraphs(paragraphs,selOoxml.value)} : undefined};
+      baseline:supportsIds ? {markdown, paragraphs:snapshotParagraphs(paragraphs,selOoxml.value,selection.text)} : undefined};
   });
   if (acceptResult()) {
     lastRegion = result.signature;
@@ -314,7 +315,7 @@ export async function replaceSelectionWithMarkdown(
         "선택 영역이 비어 있습니다 (커서만 있음). 바꿀 영역을 선택한 뒤 다시 누르세요 (방금 적용한 영역을 다시 선택하거나 '선택 영역 → 마크다운'으로 다시 불러오세요)",
       );
     // Copy the approved target before any confirmation or asynchronous math rendering.
-    const target = initialXml ? snapshotParagraphs(sel0.paragraphs.items,initialXml.value) : sel0.paragraphs.items.map(p => ({id:"",text:p.text,format:undefined}));
+    const target = initialXml ? snapshotParagraphs(sel0.paragraphs.items,initialXml.value,sel0.text) : sel0.paragraphs.items.map(p => ({id:"",text:p.text,format:undefined}));
     const selectedText = sel0.text;
     const sameIds = base && target.length === base.paragraphs.length &&
       target.every((p,i) => p.id === base.paragraphs[i].id);
@@ -418,7 +419,7 @@ export async function replaceSelectionWithMarkdown(
       const finalXml = supportsIds ? selection.getOoxml() : undefined;
       await context.sync();
       const final = selection.paragraphs.items;
-      const formats = finalXml ? paragraphFormats(finalXml.value,final.map(p=>p.text)) : [];
+      const formats = finalXml ? paragraphFormats(finalXml.value,final.map(p=>p.text),selection.text) : [];
       if (selection.text !== selectedText || final.length !== target.length ||
           final.some((p,i) => p.text !== target[i].text || (supportsIds && (p.uniqueLocalId !== target[i].id || formats[i] !== target[i].format))))
         throw new Error("적용을 준비하는 동안 Word 원문 또는 선택 영역이 바뀌었습니다. 다시 확인하세요.");
@@ -522,6 +523,7 @@ export async function replaceSelectionWithMarkdown(
       }
 
       const after = context.document.getSelection();
+      if (supportsIds) after.load("text");
       after.paragraphs.load(fields);
       const afterXml = supportsIds ? after.getOoxml() : undefined;
       await context.sync();
@@ -534,7 +536,7 @@ export async function replaceSelectionWithMarkdown(
         loaded,
         new Set([...placeholderIds(markdown), ...mathIds(markdown), ...mathImgIds(markdown), ...tableIds(markdown)]),
       );
-      if (afterXml) paragraphBaseline = {markdown, paragraphs:snapshotParagraphs(after.paragraphs.items,afterXml.value)};
+      if (afterXml) paragraphBaseline = {markdown, paragraphs:snapshotParagraphs(after.paragraphs.items,afterXml.value,after.text)};
       return { missing, notes: [...tableNotes, ...mathNotes, ...styleNotes] };
     } finally {
       prev.untrack();
