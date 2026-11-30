@@ -10,7 +10,8 @@ function property(el: Element): unknown {
 
 function properties(el: Element, container: string, allowed: Set<string>): string {
   const props = Array.from(el.children).find(child => child.namespaceURI === w && child.localName === container);
-  return JSON.stringify(Array.from(props?.children ?? []).filter(p => p.namespaceURI === w && allowed.has(p.localName))
+  if (!props) return "[]";
+  return JSON.stringify(Array.from(props.children).filter(p => p.namespaceURI === w && allowed.has(p.localName))
     .sort((a,b) => a.localName.localeCompare(b.localName)).map(property));
 }
 
@@ -18,10 +19,26 @@ function properties(el: Element, container: string, allowed: Set<string>): strin
 export function paragraphFormats(xml: string, texts: string[]): (string | undefined)[] {
   const doc = new DOMParser().parseFromString(xml,"application/xml");
   const body = doc.getElementsByTagNameNS(w,"body")[0];
-  const rows = Array.from(body?.getElementsByTagNameNS(w,"p") ?? []).map(p => {
+  const formats: (string | undefined)[] = Array(texts.length).fill(undefined);
+  if (!body) return formats;
+  // Word exposes text-box contents as a separate story, even when the XML
+  // embeds them inside an ordinary body paragraph. Table cells stay in order.
+  const walk = doc.createTreeWalker(body,NodeFilter.SHOW_ELEMENT,{
+    acceptNode(node) {
+      const el = node as Element;
+      if (el.namespaceURI !== w) return NodeFilter.FILTER_SKIP;
+      if (el.localName === "txbxContent") return NodeFilter.FILTER_REJECT;
+      return el.localName === "p" || el.localName === "r" ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    },
+  });
+  let element = walk.nextNode() as Element | null;
+  for (let i = 0; i < texts.length && element; i++) {
+    const p = element;
+    if (p.localName !== "p") break;
     let text = "", previous: string | undefined;
     const spans: [number,string][] = [];
-    for (const run of Array.from(p.getElementsByTagNameNS(w,"r"))) {
+    while ((element = walk.nextNode() as Element | null) && element.localName === "r") {
+      const run = element;
       const value = Array.from(run.children).filter(el => el.namespaceURI === w && el.localName === "t")
         .map(el => el.textContent).join("");
       if (!value) continue;
@@ -30,9 +47,7 @@ export function paragraphFormats(xml: string, texts: string[]): (string | undefi
       previous = style;
       text += value;
     }
-    return {text, format:JSON.stringify([properties(p,"pPr",paragraphProperties),spans])};
-  });
-  // A selection beginning inside a paragraph may export only part of its text.
-  // Avoid attaching its formatting to another paragraph with the same content.
-  return texts.map((text,i) => rows[i]?.text === text ? rows[i].format : undefined);
+    if (text === texts[i]) formats[i] = JSON.stringify([properties(p,"pPr",paragraphProperties),spans]);
+  }
+  return formats;
 }
