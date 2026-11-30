@@ -1,0 +1,23 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Obsidian in Word" Manufacturer="onlyfr" Version="$(var.ProductVersion)"
+           UpgradeCode="128AEF02-66BA-466F-8A11-38C5D045342D" Language="1042" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="더 최신 버전의 Obsidian in Word가 설치되어 있습니다." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="AppDirectory" Name="ObsidianInWord">
+          <Component Id="Application" Guid="D47890E4-8985-4471-A1F2-E530D1094634">
+            <File Id="AppExe" Source="$(var.AppExe)" Name="ObsidianInWord.exe" />
+            <RegistryValue Root="HKCU" Key="Software\onlyfr\ObsidianInWord\Installer"
+                           Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveAppDirectory" On="uninstall" />
+            <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Obsidian in Word"
+                      Target="[#AppExe]" WorkingDirectory="AppDirectory" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Main" Title="Obsidian in Word"><ComponentRef Id="Application" /></Feature>
+  </Package>
+</Wix>

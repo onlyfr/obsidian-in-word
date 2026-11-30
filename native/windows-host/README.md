@@ -39,3 +39,14 @@ dotnet publish native/windows-host/ObsidianInWord.csproj -c Release -r win-x64 -
 `python scripts/windows-host/run.py`는 기존 신뢰된 Office 개발 인증서를 쓰는 외부 시험 호스트로 실제 번들 UI와 소유한 Word 문서를 검사한다. 제품 EXE에는 시험 RPC/임의 코드 실행 엔드포인트가 없다. 현재 사용자 인증서 신뢰를 변경하지 않으며 시험 등록은 고유 ID로 만든 후 정리한다.
 
 `dotnet run --project scripts/windows-setup-checks/WindowsHostChecks.csproj -c Release`는 실제 인증서 프로필과 설치·갱신·취소/실패·해제·동시 작업·종료를 격리된 저장소에서 검사한다. 개인 키는 시험에서 비영구 방식으로 생성하며 Windows 신뢰 저장소나 실제 제품 등록을 바꾸지 않는다. CI에서도 실행한다. 실제 Windows 신뢰 확인 창/첫 사용자 설정 UI는 별도 확인 항목이다.
+
+## Windows 설치 패키지 개발 검증
+
+Windows 빌드는 자체 포함 EXE로 현재 사용자용 MSI를 생성한다. 패키지는 사용자 프로그램 폴더에 EXE를 두고 시작 메뉴에 바로 가기를 만든다. Word 연결 설정은 앱에서 수행한다. CI에서 MSI를 다시 풀어 설치 범위·버전·업그레이드 ID와 EXE 해시를 확인한다. 사용자에게 제공하는 다운로드는 기존 ZIP이며, MSI 서명·업데이트 배포와 새 사용자 설치 시험은 후속이다.
+
+로컬에서는 PowerShell 7.3 이상에서 다음 명령을 실행한다. 예시 버전은 패키징 시험용이다.
+
+```powershell
+dotnet tool install wix --version 5.0.2 --tool-path test-docs/installer-tools
+./native/windows-installer/build.ps1 -Wix test-docs/installer-tools/wix.exe -AppExe test-docs/windows-app/publish/ObsidianInWord.exe -ProductVersion 0.1.0 -OutputDirectory test-docs/msi-build
+```
