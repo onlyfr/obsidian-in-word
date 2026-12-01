@@ -31,6 +31,18 @@ DOM helpers (`createEl`, `createDiv`, `el.addClass`, `el.empty`, `node.win`, ...
 (always source mode) and `editorInfoField` state fields, `renderMath`/`loadMathJax` fallbacks (LaTeX source as text).
 Plugin math rendering and concealment are described below. Vim integration and general vault filesystem access are outside the supported scope.
 
+### Word 작업창 스니펫 회귀 검사 (Latex Suite 1.14.5)
+
+`npm run test:word -- --community-web-only`는 공개 릴리스를 새로 내려받아 켠 뒤 작업창의 실제 CodeMirror 키·문자 입력 처리기를 호출한다. 테스트 문서에서 다음 결과를 확인한다.
+
+- `mk` 인라인 수식과 커서 위치, 빈 줄과 문장 뒤의 `dm` 블록 수식.
+- `//` 분수의 분자 입력 → Tab → 분모 입력, 분자 안에 `sq` 중첩, 수식 밖에서는 `sq` 그대로 유지.
+- `3rt` n제곱근, `@a` 그리스 문자, `par2` 이계 편도함수.
+- `pmat` 행렬 생성과 셀 구분자 입력, `align`의 aligned 환경 생성.
+- `tayl` 테일러 전개에서 연결된 함수 이름 동시 교체, 선택한 TeX에 `S`를 적용한 뒤 Ctrl+Z로 원문 복원.
+
+이 검사의 범위는 작업창 에디터다. 물리 키보드 배열·IME, 사용자 정의 스니펫, Word 본문 렌더링은 별도의 검증 대상이다.
+
 ## Math rendering (`loadMathJax` / `renderMath` / `finishRenderMath`)
 
 - `renderMath(source, display)` returns `span.math.math-inline` / `div.math.math-block` (+ `is-loaded`) containing native

@@ -1,11 +1,12 @@
 // Development-only test entry point. It is not referenced by the production task pane or build.
+import {EditorView} from '@codemirror/view';
 import * as word from '../../src/taskpane/word';
 import * as equations from '../../src/convert/equations';
 import * as sidecar from '../../src/convert/sidecar';
 import * as obsidian from '../../src/convert/obsidian';
 import * as mathimg from '../../src/convert/mathimg';
 
-Object.assign(globalThis, {word, equations, sidecar, obsidian, mathimg});
+Object.assign(globalThis, {word, equations, sidecar, obsidian, mathimg, EditorView});
 const status = document.getElementById('status')!;
 async function send(value: unknown) {
   await fetch('/__test/result', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(value)});
