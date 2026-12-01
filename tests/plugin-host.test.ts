@@ -121,7 +121,7 @@ import { MarkdownView } from "../src/plugins/host";
 
 describe("Editor shim and command running", () => {
   const makeEditor = (doc: string) => {
-    const view = new EditorView({ doc, parent: document.body });
+    const view = new EditorView({ doc, extensions: [EditorState.allowMultipleSelections.of(true)], parent: document.body });
     return { view, editor: new ObsidianEditor(view) };
   };
 
@@ -138,6 +138,21 @@ describe("Editor shim and command running", () => {
     editor.replaceRange("W", { line: 1, ch: 0 }, { line: 1, ch: 1 });
     expect(editor.getRange({ line: 1, ch: 0 }, { line: 1, ch: 5 })).toBe("World");
     expect(editor.offsetToPos(editor.posToOffset({ line: 1, ch: 2 }))).toEqual({ line: 1, ch: 2 });
+  });
+
+  it("preserves multiple plugin selections and clips positions at document boundaries", () => {
+    const {editor,view} = makeEditor("one\ntwo");
+    try {
+      editor.setLine(1,"next");
+      editor.setSelections([{anchor:{line:0,ch:3},head:{line:0,ch:0}}, {anchor:{line:1,ch:4}}],1);
+      expect(editor.getCursor()).toEqual({line:1,ch:4});
+      expect(editor.listSelections()[0].head.ch).toBe(0);
+      expect(editor.somethingSelected()).toBe(true);
+      editor.replaceSelection("!");
+      expect(editor.getValue()).toBe("!\nnext!");
+      expect(editor.posToOffset({line:1,ch:-2})).toBe(2);
+      expect(editor.offsetToPos(100)).toEqual({line:1,ch:5});
+    } finally { view.destroy(); }
   });
 
   const editorPlugin = `

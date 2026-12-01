@@ -13,10 +13,11 @@ export class ObsidianEditor {
   posToOffset(pos: EditorPosition): number {
     const doc = this.cm.state.doc;
     const line = doc.line(Math.min(Math.max(pos.line + 1, 1), doc.lines));
-    return line.from + Math.min(pos.ch, line.length);
+    return line.from + Math.max(0, Math.min(pos.ch, line.length));
   }
   offsetToPos(offset: number): EditorPosition {
-    const line = this.cm.state.doc.lineAt(Math.min(Math.max(offset, 0), this.cm.state.doc.length));
+    offset = Math.min(Math.max(offset, 0), this.cm.state.doc.length);
+    const line = this.cm.state.doc.lineAt(offset);
     return { line: line.number - 1, ch: offset - line.from };
   }
 
@@ -38,6 +39,10 @@ export class ObsidianEditor {
   getLine(n: number) {
     return this.cm.state.doc.line(n + 1).text;
   }
+  setLine(n: number, text: string) {
+    const line = this.cm.state.doc.line(n + 1);
+    this.cm.dispatch({ changes: { from: line.from, to: line.to, insert: text } });
+  }
   getRange(from: EditorPosition, to: EditorPosition) {
     return this.cm.state.doc.sliceString(this.posToOffset(from), this.posToOffset(to));
   }
@@ -49,7 +54,7 @@ export class ObsidianEditor {
     return this.cm.state.sliceDoc(r.from, r.to);
   }
   somethingSelected() {
-    return !this.cm.state.selection.main.empty;
+    return this.cm.state.selection.ranges.some(range => !range.empty);
   }
   replaceSelection(text: string) {
     this.cm.dispatch(this.cm.state.replaceSelection(text));
@@ -65,6 +70,11 @@ export class ObsidianEditor {
   }
   setSelection(anchor: EditorPosition, head: EditorPosition = anchor) {
     this.cm.dispatch({ selection: EditorSelection.single(this.posToOffset(anchor), this.posToOffset(head)) });
+  }
+  setSelections(ranges: {anchor: EditorPosition; head?: EditorPosition}[], main = 0) {
+    const selections = ranges.map(({anchor, head = anchor}) =>
+      EditorSelection.range(this.posToOffset(anchor), this.posToOffset(head)));
+    this.cm.dispatch({selection: EditorSelection.create(selections, main)});
   }
   listSelections() {
     return this.cm.state.selection.ranges.map((r) => ({ anchor: this.offsetToPos(r.anchor), head: this.offsetToPos(r.head) }));

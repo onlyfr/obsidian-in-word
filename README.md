@@ -4,6 +4,8 @@ Windows용 Microsoft Word에서 선택한 문단을 **Obsidian 스타일 마크�
 
 ## Windows에서 시작하기
 
+MSI 설치 없이 휴대용 ZIP으로 사용할 수 있습니다. EXE를 계속 둘 폴더에 풀고 처음 한 번 **Word 연결 설정**을 누르세요. 이 설정은 Word가 작업창을 찾고 로컬 앱에 연결하는 데 필요합니다.
+
 1. [Windows 빌드 목록](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml)에서 성공한 최신 `main` 실행을 열고 **Artifacts → windows-app**을 다운로드합니다. 다운로드 항목을 보려면 GitHub 로그인이 필요할 수 있습니다.
 2. 다운로드한 압축을 풉니다. 안에 있는 `obsidian-in-word-windows.zip`도 풀고 **ObsidianInWord.exe**를 실행합니다.
 3. 앱에서 **Word 연결 설정**을 누릅니다. 처음 한 번 현재 Windows 사용자에게 로컬 연결용 인증서와 Word 추가 기능을 등록합니다. 인증서 신뢰 확인창이 뜨면 내용을 확인하세요.

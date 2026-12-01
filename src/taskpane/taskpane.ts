@@ -48,6 +48,7 @@ const appearance=(options:EditorPreferences)=>[
   EditorView.theme({"&":{fontSize:`${options.fontSize}px`}}),
 ];
 const extensions = [
+  EditorState.allowMultipleSelections.of(true),
   wordObjectLabels,
   editorOptions.of(appearance(preferences)),
   history(),

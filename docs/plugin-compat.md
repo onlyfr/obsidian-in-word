@@ -6,11 +6,12 @@
 ## 계층
 1. **로더** (`src/plugins/host.ts`, 구현됨): `main.js`를 `module/exports/require` 샌드박스 함수로 실행한다. `obsidian`과 `@codemirror/*`, `@lezer/*`는 번들에 포함된 동일 모듈을 주입한다(플러그인이 자체 복사본을 쓰면 CM6 `instanceof` 검사가 깨지므로 반드시 공유).
 2. **Obsidian API 흉내** (구현됨, 최소): `Plugin`, `Component`, `Notice`, `Platform`, `TFile/TFolder`, `debounce`, `app.workspace/vault/metadataCache` 일부. 구현하지 않은 API는 호출되어도 죽지 않고 **호환성 보고서**에 기록된다.
-3. **에디터 연결** (구현됨, 실기 검증 전): `registerEditorExtension`으로 모은 확장과 명령 단축키를 작업창 CM6 에디터의 `Compartment`에 넣는다. `workspace.updateOptions()`가 호출되면 다시 읽는다. (`src/taskpane/plugins-ui.ts`)
+3. **에디터 연결** (구현됨, 작업창에서 검증): `registerEditorExtension`으로 모은 확장과 명령 단축키를 작업창 CM6 에디터의 `Compartment`에 넣는다. `workspace.updateOptions()`가 호출되면 다시 읽는다. (`src/taskpane/plugins-ui.ts`)
 4. **편집 API** (구현됨): `editorCallback`/`editorCheckCallback`에 넘기는 `Editor`(`getValue`, `getSelection`, `replaceSelection`, `getCursor`, `replaceRange`, `cm` = `EditorView` 등, `src/plugins/editor.ts`)와 `MarkdownView` 대역. `workspace.getActiveViewOfType(MarkdownView)`는 작업창의 단일 에디터를 돌려준다.
-5. **UI** (일부 구현): 플러그인 파일(manifest.json + main.js [+ styles.css]) 불러오기, IndexedDB 저장, 켜기/끄기/삭제, 호환성 보고서 표시, 명령 실행 목록과 단축키. **미구현**: 설정 탭(`PluginSettingTab`/`Setting`) 렌더링, 플러그인 업데이트.
+   여러 위치를 동시에 편집하는 명령은 `setSelections`로 커서·역방향 선택·주 선택을 설정할 수 있으며, 줄 단위 명령은 `setLine`을 사용할 수 있다.
+5. **UI** (일부 구현): 플러그인 파일(manifest.json + main.js [+ styles.css]) 불러오기, IndexedDB 저장, 켜기/끄기/삭제, 호환성 보고서 표시, 명령 실행 목록과 단축키. 플러그인 설정 탭 렌더링과 공개 릴리스 다운로드를 지원한다.
 
-## 실제 번들 분석 (Latex Suite 1.14.1, 정적 분석만 수행)
+## Latex Suite 1.14.1 번들 분석과 실제 작업창 검증
 - 외부 모듈: `@codemirror/{view,state,language,commands,autocomplete,search,lint}`, `@lezer/{common,lr,highlight}`, `obsidian`. 모두 주입 가능.
 - Node 내장 모듈 `fs`/`path`/`os`는 `Platform.isDesktop`일 때만 쓰인다 → 브라우저 애드인에서는 `isDesktop=false`로 두어 경로를 피한다.
 - 사용하는 Obsidian API: `Plugin.registerEditorExtension/addCommand/addSettingTab/loadData/saveData`, `editorCheckCallback`, `Notice`, `TFile/TFolder`, `Platform`, `debounce`, `app.workspace.{onLayoutReady,updateOptions,getActiveFile}`, `app.vault.{getAbstractFileByPath,config}`.
@@ -28,7 +29,7 @@ Loading it in the real Word task pane needed these generic shims (all covered by
 a minimal `window.i18next`, `activeDocument`/`activeWindow`, Obsidian's prototype extensions (`String#contains`, ...),
 DOM helpers (`createEl`, `createDiv`, `el.addClass`, `el.empty`, `node.win`, ...), the `editorLivePreviewField`
 (always source mode) and `editorInfoField` state fields, `renderMath`/`loadMathJax` fallbacks (LaTeX source as text).
-Not available: MathJax rendering, live-preview conceal, vim integration, files/vault access.
+Plugin math rendering and concealment are described below. Vim integration and general vault filesystem access are outside the supported scope.
 
 ## Math rendering (`loadMathJax` / `renderMath` / `finishRenderMath`)
 
