@@ -12,11 +12,12 @@ $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).In
 $deadline = [DateTime]::UtcNow.AddSeconds(20)
 do {
     $settings = Find-Name '설정'
-    $ready = Find-Name '네이티브 편집기 시험 · Word 문서 연결은 다음 단계입니다.'
+    $ready = Find-Name "본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요."
     if ($settings -and $ready) { break }
     Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$ready -or !$settings) { throw 'Local editor did not finish loading.' }
+function Press-Button($settings) {
 $invoke=$null
 if ($settings.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) { $invoke.Invoke() }
 else {
@@ -25,6 +26,21 @@ else {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 }
+}
+$read=Find-Name '선택한 문단 읽기'
+do { $read=Find-Name '선택한 문단 읽기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
+if (!$read.Current.IsEnabled -or $read.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {throw 'Read button unavailable'}
+Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
+[void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+$deadline=[DateTime]::UtcNow.AddSeconds(8)
+do {
+    $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
+    $found=$nodes | Where-Object {$_.Current.Name.Contains('normal **bold** end')}
+    if ($found) {break}
+    Start-Sleep -Milliseconds 200
+} while([DateTime]::UtcNow -lt $deadline)
+if (!$found) { throw 'Expected formatted Markdown was not observed' }
+Press-Button $settings
 Start-Sleep -Milliseconds 300
 if (!(Find-Name '커뮤니티 플러그인')) { throw 'Community plugins tab unavailable.' }
-Write-Output 'PASS: native Word ribbon, local WebView2 editor, community settings'
+Write-Output 'PASS: native Word ribbon, formatted selection read, local editor and community settings'

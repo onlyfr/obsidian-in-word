@@ -24,10 +24,11 @@ namespace ObsidianInWord.NativePane
             if (factory == null) return;
             if (pane != null)
             {
-                try { pane.Visible = true; return; }
+                try { if (Equals(pane.Window,(object)control.Context)) { pane.Visible = true; return; } }
                 catch (COMException) { pane = null; }
             }
             pane = factory.CreateCTP("ObsidianInWord.NativeEditorControl","Obsidian in Word",(object)control.Context);
+            ((EditorControl)pane.ContentControl).OwnerWindow = (object)control.Context;
             pane.Width = 380;
             pane.Visible = true;
         }
@@ -41,7 +42,29 @@ namespace ObsidianInWord.NativePane
     [ProgId("ObsidianInWord.NativeEditorControl"), ComVisible(true), Guid("76BB8C3A-746A-4C5D-A9EC-6066B73F4C8A"), ClassInterface(ClassInterfaceType.AutoDispatch)]
     public sealed class EditorControl : UserControl
     {
+        internal object OwnerWindow { private get; set; }
         private bool started;
+        private readonly Button read = new Button {Text="선택한 문단 읽기", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
+        public EditorControl() { Controls.Add(read); }
+        private void ReadSelection(CoreWebView2 core)
+        {
+            if (core.Source != "https://editor.oiw.invalid/index.html") return;
+            object result;
+            try
+            {
+                dynamic window = OwnerWindow;
+                dynamic range = window.Selection.Range.Duplicate;
+                if (range.Start == range.End || range.End-range.Start > 16000 || range.StoryType != 1 ||
+                    range.Paragraphs.Count != 1 || range.Tables.Count != 0 || range.InlineShapes.Count != 0)
+                    throw new InvalidOperationException("본문에서 일반 문단 한 곳의 텍스트를 선택하세요.");
+                string text = range.Text;
+                string xml = range.WordOpenXML;
+                if (xml.Length > 2000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
+                result = new {kind="selection", text=text.TrimEnd('\r'), xml};
+            }
+            catch (Exception error) { result=new {kind="read-error", message=error.Message}; }
+            core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));
+        }
         protected override async void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -57,7 +80,10 @@ namespace ObsidianInWord.NativePane
                 if (IsDisposed || web.IsDisposed) return;
                 var core = web.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed=false;
-                core.Settings.IsWebMessageEnabled=false;
+                core.Settings.IsWebMessageEnabled=true;
+                read.BringToFront();
+                core.NavigationCompleted += (_,args) => read.Enabled=args.IsSuccess;
+                read.Click += (_,args) => ReadSelection(core);
                 core.SetVirtualHostNameToFolderMapping("editor.oiw.invalid",folder,CoreWebView2HostResourceAccessKind.DenyCors);
                 core.NavigationStarting += (_,args) => { if (!Uri.TryCreate(args.Uri,UriKind.Absolute,out var uri) || uri.GetLeftPart(UriPartial.Authority)!="https://editor.oiw.invalid") args.Cancel=true; };
                 core.NewWindowRequested += (_,args) => args.Handled=true;

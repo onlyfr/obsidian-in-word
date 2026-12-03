@@ -27,9 +27,8 @@ export interface NativeBodyHost {
   transition(change: NativeTransition): Promise<{code: number}>;
 }
 
-/** Narrow native format reader. Refuse runs/objects this phase cannot reproduce. No Office.js dependency. */
-export function nativeBodyBlock(snapshot: NativeBodySnapshot): BodyBlock {
-  const doc = new DOMParser().parseFromString(snapshot.xml, "application/xml");
+export function readNativeParagraph(xml:string, expected:string, mode:"source"|"rendered" = "rendered") {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("본문 OOXML을 읽을 수 없습니다");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
   const paragraphs = body?.getElementsByTagNameNS(W,"p");
@@ -61,13 +60,13 @@ export function nativeBodyBlock(snapshot: NativeBodySnapshot): BodyBlock {
     if (["pPr","proofErr"].includes(runNode.localName)) continue;
     if (runNode.localName !== "r") throw new Error("필드·책갈피·객체가 있는 문단은 아직 편집하지 않습니다");
     const own = child(runNode,"rPr");
-    if (snapshot.mode !== "source" && own && Array.from(own.children).some(p => ["u","vertAlign","dstrike","highlight","shd","vanish"].includes(p.localName)))
+    if (mode !== "source" && own && Array.from(own.children).some(p => ["u","vertAlign","dstrike","highlight","shd","vanish"].includes(p.localName)))
       throw new Error("이 run의 서식은 네이티브 편집 실험에서 아직 보존하지 못합니다");
     const props = [...paragraphProperties,...styleProperties(child(own,"rStyle")?.getAttributeNS(W,"val") ?? ""),...(own ? [own] : [])];
     let text = "";
     for (const part of Array.from(runNode.children)) {
       if (part.localName === "rPr") continue;
-      if (snapshot.mode === "source" && part.namespaceURI === W && ["tab","br"].includes(part.localName)) {text += part.localName === "tab" ? "\t" : "\v"; continue;}
+      if (mode === "source" && part.namespaceURI === W && ["tab","br"].includes(part.localName)) {text += part.localName === "tab" ? "\t" : "\v"; continue;}
       if (part.namespaceURI !== W || part.localName !== "t") throw new Error("여러 줄·특수 run은 아직 편집하지 않습니다");
       text += part.textContent ?? "";
     }
@@ -80,7 +79,13 @@ export function nativeBodyBlock(snapshot: NativeBodySnapshot): BodyBlock {
     if (on(props,"b")) run = `<strong>${run}</strong>`;
     html += run;
   }
-  if (visible !== snapshot.text) throw new Error("네이티브 문단 스냅샷의 텍스트가 일치하지 않습니다");
+  if (visible !== expected) throw new Error("네이티브 문단 스냅샷의 텍스트가 일치하지 않습니다");
+  return {body,visible,html};
+}
+
+/** Narrow native format reader. Refuse runs/objects this phase cannot reproduce. No Office.js dependency. */
+export function nativeBodyBlock(snapshot: NativeBodySnapshot): BodyBlock {
+  const {body,visible,html} = readNativeParagraph(snapshot.xml,snapshot.text,snapshot.mode);
   const key = snapshot.key;
   if (!/^[a-zA-Z0-9-]{1,64}$/.test(key) || !["source","rendered"].includes(snapshot.mode)) throw new Error("잘못된 네이티브 블록 ID/모드");
   return {key,mode:snapshot.mode,text:visible,html:`<p>${html}</p>`,style:snapshot.style,

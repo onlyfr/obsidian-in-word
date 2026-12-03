@@ -133,7 +133,25 @@ async function run(label: string, fn: () => Promise<string[] | false | void>) {
 
 if (nativeEditor) {
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
-  setStatus("네이티브 편집기 시험 · Word 문서 연결은 다음 단계입니다.");
+  setStatus("본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요.");
+  const nativeWindow = window as unknown as Window & {chrome:{webview:EventTarget}};
+  nativeWindow.chrome.webview.addEventListener("message", async event => {
+    const data = (event as MessageEvent).data;
+    if (data?.kind === "read-error") { setStatus(data.message); return; }
+    if (data?.kind !== "selection" || busy) return;
+    await run("불러오기", async () => {
+      const draft = view.state.doc;
+      if (!draft.eq(syncedDoc)) {
+        const {askConfirm} = await import("./confirm");
+        if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
+      }
+      const [{readNativeParagraph},{inlineBodyCodec}] = await Promise.all([import("../body/native-port"),import("../body/inline-codec")]);
+      const paragraph = readNativeParagraph(data.xml,data.text);
+      const markdown = inlineBodyCodec.markdown("<p>"+paragraph.html+"</p>");
+      if (!view.state.doc.eq(draft)) return false;
+      setDoc(markdown);
+    });
+  });
 } else Office.onReady((info) => {
   if (info.host !== Office.HostType.Word) {
     setStatus("Word에서만 동작합니다.");
