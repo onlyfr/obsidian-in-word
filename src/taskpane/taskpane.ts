@@ -12,6 +12,7 @@ document.getElementById('app-build')!.textContent='앱 빌드 '+(typeof __APP_BU
 
 // Heavy parts are separate chunks loaded after the first paint: the markdown language support (pulls in the
 // HTML/JS/CSS parsers), the converters + Word glue (`./word`) and the plugin subsystem (`./plugins-ui`).
+const nativeEditor = !!document.querySelector('meta[name="oiw-native-pane"]');
 const loadWord = () => import("./word");
 
 const status = document.getElementById("status")!;
@@ -94,7 +95,7 @@ const afterPaint = () => {
       const message=`플러그인 초기화 실패: ${(e as Error).message}`;
       document.getElementById("plugin-loading")!.textContent=message;setStatus(message);
     });
-  loadWord().catch(() => {
+  if (!nativeEditor) loadWord().catch(() => {
     /* retried on the first click; the error is shown there */
   });
 };
@@ -130,7 +131,10 @@ async function run(label: string, fn: () => Promise<string[] | false | void>) {
   }
 }
 
-Office.onReady((info) => {
+if (nativeEditor) {
+  for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
+  setStatus("네이티브 편집기 시험 · Word 문서 연결은 다음 단계입니다.");
+} else Office.onReady((info) => {
   if (info.host !== Office.HostType.Word) {
     setStatus("Word에서만 동작합니다.");
     return;

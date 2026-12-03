@@ -14,3 +14,6 @@ scripts/windows-setup-checks/obj/
 __pycache__/
 native/word-launcher/bin/
 native/word-launcher/obj/
+dist-native/
+native/word-addin/bin/
+native/word-addin/obj/

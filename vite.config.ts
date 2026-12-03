@@ -7,11 +7,14 @@ const https =
     ? { key: readFileSync("certs/localhost.key"), cert: readFileSync("certs/localhost.crt") }
     : undefined;
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  plugins: mode === "word-native" ? [{name:"native-editor-entry",transformIndexHtml(html: string) {
+    return html.replace('<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>','<meta name="oiw-native-pane" content="1">');
+  }}] : [],
   define:{__APP_BUILD__:JSON.stringify(process.env.GITHUB_SHA?.slice(0,8)??'local')},
   root: "src/taskpane",
   base: "./",
-  build: { outDir: "../../dist", emptyOutDir: true },
+  build: { outDir: mode === "word-native" ? "../../dist-native" : "../../dist", emptyOutDir: true },
   server: { port: 3000, https },
   test: { root: ".", include: ["tests/**/*.test.ts"], environment: "jsdom" },
-});
+}));

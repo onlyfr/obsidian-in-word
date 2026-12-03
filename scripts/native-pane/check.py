@@ -1,0 +1,56 @@
+"""Temporarily register the native prototype in HKCU for an owned, blank desktop Word instance."""
+from contextlib import ExitStack
+from pathlib import Path
+import subprocess
+import winreg
+
+import win32com.client
+
+repo = Path(__file__).resolve().parents[2]
+dll = repo / "native/word-addin/bin/Release/net48/ObsidianInWord.NativePane.dll"
+assert dll.exists() and (dll.parent / "editor/index.html").exists()
+for process in ("WINWORD.EXE", "ObsidianInWord.exe"):
+    if process.lower().encode() in subprocess.check_output(["tasklist", "/fi", "imagename eq " + process]).lower():
+        raise SystemExit("Close Word and the companion before this owned-fixture test.")
+
+with ExitStack() as cleanup:
+    def create(path, values):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path):
+                raise RuntimeError("Test registration already exists: " + path)
+        except FileNotFoundError:
+            pass
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+            cleanup.callback(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, path)
+            for name, value in values.items():
+                kind = winreg.REG_DWORD if isinstance(value, int) else winreg.REG_SZ
+                winreg.SetValueEx(key, name, 0, kind, value)
+
+    for name, cls, guid in (
+        ("NativePane", "Addin", "{EA0FD484-E7CD-4CBE-BA43-C3379B613B9C}"),
+        ("NativeEditorControl", "EditorControl", "{76BB8C3A-746A-4C5D-A9EC-6066B73F4C8A}"),
+    ):
+        prog = "ObsidianInWord." + name
+        base = "Software\\Classes\\CLSID\\" + guid
+        create(base, {"": prog})
+        create(base + "\\InprocServer32", {"": "mscoree.dll", "CodeBase": dll.as_uri(),
+               "Class": "ObsidianInWord.NativePane." + cls, "ThreadingModel": "Both",
+               "Assembly": "ObsidianInWord.NativePane, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+               "RuntimeVersion": "v4.0.30319"})
+        create(base + "\\ProgId", {"": prog})
+        if name == "NativeEditorControl":
+            create(base + "\\Control", {})
+        create("Software\\Classes\\" + prog, {"": prog})
+        create("Software\\Classes\\" + prog + "\\CLSID", {"": guid})
+    create(r"Software\Microsoft\Office\Word\Addins\ObsidianInWord.NativePane",
+           {"LoadBehavior": 3, "FriendlyName": "Obsidian native pane prototype"})
+    word = win32com.client.DispatchEx("Word.Application")
+    try:
+        word.Visible = True
+        doc = word.Documents.Add()
+        subprocess.run(["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
+                        str(doc.ActiveWindow.Hwnd)], check=True, timeout=45)
+        assert doc.Content.Text == "\r"
+        assert b"obsidianinword.exe" not in subprocess.check_output(["tasklist","/fi","imagename eq ObsidianInWord.exe"]).lower()
+    finally:
+        word.Quit(0)
