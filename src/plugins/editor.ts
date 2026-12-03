@@ -79,6 +79,10 @@ export class ObsidianEditor {
   listSelections() {
     return this.cm.state.selection.ranges.map((r) => ({ anchor: this.offsetToPos(r.anchor), head: this.offsetToPos(r.head) }));
   }
+  hasFocus() {
+    // Word may retain OS focus while its task pane routes an explicit editor command.
+    return this.cm.contentDOM.contains(this.cm.root.activeElement);
+  }
   focus() {
     this.cm.focus();
   }

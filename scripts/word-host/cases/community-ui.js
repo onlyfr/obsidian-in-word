@@ -50,7 +50,8 @@ try{
  must(document.body.dataset.communityRuns==='1','plugin loaded exactly once');
  must(document.head.querySelector('style[data-plugin="'+item.id+'"]')?.textContent.includes('community-fixture'),'downloaded stylesheet applied');
  const commands=document.getElementById('plugin-commands');commands.value=Array.from(commands.options).find(option=>option.textContent==='Community insert fixture').value;
- document.getElementById('plugin-run').click();must(document.querySelector('.cm-content').textContent.includes('COMMUNITY_APPLIED'),'downloaded command edits task pane');
+ document.getElementById('plugin-run').click();await wait(()=>document.querySelector('.cm-content').textContent.includes('COMMUNITY_APPLIED'),'downloaded command edits task pane');
+ document.getElementById('open-settings').click();
  button('설정').click();must(document.getElementById('plugin-settings').textContent.includes('1.0.0 settings'),'downloaded plugin settings work');document.getElementById('settings-back').click();
  version='2.0.0';failCode=true;download();await wait(()=>document.getElementById('community-status').textContent.includes('실패'),'interrupted update shown');
  must(row().textContent.includes('1.0.0') && !!button('끄기'),'failed download preserves active installed version');

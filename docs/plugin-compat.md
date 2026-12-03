@@ -43,6 +43,10 @@ Plugin math rendering and concealment are described below. Vim integration and g
 
 이 검사의 범위는 작업창 에디터다. 물리 키보드 배열·IME, 사용자 정의 스니펫, Word 본문 렌더링은 별도의 검증 대상이다.
 
+### Text Transform 1.4.1
+
+실제 Word에서 선택한 텍스트의 대문자 변환, 선택 밖 텍스트 보존, Ctrl+Z 복원을 확인했다. 재현 명령은 `npm run test:word -- --community-only`다.
+
 ## Math rendering (`loadMathJax` / `renderMath` / `finishRenderMath`)
 
 - `renderMath(source, display)` returns `span.math.math-inline` / `div.math.math-block` (+ `is-loaded`) containing native

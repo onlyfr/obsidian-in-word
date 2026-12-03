@@ -336,6 +336,7 @@ def main():
                 case('js','setup','setup.js')
                 case('js','settings-ui','settings-ui.js')
                 case('js','community-web','community-web.js')
+                case('js','community-text-transform','community-text-transform.js')
                 case('js','community-ui','community-ui.js')
                 case('com','community-reopen','session-reopen.ps1')
                 case('js','community-reopened','community-reopened.js')

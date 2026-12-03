@@ -179,8 +179,17 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
   };
 
   $("plugin-run").onclick = () => {
-    if (!select.value) return;
-    if (!host.runCommand(select.value)) setStatus("명령을 실행할 수 없습니다 (조건 불충족 또는 오류).");
+    const id = select.value;
+    if (!id) return;
+    const command = host.commands().find(item => item.id === id);
+    const run = () => {
+      if (!host.runCommand(id)) setStatus("명령을 실행할 수 없습니다 (조건 불충족 또는 오류).");
+    };
+    const dialog = $<HTMLDialogElement>("settings-dialog");
+    if (dialog.open && (command?.editorCallback || command?.editorCheckCallback)) {
+      dialog.addEventListener("close", () => { view.focus(); run(); }, {once:true});
+      dialog.close();
+    } else run();
   };
 
   $<HTMLInputElement>("plugin-files").onchange = async (ev) => {
