@@ -2,6 +2,8 @@
 
 Run `npm run test:word` on Windows with Word closed. The runner creates its own synthetic document, starts Word through COM, loads the real source through an HTTPS task pane, runs the cases, closes its document without saving, unregisters its unique test add-in, and stops the server. It does not change the production manifest registration. Do not edit Word during the run.
 
+For the combined regression suite, run `npm run test:word:all` with Word and the Windows companion closed. It runs the unit tests, both editor builds, the Release COM add-in build, the native-pane acceptance test and this Office.js runner. The native test uses Word keyboard focus. See the [native transition plan](../../docs/native-word-transition.md) for its build requirements and scope.
+
 Prerequisites:
 
 - Installed desktop Word, Node, Python 3.9+, and `npm install` for this repository.
