@@ -70,13 +70,13 @@ with ExitStack() as cleanup:
         editor = package / "editor"
         html = editor / "index.html"
         html.write_text(html.read_text(encoding="utf-8").replace("</body>",'<script type="module" src="fixture-edit.mjs"></script></body>'),encoding="utf-8")
-        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정','수식 수정','그림 출력']) {
+        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정','수식 수정','그림 출력','보존 편집']) {
           const b=document.createElement('button');b.textContent='시험 '+label;document.body.prepend(b);
           b.onclick=()=>{
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));}
-            const text=(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            const text=label==='보존 편집'?old.replace('Before','Revised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
@@ -170,7 +170,7 @@ with ExitStack() as cleanup:
                     ("caret",doc.Range(0,0),"본문에서 일반 문단의 텍스트를 선택하세요."),
                     ("partial cell",doc.Range(start,start+2),"표 안을 읽으려면 표 전체를 선택하세요."),
                     ("whole cell",table.Cell(2,1).Range,"표 안을 읽으려면 표 전체를 선택하세요."),
-                    ("body and table",doc.Range(0,table.Range.End),"표 안을 읽으려면 표 전체를 선택하세요."),
+                    ("body and table",doc.Range(0,table.Range.End),"[Word 원본 표"),
                 ):
                     doc.Range(0,6).Select()
                     def read_expected(status):
@@ -235,6 +235,17 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"$x^2$"],check=True,timeout=30)
         assert doc.Undo() and doc.Content.Text==before[0]
         print("PASS: sidecar equation, mixed picture paragraph and native Word equation")
+        doc.Content.Text = "Before fixture\rShape anchor\rTail"
+        shape=doc.Shapes.AddShape(1,30,30,50,50,doc.Range(15,15))
+        table=doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
+        table.Cell(1,1).Range.InsertBefore("Merged")
+        table.Cell(1,1).Merge(table.Cell(1,2))
+        doc.Content.Select()
+        previous=doc.Content.Text
+        subprocess.run([*pane,"[Word 원본 부동 개체 문단","-Blocks"],check=True,timeout=30)
+        assert doc.Content.Text==previous.replace("Before","Revised") and doc.Shapes.Count==1 and doc.Tables.Count==1
+        assert doc.Undo() and doc.Content.Text==previous
+        shape.Delete()
         # Read the same editable table, then change Word after the editor draft is prepared.
         doc.Content.Text = "Conflict fixture"
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)

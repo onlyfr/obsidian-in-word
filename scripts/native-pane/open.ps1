@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -59,8 +59,8 @@ do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
     if ($Expected) {
         if ($nodes | Where-Object {$_.Current.Name.Contains($Expected)}) {
-            if ($EditText -or $Mixed -or $Equation -or $Raster) {
-                $name=if ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
+            if ($EditText -or $Mixed -or $Equation -or $Raster -or $Blocks) {
+                $name=if ($Blocks) {'시험 보존 편집'} elseif ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
                 Press-Button (Find-Name $name)
                 $apply=Find-Name '선택한 본문 적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)

@@ -161,6 +161,7 @@ if (nativeEditor) {
   let generation=0;
   let onlyMath=false;
   let preservedMath:string[]=[];
+  let blocks: {kind:string|null;text:string}[] | undefined;
   let submitted = view.state.doc;
   nativeWindow.planCellChange = () => {
     try {
@@ -169,6 +170,15 @@ if (nativeEditor) {
       if (submitted.eq(syncedDoc)) throw new Error("변경한 내용이 없습니다.");
       const source=submitted.toString();
       if(source.length>16000) throw new Error("선택 영역이 너무 큽니다.");
+      if(blocks) {
+        const values=source.split("\n\n"),old=originalSelection.markdown.split("\n\n");
+        if(values.length!==blocks.length) throw new Error("원본 문단 경계를 유지하세요.");
+        return {blocks:values.map((value,i)=>{
+          if(value===old[i])return null;
+          if(blocks![i].kind || /[\r\n]/.test(value)) throw new Error("Word 원본 표식을 유지하세요.");
+          return value;
+        }),readId:originalSelection.readId};
+      }
       if ((onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && /[\n$#>\[\]|`]|^[-*+] |^\d+\. /m.test(source))) {
         const token=++generation;
         const readId=originalSelection.readId;
@@ -205,8 +215,10 @@ if (nativeEditor) {
       const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit} = await import("../body/native-port");
       const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
       const preserved:string[]=[];
-      const markdown = table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
+      const newBlocks=data.blockData as typeof blocks;
+      const markdown = newBlocks?.map((b,i)=>b.kind ? `[Word 원본 ${b.kind} ${i+1}]` : (b.text??"").replace(/\r$/,"")).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
       if (!view.state.doc.eq(draft)) return false;
+      blocks=newBlocks;
       selectedFont=data.appearance;
       preservedMath=preserved;
       generation++;
@@ -223,7 +235,7 @@ if (nativeEditor) {
           return part;
         });
       }
-      originalSelection = onlyMath || mixed || planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
+      originalSelection = blocks || onlyMath || mixed || planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
       setDoc(originalSelection?.markdown ?? markdown);
       showTableCopies(table?.copies);
     });
