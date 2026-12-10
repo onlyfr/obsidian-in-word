@@ -28,12 +28,27 @@ export interface NativeBodyHost {
 }
 
 export function readNativeParagraph(xml:string, expected:string, mode:"source"|"rendered" = "rendered") {
+  const {body, paragraphs} = parseNativeParagraphs(xml,mode);
+  if (paragraphs.length !== 1 || paragraphs[0].visible !== expected)
+    throw new Error("네이티브 문단 스냅샷의 텍스트가 일치하지 않습니다");
+  return {body,...paragraphs[0]};
+}
+
+export function readNativeSelection(xml:string, expected:string) {
+  const {paragraphs} = parseNativeParagraphs(xml,"rendered");
+  const visible = paragraphs.map(p => p.visible).join("\r");
+  if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
+  return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
+}
+
+function parseNativeParagraphs(xml:string, mode:"source"|"rendered") {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("본문 OOXML을 읽을 수 없습니다");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
-  const paragraphs = body?.getElementsByTagNameNS(W,"p");
-  if (!paragraphs || paragraphs.length !== 1) throw new Error("네이티브 편집은 일반 문단 한 개만 지원합니다");
-  const p = paragraphs[0]; let html = "", visible = "";
+  if (!body || Array.from(body.children).some(el => el.namespaceURI !== W || !["p","sectPr"].includes(el.localName)))
+    throw new Error("일반 본문 문단만 읽을 수 있습니다");
+  const elements = Array.from(body.children).filter(el => el.localName === "p");
+  if (!elements.length) throw new Error("읽을 문단이 없습니다");
   const forbidden = new Set(["tbl","drawing","pict","object","fldChar","fldSimple","footnoteReference","endnoteReference","ins","del","commentRangeStart","numPr"]);
   if (Array.from(body.querySelectorAll("*")).some(el => forbidden.has(el.localName) || el.namespaceURI === "http://schemas.openxmlformats.org/officeDocument/2006/math"))
     throw new Error("목록·객체·필드·변경 추적은 네이티브 편집 실험 대상이 아닙니다");
@@ -49,38 +64,41 @@ export function readNativeParagraph(xml:string, expected:string, mode:"source"|"
     return [...styleProperties(base,seen),...(properties ? [properties] : [])];
   };
   const defaultStyle=Array.from(styles.values()).find(s=>s.getAttributeNS(W,"type")==="paragraph" && s.getAttributeNS(W,"default")==="1")?.getAttributeNS(W,"styleId") ?? "Normal";
-  const paragraphProperties = styleProperties(child(child(p,"pPr"),"pStyle")?.getAttributeNS(W,"val") ?? defaultStyle);
   const on = (properties: Element[], name: string) => {
     let value = false;
     for (const props of properties) {const el = child(props,name); if (el) value = !["0","false","off"].includes(el.getAttributeNS(W,"val") ?? "");}
     return value;
   };
-  for (const runNode of Array.from(p.children)) {
-    if (runNode.namespaceURI !== W) throw new Error("지원하지 않는 본문 객체입니다");
-    if (["pPr","proofErr"].includes(runNode.localName)) continue;
-    if (runNode.localName !== "r") throw new Error("필드·책갈피·객체가 있는 문단은 아직 편집하지 않습니다");
-    const own = child(runNode,"rPr");
-    if (mode !== "source" && own && Array.from(own.children).some(p => ["u","vertAlign","dstrike","highlight","shd","vanish"].includes(p.localName)))
-      throw new Error("이 run의 서식은 네이티브 편집 실험에서 아직 보존하지 못합니다");
-    const props = [...paragraphProperties,...styleProperties(child(own,"rStyle")?.getAttributeNS(W,"val") ?? ""),...(own ? [own] : [])];
-    let text = "";
-    for (const part of Array.from(runNode.children)) {
-      if (part.localName === "rPr") continue;
-      if (mode === "source" && part.namespaceURI === W && ["tab","br"].includes(part.localName)) {text += part.localName === "tab" ? "\t" : "\v"; continue;}
-      if (part.namespaceURI !== W || part.localName !== "t") throw new Error("여러 줄·특수 run은 아직 편집하지 않습니다");
-      text += part.textContent ?? "";
+  const paragraphs = elements.map(p => {
+    let html = "", visible = "";
+    const paragraphProperties = styleProperties(child(child(p,"pPr"),"pStyle")?.getAttributeNS(W,"val") ?? defaultStyle);
+    for (const runNode of Array.from(p.children)) {
+      if (runNode.namespaceURI !== W) throw new Error("지원하지 않는 본문 객체입니다");
+      if (["pPr","proofErr"].includes(runNode.localName)) continue;
+      if (runNode.localName !== "r") throw new Error("필드·책갈피·객체가 있는 문단은 아직 편집하지 않습니다");
+      const own = child(runNode,"rPr");
+      if (mode !== "source" && own && Array.from(own.children).some(p => ["u","vertAlign","dstrike","highlight","shd","vanish"].includes(p.localName)))
+        throw new Error("이 run의 서식은 네이티브 편집 실험에서 아직 보존하지 못합니다");
+      const props = [...paragraphProperties,...styleProperties(child(own,"rStyle")?.getAttributeNS(W,"val") ?? ""),...(own ? [own] : [])];
+      let text = "";
+      for (const part of Array.from(runNode.children)) {
+        if (part.localName === "rPr") continue;
+        if (mode === "source" && part.namespaceURI === W && ["tab","br"].includes(part.localName)) {text += part.localName === "tab" ? "\t" : "\v"; continue;}
+        if (part.namespaceURI !== W || part.localName !== "t") throw new Error("여러 줄·특수 run은 아직 편집하지 않습니다");
+        text += part.textContent ?? "";
+      }
+      visible += text;
+      let run = escape(text);
+      const fonts = props.map(p => child(p,"rFonts")).filter(p => !!p).at(-1);
+      if (fonts?.getAttributeNS(W,"ascii") === "Consolas") run = `<code>${run}</code>`;
+      if (on(props,"strike")) run = `<s>${run}</s>`;
+      if (on(props,"i")) run = `<em>${run}</em>`;
+      if (on(props,"b")) run = `<strong>${run}</strong>`;
+      html += run;
     }
-    visible += text;
-    let run = escape(text);
-    const fonts = props.map(p => child(p,"rFonts")).filter(p => !!p).at(-1);
-    if (fonts?.getAttributeNS(W,"ascii") === "Consolas") run = `<code>${run}</code>`;
-    if (on(props,"strike")) run = `<s>${run}</s>`;
-    if (on(props,"i")) run = `<em>${run}</em>`;
-    if (on(props,"b")) run = `<strong>${run}</strong>`;
-    html += run;
-  }
-  if (visible !== expected) throw new Error("네이티브 문단 스냅샷의 텍스트가 일치하지 않습니다");
-  return {body,visible,html};
+    return {visible,html};
+  });
+  return {body,paragraphs};
 }
 
 /** Narrow native format reader. Refuse runs/objects this phase cannot reproduce. No Office.js dependency. */

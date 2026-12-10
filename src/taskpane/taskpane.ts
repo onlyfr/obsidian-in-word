@@ -145,9 +145,8 @@ if (nativeEditor) {
         const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
-      const [{readNativeParagraph},{inlineBodyCodec}] = await Promise.all([import("../body/native-port"),import("../body/inline-codec")]);
-      const paragraph = readNativeParagraph(data.xml,data.text);
-      const markdown = inlineBodyCodec.markdown("<p>"+paragraph.html+"</p>");
+      const {readNativeSelection} = await import("../body/native-port");
+      const markdown = readNativeSelection(data.xml,data.text);
       if (!view.state.doc.eq(draft)) return false;
       setDoc(markdown);
     });

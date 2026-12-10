@@ -48,9 +48,9 @@ with ExitStack() as cleanup:
     try:
         word.Visible = True
         doc = word.Documents.Add()
-        doc.Content.Text = "Before normal bold end after"
+        doc.Content.Text = "Before normal bold end\r\rsecond line after"
         doc.Range(14,18).Font.Bold = True
-        doc.Range(7,22).Select()
+        doc.Range(7,35).Select()
         before = (doc.Content.Text, doc.Range(14,18).Font.Bold, word.Selection.Start, word.Selection.End, doc.Saved)
         subprocess.run(["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
                         str(doc.ActiveWindow.Hwnd)], check=True, timeout=45)

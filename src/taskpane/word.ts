@@ -525,8 +525,19 @@ export async function replaceSelectionWithMarkdown(
       const after = context.document.getSelection();
       if (supportsIds) after.load("text");
       after.paragraphs.load(fields);
-      const afterXml = supportsIds ? after.getOoxml() : undefined;
       await context.sync();
+      // Word can reject OOXML export for the resulting mixed-object selection.
+      // The write has finished; keep its sidecar and disable partial edits until the next read.
+      let afterXml: OfficeExtension.ClientResult<string> | undefined;
+      if (supportsIds) {
+        try {
+          afterXml = after.getOoxml();
+          await context.sync();
+        } catch (error) {
+          if (!(error instanceof OfficeExtension.Error) || error.code !== "GeneralException") throw error;
+          afterXml = undefined;
+        }
+      }
       lastRegion = regionSignature(after.paragraphs.items.map((p) => p.text));
 
       // Entries referenced by the applied markdown are marked as used; other regions' entries are left alone.
@@ -536,7 +547,7 @@ export async function replaceSelectionWithMarkdown(
         loaded,
         new Set([...placeholderIds(markdown), ...mathIds(markdown), ...mathImgIds(markdown), ...tableIds(markdown)]),
       );
-      if (afterXml) paragraphBaseline = {markdown, paragraphs:snapshotParagraphs(after.paragraphs.items,afterXml.value,after.text)};
+      paragraphBaseline = afterXml ? {markdown, paragraphs:snapshotParagraphs(after.paragraphs.items,afterXml.value,after.text)} : undefined;
       return { missing, notes: [...tableNotes, ...mathNotes, ...styleNotes] };
     } finally {
       prev.untrack();

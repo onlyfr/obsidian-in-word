@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
+import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
 import {BodyEditSession,SelectionMoved,type BodyJournal} from "../src/body/session";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
@@ -115,4 +115,15 @@ it('does not replay an applied render when its reply is lost',async()=>{
  const original=host.transition.bind(host);host.transition=async change=>{await original(change);throw new TypeError('lost reply');};
  await expect(session.select(null)).rejects.toBeInstanceOf(NativeOutcomeUnknown);
  const fresh=new BodyEditSession(new NativeBodyPort(host),inlineBodyCodec);expect(await fresh.pendingRecovery()).toEqual([]);expect(host.calls.map(c=>c.mode)).toEqual(['source','rendered']);
+});
+
+it('preserves selected empty paragraphs including the last one',()=>{
+ const xml=wrapPackage('<w:p><w:r><w:t>A</w:t></w:r></w:p><w:p/><w:p/>');
+ expect(readNativeSelection(xml,'A\r\r\r')).toBe('A\n\n<!-- word:blank -->\n\n<!-- word:blank -->');
+ expect(()=>readNativeSelection(xml,'B\r\r')).toThrow();
+});
+
+it('rejects an entire selection containing a nested table',()=>{
+ const xml=wrapPackage('<w:p/><w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>');
+ expect(()=>readNativeSelection(xml,'\r')).toThrow();
 });

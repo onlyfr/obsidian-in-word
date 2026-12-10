@@ -36,10 +36,12 @@ $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
     $found=$nodes | Where-Object {$_.Current.Name.Contains('normal **bold** end')}
-    if ($found) {break}
+    $second = $nodes | Where-Object {$_.Current.Name.Contains('second line')}
+    $blank = $nodes | Where-Object {$_.Current.Name.Contains('<!-- word:blank -->')}
+    if ($found -and $blank -and $second) {break}
     Start-Sleep -Milliseconds 200
 } while([DateTime]::UtcNow -lt $deadline)
-if (!$found) { throw 'Expected formatted Markdown was not observed' }
+if (!$found -or !$blank -or !$second) { throw 'Expected formatted Markdown was not observed' }
 Press-Button $settings
 Start-Sleep -Milliseconds 300
 if (!(Find-Name '커뮤니티 플러그인')) { throw 'Community plugins tab unavailable.' }
