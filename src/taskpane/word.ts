@@ -134,6 +134,7 @@ async function captureFloatOoxml(
 }
 
 export interface ReadResult {
+  copies?: TableReport["copies"];
   markdown: string;
   /** Messages to show next to the status (floating-object preservation, warnings). */
   notes: string[];
@@ -191,11 +192,15 @@ export async function readSelectionAsMarkdown(acceptResult: () => boolean = () =
     );
     const report: FloatReport = { total: 0, preserved: 0 };
     const mathReport: MathReport = { total: 0, latex: 0, opaque: 0, unpaired: 0 };
-    const tableReport: TableReport = { total: 0, simple: 0, opaque: 0, unpaired: 0, reasons: {} };
+    const tableReport: TableReport = { total: 0, simple: 0, opaque: 0, unpaired: 0, reasons: {}, copies: [] };
     const tableRaw=scanTables(selOoxml.value);
     const mathCounts=tableRaw.map(raw=>{const found=scanOoxml(raw);return found.equations+found.mathImages;});
     let tablePackages:(OfficeExtension.ClientResult<string>|undefined)[]=[];
-    if(mathCounts.some(Boolean)){
+    // A picture, WordArt or merge can disappear from Word's HTML view.
+    // Capture the whole package only when the selected range contains the entire table.
+    const preserveTable = tableRaw.map((raw,i) => mathCounts[i] > 0 ||
+      /<(?:w:(?:drawing|pict|object|gridSpan|vMerge|hMerge|fldSimple|fldChar)|v:shape)\b/.test(raw));
+    if(preserveTable.some(Boolean)){
       selection.tables.load('items/nestingLevel');await context.sync();
       const tops=selection.tables.items.filter(table=>table.nestingLevel===1);
       if(tops.length===tableRaw.length){
@@ -203,7 +208,7 @@ export async function readSelectionAsMarkdown(acceptResult: () => boolean = () =
           end:selection.getRange('End').compareLocationWith(table.getRange('Whole').getRange('End'))}));
         await context.sync();
         // A cell/picture selection must never acquire and later insert its entire surrounding table.
-        tablePackages=tops.map((table,index)=>mathCounts[index] && ['Before','Equal'].includes(bounds[index].start.value) && ['After','Equal'].includes(bounds[index].end.value)?table.getRange('Whole').getOoxml():undefined);
+        tablePackages=tops.map((table,index)=>preserveTable[index] && ['Before','Equal'].includes(bounds[index].start.value) && ['After','Equal'].includes(bounds[index].end.value)?table.getRange('Whole').getOoxml():undefined);
         await context.sync();
       }
     }
@@ -233,14 +238,14 @@ export async function readSelectionAsMarkdown(acceptResult: () => boolean = () =
     if (tableReport.unpaired) notes.push(`경고: 표 ${tableReport.unpaired}개를 HTML/OOXML과 짝지을 수 없어 원본 그대로 보존합니다`);
     if (mathReport.unpaired)
       notes.push(`경고: 수식 ${mathReport.unpaired}개를 변환하지 못했습니다(표 안 등). 적용 시 중단됩니다`);
-    return {markdown, notes, signature:regionSignature(paragraphs.map(p => p.text)),
+    return {markdown, notes, copies:tableReport.copies, signature:regionSignature(paragraphs.map(p => p.text)),
       baseline:supportsIds ? {markdown, paragraphs:snapshotParagraphs(paragraphs,selOoxml.value,selection.text)} : undefined};
   });
   if (acceptResult()) {
     lastRegion = result.signature;
     paragraphBaseline = result.baseline;
   }
-  return {markdown:result.markdown, notes:result.notes};
+  return {markdown:result.markdown, notes:result.notes, copies:result.copies};
 }
 
 export interface ApplyResult {

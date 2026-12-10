@@ -1,10 +1,11 @@
-﻿param([long]$WindowHandle)
+﻿param([long]$WindowHandle,[string]$Expected="")
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
 function Find-Name($name) {
     $root.FindFirst(4,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name))
 }
+if (!$Expected) {
 $deadline = [DateTime]::UtcNow.AddSeconds(15)
 do { $button = Find-Name '네이티브 편집기'; if ($button) { break }; Start-Sleep -Milliseconds 200 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$button) {throw 'Native ribbon command not found'}
@@ -17,6 +18,7 @@ do {
     Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$ready -or !$settings) { throw 'Local editor did not finish loading.' }
+}
 function Press-Button($settings) {
 $invoke=$null
 if ($settings.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) { $invoke.Invoke() }
@@ -35,14 +37,24 @@ Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtim
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
+    if ($Expected) {
+        if ($nodes | Where-Object {$_.Current.Name.Contains($Expected)}) {
+            if ($Expected.StartsWith("Word")) {
+                Press-Button (Find-Name '설정')
+                Start-Sleep -Milliseconds 300
+                if (!(Find-Name '커뮤니티 플러그인')) {throw 'Community plugins tab unavailable'}
+            }
+            return
+        }
+        Start-Sleep -Milliseconds 150
+        continue
+    }
     $found=$nodes | Where-Object {$_.Current.Name.Contains('normal **bold** end')}
     $second = $nodes | Where-Object {$_.Current.Name.Contains('second line')}
     $blank = $nodes | Where-Object {$_.Current.Name.Contains('<!-- word:blank -->')}
     if ($found -and $blank -and $second) {break}
     Start-Sleep -Milliseconds 200
 } while([DateTime]::UtcNow -lt $deadline)
+if ($Expected) {throw "Table output missing: $Expected"}
 if (!$found -or !$blank -or !$second) { throw 'Expected formatted Markdown was not observed' }
-Press-Button $settings
-Start-Sleep -Milliseconds 300
-if (!(Find-Name '커뮤니티 플러그인')) { throw 'Community plugins tab unavailable.' }
-Write-Output 'PASS: native Word ribbon, formatted selection read, local editor and community settings'
+Write-Output 'PASS: native Word formatted paragraph read'

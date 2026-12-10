@@ -26,6 +26,7 @@ await Word.run(async c=>{
 });
 const before=await snapshot();
 const full=await word.readSelectionAsMarkdown();
+must(full.copies?.length===1 && full.copies[0].markdown.includes("Table math") && full.copies[0].markdown.includes("plain"),"opaque table offers its own text-only Markdown copy");
 const spans=md=>equations.findMath(md).map(q=>({latex:q.latex,display:q.display}));
 must(JSON.stringify(spans(full.markdown))===JSON.stringify(spans(seed)),'whole selection exposes all editable math sources');
 must((full.markdown.match(/word:img id=/g)||[]).length===2,'ordinary images have inline references');

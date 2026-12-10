@@ -54,13 +54,19 @@ namespace ObsidianInWord.NativePane
             {
                 dynamic window = OwnerWindow;
                 dynamic range = window.Selection.Range.Duplicate;
-                if (range.Start == range.End || range.End-range.Start > 16000 || range.StoryType != 1 ||
-                    range.Tables.Count != 0 || range.InlineShapes.Count != 0)
+                if (range.Start == range.End || range.End-range.Start > 16000 || range.StoryType != 1)
                     throw new InvalidOperationException("본문에서 일반 문단의 텍스트를 선택하세요.");
+                bool wholeTable = false;
+                if (range.Tables.Count > 0)
+                {
+                    dynamic table = range.Tables[1].Range;
+                    wholeTable = range.Start == table.Start && range.End == table.End;
+                    if (!wholeTable) throw new InvalidOperationException("표 안을 읽으려면 표 전체를 선택하세요.");
+                }
                 string text = range.Text;
                 string xml = range.WordOpenXML;
                 if (xml.Length > 2000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
-                result = new {kind="selection", text, xml};
+                result = new {kind="selection", text, xml, wholeTable};
             }
             catch (Exception error) { result=new {kind="read-error", message=error.Message}; }
             core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));

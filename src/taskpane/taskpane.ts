@@ -131,9 +131,27 @@ async function run(label: string, fn: () => Promise<string[] | false | void>) {
   }
 }
 
+function showTableCopies(copies: {index:number; markdown:string}[] = []) {
+  const area = document.getElementById("table-copies")!;
+  area.replaceChildren(...copies.map(copy => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `Word 표 ${copy.index} · 텍스트로 복사`;
+    button.title = "셀 텍스트를 Markdown 표로 복사합니다. 원본 표는 Word에 유지됩니다.";
+    button.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(copy.markdown);
+        setStatus(`표 ${copy.index}의 셀 텍스트를 복사했습니다.`);
+      } catch { setStatus("클립보드에 복사할 수 없습니다. 클립보드 권한을 확인하세요."); }
+    };
+    return button;
+  }));
+}
+
 if (nativeEditor) {
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요.");
+  let tableOriginal: {xml:string;markdown:string} | undefined;
   const nativeWindow = window as unknown as Window & {chrome:{webview:EventTarget}};
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
@@ -145,10 +163,13 @@ if (nativeEditor) {
         const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
-      const {readNativeSelection} = await import("../body/native-port");
-      const markdown = readNativeSelection(data.xml,data.text);
+      const {readNativeSelection,readNativeTable} = await import("../body/native-port");
+      const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
+      const markdown = table?.markdown ?? readNativeSelection(data.xml,data.text);
       if (!view.state.doc.eq(draft)) return false;
-      setDoc(markdown);
+      tableOriginal = table;
+      setDoc(tableOriginal?.markdown ?? markdown);
+      showTableCopies(table?.copies);
     });
   });
 } else Office.onReady((info) => {
@@ -166,9 +187,10 @@ if (nativeEditor) {
         if (!agreed || !view.state.doc.eq(draft)) return false;
       }
       const { readSelectionAsMarkdown } = await loadWord();
-      const { markdown, notes } = await readSelectionAsMarkdown(() => view.state.doc.eq(draft));
+      const { markdown, notes, copies } = await readSelectionAsMarkdown(() => view.state.doc.eq(draft));
       if (!view.state.doc.eq(draft)) return false;
       setDoc(markdown);
+      showTableCopies(copies);
       return notes;
     });
   document.getElementById("partial")!.onclick = () =>

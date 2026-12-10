@@ -1,5 +1,5 @@
 import {normalizeOoxml} from "../convert/sidecar";
-import {inlineToRuns} from "../convert/tables";
+import {inlineToRuns,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
 import {wrapPackage} from "../convert/equations";
 import {inlineBodyCodec} from "./inline-codec";
 import {sourceCaret} from "./caret-map";
@@ -39,6 +39,51 @@ export function readNativeSelection(xml:string, expected:string) {
   const visible = paragraphs.map(p => p.visible).join("\r");
   if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
   return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
+}
+
+/** A native snapshot is read-only. Keep its package (including image parts) with the editor draft. */
+export function readNativeTable(xml:string) {
+  const doc = new DOMParser().parseFromString(xml,"application/xml");
+  const body = doc.getElementsByTagNameNS(W,"body")[0];
+  const tables = Array.from(body?.children ?? []).filter(el => el.namespaceURI === W && el.localName === "tbl");
+  if (doc.querySelector("parsererror") || tables.length !== 1) throw new Error("표 원본을 읽을 수 없습니다");
+  const table = tables[0];
+  const children = (el:Element,name:string) => Array.from(el.children).filter(c => c.namespaceURI === W && c.localName === name);
+  const grid = children(table,"tr").map(row => children(row,"tc"));
+  const raw = new XMLSerializer().serializeToString(table);
+  const id = tableId(raw);
+  const text = grid.map(row => row.map(cell => Array.from(cell.getElementsByTagNameNS(W,"p"),p =>
+    Array.from(p.getElementsByTagNameNS(W,"t"),t => t.textContent ?? "").join("")).join(" ")));
+  const copy = tableTextCopy(text);
+  const opaque = {xml,markdown:`<!-- word:obj id=${id} kind=table -->`,copies:[{index:1,markdown:copy}]};
+  const width = grid[0]?.length;
+  if (!width || width > MAX_COLS || grid.length > MAX_ROWS || grid.some(row => row.length !== width)) return opaque;
+  // Whitelist cell content; layout properties are retained in the original table template.
+  const allowed = new Set(["tbl","tblPr","tblPrEx","tblGrid","tr","trPr","tc","tcPr","p","pPr","r","rPr","t","b","i","strike","proofErr"]);
+  for (const el of table.querySelectorAll("*")) {
+    if (["gridSpan","hMerge","vMerge","gridBefore","gridAfter","tbl","numPr","pStyle"].includes(el.localName)) return opaque;
+    if (el.namespaceURI !== W) return opaque;
+    if (!allowed.has(el.localName)) {
+      let parent = el.parentElement;
+      while (parent && parent !== table && !["tblPr","tblPrEx","tblGrid","tcPr","trPr"].includes(parent.localName)) parent = parent.parentElement;
+      if (!parent || parent === table) return opaque;
+    }
+  }
+  if (grid.some(row => row.some(cell => children(cell,"p").length !== 1))) return opaque;
+  const rows = grid.map(row => row.map(cell => {
+    const html = children(children(cell,"p")[0],"r").map(run => {
+      let value = escape(children(run,"t").map(t => t.textContent).join(""));
+      const props = children(run,"rPr")[0];
+      if (props) for (const [name,tag] of [["b","strong"],["i","em"],["strike","s"]]) {
+        const prop = children(props,name)[0];
+        if (prop && !["0","false","off"].includes(prop.getAttributeNS(W,"val") ?? "")) value = `<${tag}>${value}</${tag}>`;
+      }
+      return value;
+    }).join("");
+    return inlineBodyCodec.markdown("<p>"+html+"</p>").replace(/(?<!\\)\|/g,"\\|").replace(/(?<!\\)\$/g,"\\$");
+  }));
+  if (rows.some(row => row.some(cell => cell.length > MAX_CELL || cell.includes("\n")))) return opaque;
+  return {xml,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
 }
 
 function parseNativeParagraphs(xml:string, mode:"source"|"rendered") {

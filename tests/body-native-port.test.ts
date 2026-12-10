@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
+import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
 import {BodyEditSession,SelectionMoved,type BodyJournal} from "../src/body/session";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
@@ -126,4 +126,16 @@ it('preserves selected empty paragraphs including the last one',()=>{
 it('rejects an entire selection containing a nested table',()=>{
  const xml=wrapPackage('<w:p/><w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>');
  expect(()=>readNativeSelection(xml,'\r')).toThrow();
+});
+
+it('keeps original packages for both editable and opaque tables',()=>{
+ const source=(extra:string)=>wrapPackage('<w:tbl><w:tr><w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>A|B</w:t></w:r>'+extra+'</w:p></w:tc></w:tr></w:tbl>');
+ const simple=readNativeTable(source(''));
+ expect(simple.markdown).toContain('**A\\|B**');
+ for(const extra of ['<w:r><w:drawing/></w:r>','<w:r><w:object/></w:r>','<w:fldSimple/>']){
+   const xml=source(extra), result=readNativeTable(xml);
+   expect(result.xml).toBe(xml);
+   expect(result.markdown).toContain('kind=table');
+   expect(result.copies[0].markdown).toBe('| A\\|B |\n| --- |');
+ }
 });

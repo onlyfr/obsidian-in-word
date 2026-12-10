@@ -22,7 +22,7 @@ import {
   type ImgCapture,
   type MathResolved,
 } from "./equations";
-import { analyzeHtmlTable, buildTableOoxml, findTableBlocks, modelToLines, sameModel, tableId, tableMarker, type TableModel } from "./tables";
+import { analyzeHtmlTable, buildTableOoxml, findTableBlocks, modelToLines, sameModel, tableId, tableMarker, tableTextCopy, type TableModel } from "./tables";
 
 const md = new MarkdownIt({ html: false, linkify: false, breaks: false });
 
@@ -303,6 +303,7 @@ export interface TableReport {
   unpaired: number;
   /** Why tables stayed opaque (reason -> count). */
   reasons: Record<string, number>;
+  copies?: {index:number; markdown:string}[];
 }
 
 /** Inline markdown of one table cell (same rules as paragraphs, escaped for a pipe table). */
@@ -347,9 +348,17 @@ function convertSimpleTables(
     if (report) report.unpaired += tops.length;
     return html;
   }
-  const note = (reason: string) => {
+  const note = (reason: string, el: Element, index: number) => {
     if (!report) return;
     report.opaque++;
+    if (report.copies) {
+      const rows = Array.from((el as HTMLTableElement).rows,row => Array.from(row.cells,cell => {
+        const clone = cell.cloneNode(true) as Element;
+        clone.querySelectorAll("p,br,td").forEach(node => node.append(" "));
+        return clone.textContent ?? "";
+      }));
+      report.copies.push({index,markdown:tableTextCopy(rows)});
+    }
     report.reasons[reason] = (report.reasons[reason] ?? 0) + 1;
   };
   tops.forEach((el, i) => {
@@ -360,12 +369,12 @@ function convertSimpleTables(
       for(const img of el.querySelectorAll('[data-owb-picture-ord]'))pics?.math.add(Number(img.getAttribute('data-owb-picture-ord')));
       if(mathReport){mathReport.unpaired=Math.max(0,mathReport.unpaired-(cap.mathCount??0));mathReport.preserved=(mathReport.preserved??0)+(cap.mathCount??0);}
       const p=doc.createElement('p');p.textContent=`OWBOBJ${id}KtableEND`;el.replaceWith(p);
-      return note('math/object original preserved');
+      return note('math/object original preserved',el,i+1);
     }
-    if (!direct(el)) return note("inside a list or quote");
-    if (hasFloating(el)) return note("floating object");
+    if (!direct(el)) return note("inside a list or quote",el,i+1);
+    if (hasFloating(el)) return note("floating object",el,i+1);
     const a = analyzeHtmlTable(el, cellMarkdown);
-    if (!a.simple) return note(a.reason);
+    if (!a.simple) return note(a.reason,el,i+1);
     const id = tableId(caps[i].raw);
     const lines = modelToLines(a.model);
     sidecar.set(id, { kind: "table", html: "", ooxml: caps[i].gz, md: lines.join("\n"), rels: caps[i].rels });

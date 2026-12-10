@@ -55,6 +55,16 @@ with ExitStack() as cleanup:
         subprocess.run(["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
                         str(doc.ActiveWindow.Hwnd)], check=True, timeout=45)
         assert before == (doc.Content.Text, doc.Range(14,18).Font.Bold, word.Selection.Start, word.Selection.End, doc.Saved)
+        table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
+        table.Cell(1,1).Range.InsertBefore("Alpha")
+        for expected in ("| Alpha", "Word 표 1 · 텍스트로 복사"):
+            if expected.startswith("Word"):
+                table.Cell(1,1).Merge(table.Cell(1,2))
+            table.Range.Select()
+            original = (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
+            subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                            str(doc.ActiveWindow.Hwnd),expected],check=True,timeout=30)
+            assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
         assert b"obsidianinword.exe" not in subprocess.check_output(["tasklist","/fi","imagename eq ObsidianInWord.exe"]).lower()
     finally:
         word.Quit(0)

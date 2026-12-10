@@ -180,6 +180,15 @@ export function modelToLines(m: TableModel): string[] {
   return [line(m.rows[0]), `| ${m.aligns.map((a) => SEP[a]).join(" | ")} |`, ...m.rows.slice(1).map(line)];
 }
 
+/** Lossy, independent clipboard copy. Never used to rebuild a Word table. */
+export function tableTextCopy(rows: string[][]): string {
+  const width = rows.reduce((max,row) => Math.max(max,row.length),0);
+  if (!width) return "";
+  const escape = (value:string) => value.replace(/[\\|*`_~$<>\[\]]/g,"\\$&").replace(/\s+/g," ").trim();
+  return modelToLines({aligns:Array(width).fill(""),rows:rows.map(row =>
+    Array.from({length:width},(_,i) => escape(row[i] ?? "")))}).join("\n");
+}
+
 export interface TableBlock {
   /** Character range in the scanned text, including the marker line (if any). */
   start: number;
