@@ -103,6 +103,23 @@ with ExitStack() as cleanup:
                                 str(first.Hwnd),"**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com","-Existing"],check=True,timeout=30)
                 assert second.Content.Text == "Second window draft\r"
                 second.Close(0)
+                # Alternate accepted reads with refusals so stale status cannot pass a case.
+                for case,selection,message in (
+                    ("caret",doc.Range(0,0),"본문에서 일반 문단의 텍스트를 선택하세요."),
+                    ("partial cell",doc.Range(start,start+2),"표 안을 읽으려면 표 전체를 선택하세요."),
+                    ("whole cell",table.Cell(2,1).Range,"표 안을 읽으려면 표 전체를 선택하세요."),
+                    ("body and table",doc.Range(0,table.Range.End),"표 안을 읽으려면 표 전체를 선택하세요."),
+                ):
+                    doc.Range(0,6).Select()
+                    def read_expected(status):
+                        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                        str(first.Hwnd),status],check=True,timeout=30)
+                    read_expected("불러오기 완료")
+                    selection.Select()
+                    state = (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved,neighbors())
+                    read_expected(message)
+                    assert state == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved,neighbors()), case
+                    print("PASS: selection boundary",case)
                 print("PASS: single-cell apply preserved three neighbor cells and formatting")
             else:
                 assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
