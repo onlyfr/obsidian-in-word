@@ -23,6 +23,8 @@ for process in ("WINWORD.EXE", "ObsidianInWord.exe"):
         raise SystemExit("Close Word and the companion before this owned-fixture test.")
 
 with ExitStack() as cleanup:
+    profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+    os.environ["WEBVIEW2_USER_DATA_FOLDER"]=str(profile)
     plugin_test = "--plugins" in sys.argv
     if plugin_test:
         # Only the disposable package receives the test entry point. The release bundle stays untouched.
@@ -68,12 +70,13 @@ with ExitStack() as cleanup:
         editor = package / "editor"
         html = editor / "index.html"
         html.write_text(html.read_text(encoding="utf-8").replace("</body>",'<script type="module" src="fixture-edit.mjs"></script></body>'),encoding="utf-8")
-        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정']) {
+        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정','수식 수정','그림 출력']) {
           const b=document.createElement('button');b.textContent='시험 '+label;document.body.prepend(b);
           b.onclick=()=>{
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
-            const text=label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));}
+            const text=(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
@@ -221,6 +224,16 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"Before $y$ after","-Mixed"],check=True,timeout=30)
         assert doc.Content.Text == before[0].replace("after","after changed") and doc.OMaths.Count==1
         assert doc.Undo() and doc.Content.Text==before[0] and doc.OMaths.Count==1
+        doc.Content.Select()
+        subprocess.run([*pane,"Before $y$ after","-Equation"],check=True,timeout=30)
+        assert doc.OMaths.Count==1 and "after" in doc.Content.Text and "Before" in doc.Content.Text, repr(doc.Content.Text)
+        assert doc.Undo() and doc.Content.Text==before[0]
+        doc.Content.Select()
+        subprocess.run([*pane,"Before $y$ after","-Raster"],check=True,timeout=40)
+        assert doc.InlineShapes.Count==1 and doc.OMaths.Count==0 and "x^2" in doc.InlineShapes.Item(1).AlternativeText
+        doc.Content.Select()
+        subprocess.run([*pane,"$x^2$"],check=True,timeout=30)
+        assert doc.Undo() and doc.Content.Text==before[0]
         print("PASS: sidecar equation, mixed picture paragraph and native Word equation")
         # Read the same editable table, then change Word after the editor draft is prepared.
         doc.Content.Text = "Conflict fixture"

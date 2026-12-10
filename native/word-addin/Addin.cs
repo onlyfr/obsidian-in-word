@@ -97,11 +97,21 @@ namespace ObsidianInWord.NativePane
             if (applying || originalXml == null || core.Source != "https://editor.oiw.invalid/index.html") return;
             applying = true;
             read.Enabled = apply.Enabled = false;
-            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=16000000};
             try
             {
                 var reply = await core.ExecuteScriptAsync("window.planCellChange?.()");
                 var change = json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(reply);
+                if(change!=null && change.ContainsKey("pending"))
+                {
+                    change=null;
+                    var deadline=DateTime.UtcNow.AddSeconds(90);
+                    while(change==null && DateTime.UtcNow<deadline)
+                    {
+                        await System.Threading.Tasks.Task.Delay(50);
+                        change=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(await core.ExecuteScriptAsync("window.nativeRichResult()"));
+                    }
+                }
                 if (change == null) throw new InvalidOperationException("편집기를 다시 여세요.");
                 if (change.ContainsKey("error")) throw new InvalidOperationException((string)change["error"]);
                 dynamic window = OwnerWindow;
@@ -111,6 +121,13 @@ namespace ObsidianInWord.NativePane
                     if (range.StoryType != 1 || range.Start != originalStart || range.End != originalEnd ||
                         (string)change["readId"] != readId || TableMarkup((string)range.WordOpenXML,true) != originalXml)
                         throw new InvalidOperationException("선택 영역이나 원문이 바뀌었습니다. 다시 읽으세요.");
+                    if(change.ContainsKey("html"))
+                    {
+                        ApplyRich(window,range,change);
+                        originalXml=null;
+                        core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
+                        return;
+                    }
                     if (anchors.Length>0)
                     {
                         var pieces=((System.Collections.IEnumerable)change["pieces"]).Cast<string>().ToArray();
@@ -212,6 +229,37 @@ namespace ObsidianInWord.NativePane
             catch (Exception error) { core.PostWebMessageAsJson(json.Serialize(new {kind="read-error",message=error.Message})); }
             finally { applying=false; read.Enabled=true; apply.Enabled=originalXml!=null; }
         }
+        private static void ApplyRich(dynamic window,dynamic range,System.Collections.Generic.Dictionary<string,object> change)
+        {
+            string file=Path.Combine(Path.GetTempPath(),"oiw-"+Guid.NewGuid().ToString("N")+".html");
+            try
+            {
+                File.WriteAllText(file,"<html><head><meta charset='utf-8'></head><body>"+(string)change["html"]+"</body></html>",new System.Text.UTF8Encoding(true));
+                dynamic doc=window.Document;
+                int start=range.Start,tail=doc.Content.End-range.End;
+                dynamic undo=window.Application.UndoRecord;
+                undo.StartCustomRecord("Markdown 전체 적용");
+                try
+                {
+                    range.InsertFile(file);
+                    foreach (var item in ((System.Collections.IEnumerable)change["objects"]).Cast<System.Collections.Generic.Dictionary<string,object>>())
+                    {
+                        dynamic search=doc.Range(start,doc.Content.End-tail);
+                        search.Find.ClearFormatting();
+                        if (!(bool)search.Find.Execute((string)item["marker"],true,false,false,false,false,true,0))
+                            throw new InvalidOperationException("삽입한 수식 위치를 찾지 못했습니다.");
+                        int at=search.Start,oldLength=doc.Content.End,count=search.End-at;
+                        search.InsertXML((string)item["xml"]);
+                        int end=at+doc.Content.End-oldLength+count;
+                        if(end>at && (string)doc.Range(end-1,end).Text=="\r") doc.Range(end-1,end).Delete();
+                    }
+                    string sidecar=(string)change["sidecar"];
+                    if(sidecar.Length>0)doc.CustomXMLParts.Add(sidecar);
+                }
+                finally { undo.EndCustomRecord(); }
+            }
+            finally { if(File.Exists(file))File.Delete(file); }
+        }
         private void ReadSelection(CoreWebView2 core)
         {
             if (core.Source != "https://editor.oiw.invalid/index.html") return;
@@ -270,14 +318,19 @@ namespace ObsidianInWord.NativePane
                     int right=j==anchors.Length ? (int)range.End : anchors[j].Item1;
                     return right>=left ? (string)window.Document.Range(left,right).Text ?? "" : "";
                 }).ToArray();
-                textSelection = !wholeTable && pictureAlt==null;
+                textSelection = !wholeTable && (pictureAlt==null || pictureAlt.StartsWith("owb:math:"));
                 originalEnd = range.End;
                 originalXml = wholeTable || textSelection ? TableMarkup(xml,textSelection) : null;
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
                 apply.Text = textSelection ? "선택한 본문 적용" : "수정한 셀 적용";
                 apply.Enabled = originalXml != null;
-                result = new {kind="selection", text, xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                dynamic font=range.Font;
+                int rgb=(int)font.Color;
+                string color=rgb==-16777216 ? "#000000" : rgb>=0 && rgb<=0xffffff && rgb!=9999999 ?
+                    string.Format("#{0:x2}{1:x2}{2:x2}",rgb&255,(rgb>>8)&255,(rgb>>16)&255) : null;
+                var appearance=new {size=(double)font.Size,color,name=(string)font.Name};
+                result = new {appearance,kind="selection", text, xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error) { result=new {kind="read-error", message=error.Message}; }
             core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));

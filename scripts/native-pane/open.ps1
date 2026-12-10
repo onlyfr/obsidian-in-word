@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -59,21 +59,21 @@ do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
     if ($Expected) {
         if ($nodes | Where-Object {$_.Current.Name.Contains($Expected)}) {
-            if ($EditText -or $Mixed) {
-                $name=if ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
+            if ($EditText -or $Mixed -or $Equation -or $Raster) {
+                $name=if ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
                 Press-Button (Find-Name $name)
                 $apply=Find-Name '선택한 본문 적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
-                $until=[DateTime]::UtcNow.AddSeconds(5)
+                $until=[DateTime]::UtcNow.AddSeconds(12)
                 do {if (Find-Name '선택한 본문을 적용했습니다.') {return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
-                throw ('Paragraph apply failed: '+(($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '바뀌|일반 텍스트|변경한 내용|다시 읽|식별할 수'}) -join ' '))
+                throw ('Paragraph apply failed: '+(($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '바뀌|일반 텍스트|변경한 내용|다시 읽|식별할 수|오류|실패|찾지|XML'}) -join ' '))
             }
             if ($Expected -eq '| Alpha') {
                 Press-Button (Find-Name '시험 표 수정')
                 if ($DraftOnly) {return}
                 $apply=Find-Name '수정한 셀 적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
-                $until=[DateTime]::UtcNow.AddSeconds(5)
+                $until=[DateTime]::UtcNow.AddSeconds(12)
                 do {
                     if (Find-Name '수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요.') {return}
                     Start-Sleep -Milliseconds 100

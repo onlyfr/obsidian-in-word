@@ -1,3 +1,4 @@
+import {selectionMathAppearance,documentFontName} from "../convert/math-appearance";
 import {wordObjectLabels} from "./object-labels";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
@@ -155,17 +156,39 @@ if (nativeEditor) {
   const nativeWindow = window as unknown as Window & {planCellChange?:()=>unknown; chrome:{webview:EventTarget}};
   let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
   let mixed: ((md:string)=>(string|null)[]) | undefined;
+  let richResult:unknown;
+  let selectedFont:{size:number;color:string;name:string} | undefined;
+  let generation=0;
+  let onlyMath=false;
+  let preservedMath:string[]=[];
   let submitted = view.state.doc;
   nativeWindow.planCellChange = () => {
     try {
       if (busy || !originalSelection || !planCell) throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
       submitted = view.state.doc;
       if (submitted.eq(syncedDoc)) throw new Error("변경한 내용이 없습니다.");
+      const source=submitted.toString();
+      if(source.length>16000) throw new Error("선택 영역이 너무 큽니다.");
+      if ((onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && /[\n$#>\[\]|`]|^[-*+] |^\d+\. /m.test(source))) {
+        const token=++generation;
+        const readId=originalSelection.readId;
+        richResult=null;
+        let appearance=mathAppearance;
+        if (mathOutput.value==="images" && mathSource.value!=="manual") {
+          appearance=selectionMathAppearance(selectedFont ?? {});
+          if(mathSource.value==="document") appearance.fontFamily=documentFontName(selectedFont?.name);
+        }
+        import("../body/native-rich").then(m=>m.renderNativeRich(source,mathOutput.value==="images"?"images":"hybrid",appearance))
+          .then(r=>{if(token===generation)richResult={...r,readId};})
+          .catch(e=>{if(token===generation)richResult={error:String(e)};});
+        return {pending:true};
+      }
       if (mixed) return {pieces:mixed(submitted.toString()),readId:originalSelection.readId};
       if (planText) return {paragraphs:planText(submitted.toString()),readId:originalSelection.readId};
       return {cells:planCell(originalSelection.markdown,view.state.doc.toString()),readId:originalSelection.readId};
     } catch (error) { return {error:(error as Error).message}; }
   };
+  Object.assign(window,{nativeRichResult:()=>richResult});
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
@@ -184,6 +207,11 @@ if (nativeEditor) {
       const preserved:string[]=[];
       const markdown = table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
       if (!view.state.doc.eq(draft)) return false;
+      selectedFont=data.appearance;
+      preservedMath=preserved;
+      generation++;
+      onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
+        && (preserved.length===0 || preserved.every(v=>markdown.split(v).length===2));
       planCell = nativeCellChange;
       planText = !table && !data.objects?.length ? nativeTextEdit : undefined;
       mixed = undefined;
@@ -195,7 +223,7 @@ if (nativeEditor) {
           return part;
         });
       }
-      originalSelection = mixed || planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
+      originalSelection = onlyMath || mixed || planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
       setDoc(originalSelection?.markdown ?? markdown);
       showTableCopies(table?.copies);
     });
