@@ -1,6 +1,8 @@
 """Temporarily register the native prototype in HKCU for an owned, blank desktop Word instance."""
 from contextlib import ExitStack
 from pathlib import Path
+import json
+from urllib.parse import quote
 import subprocess
 import winreg
 
@@ -143,6 +145,26 @@ with ExitStack() as cleanup:
             subprocess.run([*pane,expected],check=True,timeout=30)
             assert doc.InlineShapes.Count == 1 and picture.AlternativeText == alt
             assert state == (doc.Content.Text,doc.Saved,word.Selection.Start,word.Selection.End)
+        latex = "+".join(["x"]*100)
+        payload = quote(json.dumps({"01234567":{"kind":"mathimg","html":"","latex":latex}}),safe="")
+        part = doc.CustomXMLParts.Add('<sidecar xmlns="urn:obsidian-in-word:sidecar:v1">'+payload+'</sidecar>')
+        picture.Range.Select()
+        subprocess.run([*pane,"$"+latex+"$"],check=True,timeout=30)
+        picture.AlternativeText = "owb:math:abcdef12 t"
+        doc.Range(0,0).InsertBefore("Before ")
+        doc.Content.Select()
+        subprocess.run([*pane,"Before $t$Picture fixture"],check=True,timeout=30)
+        picture.AlternativeText = "ordinary photo"
+        doc.Content.Select()
+        subprocess.run([*pane,"Before [그림 · Word 원본 유지]Picture fixture"],check=True,timeout=30)
+        assert doc.InlineShapes.Count == 1 and part.XML.find(payload) >= 0
+        doc.Content.Text = "Before y after"
+        doc.OMaths.Add(doc.Range(7,8))
+        doc.Content.Select()
+        before = doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved
+        subprocess.run([*pane,"Before $y$ after"],check=True,timeout=30)
+        assert doc.OMaths.Count == 1 and before == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
+        print("PASS: sidecar equation, mixed picture paragraph and native Word equation")
         # Read the same editable table, then change Word after the editor draft is prepared.
         doc.Content.Text = "Conflict fixture"
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)

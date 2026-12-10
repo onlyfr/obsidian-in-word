@@ -173,9 +173,9 @@ if (nativeEditor) {
         const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
-      const {readNativeSelection,readNativeTable,readNativePicture,nativeCellChange} = await import("../body/native-port");
+      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange} = await import("../body/native-port");
       const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
-      const markdown = table?.markdown ?? (typeof data.pictureAlt === "string" ? readNativePicture(data.pictureAlt) : readNativeSelection(data.xml,data.text));
+      const markdown = table?.markdown ?? (data.objects?.length ? readNativeObjects(data) : readNativeSelection(data.xml,data.text));
       if (!view.state.doc.eq(draft)) return false;
       planCell = nativeCellChange;
       tableOriginal = table && {readId:data.readId,markdown:table.markdown};

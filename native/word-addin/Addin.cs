@@ -159,11 +159,36 @@ namespace ObsidianInWord.NativePane
                 string text = range.Text;
                 string xml = range.WordOpenXML;
                 if (xml.Length > 2000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
+                var objects = new System.Collections.Generic.List<object>();
+                var sidecars = new System.Collections.Generic.List<string>();
+                if (!wholeTable && (range.InlineShapes.Count > 0 || range.OMaths.Count > 0))
+                {
+                    bool needsSidecar = false;
+                    foreach (dynamic shape in range.InlineShapes)
+                    {
+                        string alt = shape.Type == 3 ? (string)shape.AlternativeText : "";
+                        needsSidecar |= alt.StartsWith("owb:math:");
+                        objects.Add(new {start=(int)shape.Range.Start,end=(int)shape.Range.End,alt});
+                    }
+                    foreach (dynamic math in range.OMaths)
+                        objects.Add(new {start=(int)math.Range.Start,end=(int)math.Range.End,math=true});
+                    if (needsSidecar)
+                    {
+                        int size = 0;
+                        foreach (dynamic part in range.Document.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1"))
+                        {
+                            string payload = part.XML;
+                            size += payload.Length;
+                            if (size > 4000000) throw new InvalidOperationException("수식 원본 데이터가 너무 큽니다.");
+                            sidecars.Add(payload);
+                        }
+                    }
+                }
                 originalXml = wholeTable ? TableMarkup(xml) : null;
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
                 apply.Enabled = wholeTable;
-                result = new {kind="selection", text, xml, wholeTable, readId, pictureAlt};
+                result = new {kind="selection", text, xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error) { result=new {kind="read-error", message=error.Message}; }
             core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));

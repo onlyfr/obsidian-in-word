@@ -1,4 +1,5 @@
-import {normalizeOoxml} from "../convert/sidecar";
+import {ommlToLatex} from "../convert/math";
+import {MemorySidecar,sidecarFromXml,normalizeOoxml} from "../convert/sidecar";
 import {inlineToRuns,findTableBlocks,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
 import {parseMathImgAlt} from "../convert/math-marker";
 import {findMath,wrapPackage} from "../convert/equations";
@@ -35,15 +36,60 @@ export function readNativeParagraph(xml:string, expected:string, mode:"source"|"
   return {body,...paragraphs[0]};
 }
 
-export function readNativePicture(alt:string):string {
+export function readNativePicture(alt:string, sidecar?:MemorySidecar):string {
   const marker = parseMathImgAlt(alt);
   if (!marker) throw new Error("일반 그림은 Word 원본으로 유지합니다.");
-  if (!marker.latex) throw new Error("그림 설명에 전체 수식이 없어 원본을 유지합니다.");
-  const markdown = marker.display ? "$$\n"+marker.latex+"\n$$" : "$"+marker.latex+"$";
+  const entry = sidecar?.get(marker.id);
+  if (entry && (entry.kind !== "mathimg" || !!entry.display !== marker.display)) throw new Error("수식 그림의 원본 정보가 일치하지 않습니다.");
+  const latex = entry?.latex ?? marker.latex;
+  if (!latex) throw new Error("그림 설명에 전체 수식이 없어 원본을 유지합니다.");
+  const markdown = marker.display ? "$$\n"+latex+"\n$$" : "$"+latex+"$";
   const spans = findMath(markdown);
-  if (spans.length !== 1 || spans[0].latex !== marker.latex || spans[0].display !== marker.display)
+  if (spans.length !== 1 || spans[0].latex !== latex || spans[0].display !== marker.display)
     throw new Error("그림 설명에서 수식을 복원할 수 없습니다.");
   return markdown;
+}
+
+interface NativeObject {start:number;end:number;math?:boolean;alt?:string}
+
+export function readNativeObjects(data:{xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[];sidecars:string[]}) {
+  const sidecar = new MemorySidecar();
+  for (const xml of data.sidecars) sidecarFromXml(xml,sidecar);
+  if (typeof data.pictureAlt === "string") return readNativePicture(data.pictureAlt,sidecar);
+  const doc = new DOMParser().parseFromString(data.xml,"application/xml");
+  const body = doc.getElementsByTagNameNS(W,"body")[0];
+  const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+  const nodes = Array.from(body?.querySelectorAll("*") ?? []).filter(el =>
+    (el.namespaceURI === W && el.localName === "drawing") ||
+    (el.namespaceURI === M && (el.localName === "oMathPara" || (el.localName === "oMath" && el.parentElement?.localName !== "oMathPara"))));
+  const objects = [...data.objects].sort((a,b)=>a.start-b.start);
+  if (!nodes.length || objects.length !== nodes.length) throw new Error("선택한 개체와 문서 원본이 일치하지 않습니다.");
+  const replacements:string[] = [];
+  let text = data.text;
+  let prefix = "OWBNATIVEOBJECT";
+  while (data.xml.includes(prefix) || text.includes(prefix)) prefix += "X";
+  for (let i=nodes.length-1;i>=0;i--) {
+    const node = nodes[i], obj = objects[i];
+    const from = obj.start-data.start, to = obj.end-data.start;
+    if (from<0 || to<=from || to>data.text.length || (i+1<objects.length && obj.end>objects[i+1].start) ||
+        !!obj.math !== (node.namespaceURI===M)) throw new Error("개체 전체를 선택하세요.");
+    const marker = prefix+i+"END";
+    const token = doc.createElementNS(W,"w:t");
+    token.textContent = marker;
+    if (obj.math) {
+      const equation = ommlToLatex(new XMLSerializer().serializeToString(node));
+      if (!equation?.latex) throw new Error("이 Word 수식은 원본으로 유지합니다.");
+      replacements[i] = equation.display ? "$$\n"+equation.latex+"\n$$" : "$"+equation.latex+"$";
+      const run = doc.createElementNS(W,"w:r");run.append(token);node.replaceWith(run);
+    } else {
+      // This pane reads mixed paragraphs without a write path. Keep ordinary pictures in Word.
+      replacements[i] = parseMathImgAlt(obj.alt ?? "") ? readNativePicture(obj.alt ?? "",sidecar) : "[그림 · Word 원본 유지]";
+      node.replaceWith(token);
+    }
+    text = text.slice(0,from)+marker+text.slice(to);
+  }
+  const md = readNativeSelection(new XMLSerializer().serializeToString(doc),text);
+  return md.replace(new RegExp(prefix+"(\\d+)END","g"),(_,index)=>replacements[Number(index)]);
 }
 
 export function readNativeSelection(xml:string, expected:string) {
