@@ -1,5 +1,5 @@
 import {normalizeOoxml} from "../convert/sidecar";
-import {inlineToRuns,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
+import {inlineToRuns,findTableBlocks,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
 import {wrapPackage} from "../convert/equations";
 import {inlineBodyCodec} from "./inline-codec";
 import {sourceCaret} from "./caret-map";
@@ -84,6 +84,27 @@ export function readNativeTable(xml:string) {
   }));
   if (rows.some(row => row.some(cell => cell.length > MAX_CELL || cell.includes("\n")))) return opaque;
   return {xml,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
+}
+
+/** Limit the first native write to a literal text change in one existing cell. */
+export function nativeCellChange(original:string,draft:string) {
+  const [before] = findTableBlocks(original);
+  const [after] = findTableBlocks(draft);
+  const invalid = () => new Error("원본 표의 구조를 유지하고 일반 텍스트 셀 하나만 수정하세요.");
+  if (!before?.id || !after || after.id !== before.id || after.error || after.padded ||
+      after.start !== 0 || draft.slice(after.end).trim() || before.model.rows.length !== after.model.rows.length ||
+      JSON.stringify(before.model.aligns) !== JSON.stringify(after.model.aligns)) throw invalid();
+  let change;
+  for (const [r,row] of before.model.rows.entries()) {
+    for (const [c,oldText] of row.entries()) {
+      const text = after.model.rows[r][c];
+      if (text === oldText) continue;
+      if (change || text.length > MAX_CELL || /[\\*`_~$<>\[\]|\x00-\x1f]/u.test(oldText+text)) throw invalid();
+      change = {row:r+1,column:c+1,oldText,text};
+    }
+  }
+  if (!change) throw new Error("변경한 셀이 없습니다.");
+  return change;
 }
 
 function parseNativeParagraphs(xml:string, mode:"source"|"rendered") {

@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Xml.Linq;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Office.Core;
@@ -45,7 +47,49 @@ namespace ObsidianInWord.NativePane
         internal object OwnerWindow { private get; set; }
         private bool started;
         private readonly Button read = new Button {Text="선택한 문단 읽기", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
-        public EditorControl() { Controls.Add(read); }
+        private readonly Button apply = new Button {Text="수정한 셀 적용", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
+        private string originalXml;
+        private int originalStart;
+        private string readId;
+        private static string TableMarkup(string xml)
+        {
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var table = XDocument.Parse(xml,LoadOptions.PreserveWhitespace).Descendants(w+"body").Single().Elements(w+"tbl").Single();
+            table.DescendantsAndSelf().Attributes().Where(a => a.Name.LocalName == "paraId" || a.Name.LocalName == "textId" || a.Name.LocalName.StartsWith("rsid")).Remove();
+            return table.ToString(SaveOptions.DisableFormatting);
+        }
+        private bool applying;
+        public EditorControl() { Controls.Add(apply); Controls.Add(read); }
+        private async void ApplyCell(CoreWebView2 core)
+        {
+            if (applying || originalXml == null || core.Source != "https://editor.oiw.invalid/index.html") return;
+            applying = true;
+            read.Enabled = apply.Enabled = false;
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            try
+            {
+                var reply = await core.ExecuteScriptAsync("window.planCellChange?.()");
+                var change = json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(reply);
+                if (change == null) throw new InvalidOperationException("편집기를 다시 여세요.");
+                if (change.ContainsKey("error")) throw new InvalidOperationException((string)change["error"]);
+                dynamic window = OwnerWindow;
+                dynamic range = window.Selection.Range.Duplicate;
+                if (range.StoryType != 1 || range.Start != originalStart || range.Tables.Count != 1 ||
+                    range.End != range.Tables[1].Range.End || (string)change["readId"] != readId)
+                    throw new InvalidOperationException("선택 영역이나 표 원본이 바뀌었습니다. 표를 다시 읽으세요.");
+                if (TableMarkup((string)range.WordOpenXML) != originalXml) throw new InvalidOperationException("표의 내용이나 서식이 바뀌었습니다. 표를 다시 읽으세요.");
+                dynamic cell = range.Tables[1].Cell((int)change["row"],(int)change["column"]).Range.Duplicate;
+                string oldText = (string)change["oldText"], text = (string)change["text"];
+                if ((string)cell.Text != oldText+"\r\a" || text.Length > 2000 || Array.Exists(text.ToCharArray(),char.IsControl))
+                    throw new InvalidOperationException("셀 원문을 확인할 수 없습니다.");
+                cell.MoveEnd(1,-1); // wdCharacter: exclude the end-of-cell marker.
+                cell.Text = text;
+                originalXml = null;
+                core.PostWebMessageAsJson("{\"kind\":\"cell-applied\"}");
+            }
+            catch (Exception error) { core.PostWebMessageAsJson(json.Serialize(new {kind="read-error",message=error.Message})); }
+            finally { applying=false; read.Enabled=true; apply.Enabled=originalXml!=null; }
+        }
         private void ReadSelection(CoreWebView2 core)
         {
             if (core.Source != "https://editor.oiw.invalid/index.html") return;
@@ -66,7 +110,11 @@ namespace ObsidianInWord.NativePane
                 string text = range.Text;
                 string xml = range.WordOpenXML;
                 if (xml.Length > 2000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
-                result = new {kind="selection", text, xml, wholeTable};
+                originalXml = wholeTable ? TableMarkup(xml) : null;
+                readId = Guid.NewGuid().ToString();
+                originalStart = range.Start;
+                apply.Enabled = wholeTable;
+                result = new {kind="selection", text, xml, wholeTable, readId};
             }
             catch (Exception error) { result=new {kind="read-error", message=error.Message}; }
             core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));
@@ -87,7 +135,9 @@ namespace ObsidianInWord.NativePane
                 var core = web.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed=false;
                 core.Settings.IsWebMessageEnabled=true;
+                apply.BringToFront();
                 read.BringToFront();
+                apply.Click += (_,args) => ApplyCell(core);
                 core.NavigationCompleted += (_,args) => read.Enabled=args.IsSuccess;
                 read.Click += (_,args) => ReadSelection(core);
                 core.SetVirtualHostNameToFolderMapping("editor.oiw.invalid",folder,CoreWebView2HostResourceAccessKind.DenyCors);

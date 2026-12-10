@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
+import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeCellChange,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
 import {BodyEditSession,SelectionMoved,type BodyJournal} from "../src/body/session";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
@@ -138,4 +138,11 @@ it('keeps original packages for both editable and opaque tables',()=>{
    expect(result.markdown).toContain('kind=table');
    expect(result.copies[0].markdown).toBe('| A\\|B |\n| --- |');
  }
+});
+
+it('plans one literal cell change and rejects edits outside it',()=>{
+ const source="<!-- word:table id=abcd1234 -->\n| A | B |\n| --- | --- |\n| C | D |";
+ expect(nativeCellChange(source,source.replace("D |","delta |"))).toEqual({row:2,column:2,oldText:"D",text:"delta"});
+ for(const draft of [source,source+"\noutside",source.replace("A | B","X | Y"),source.replace("C |","**C** |"),source.replace("---","---:")])
+   expect(()=>nativeCellChange(source,draft)).toThrow();
 });

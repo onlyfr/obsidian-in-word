@@ -57,6 +57,16 @@ with ExitStack() as cleanup:
         assert before == (doc.Content.Text, doc.Range(14,18).Font.Bold, word.Selection.Start, word.Selection.End, doc.Saved)
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
         table.Cell(1,1).Range.InsertBefore("Alpha")
+        for row,col,text in [(1,2,"Bold"),(2,1,"Italic"),(2,2,"Plain")]:
+            table.Cell(row,col).Range.InsertBefore(text)
+        table.Cell(1,2).Range.Font.Bold = True
+        table.Cell(2,1).Range.Font.Italic = True
+        table.Cell(2,2).Shading.BackgroundPatternColor = 65535
+        def neighbors():
+            return [(cell.Range.Text,cell.Range.Font.Bold,cell.Range.Font.Italic,cell.Range.Font.Name,
+                     cell.Range.Font.Size,cell.Shading.BackgroundPatternColor,cell.Width)
+                    for cell in (table.Cell(1,2),table.Cell(2,1),table.Cell(2,2))]
+        untouched = neighbors()
         for expected in ("| Alpha", "Word 표 1 · 텍스트로 복사"):
             if expected.startswith("Word"):
                 table.Cell(1,1).Merge(table.Cell(1,2))
@@ -64,7 +74,13 @@ with ExitStack() as cleanup:
             original = (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
             subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                             str(doc.ActiveWindow.Hwnd),expected],check=True,timeout=30)
-            assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
+            if expected.startswith("|"):
+                assert table.Cell(1,1).Range.Text == "Beta\r\x07"
+                assert doc.Content.Text == original[0].replace("Alpha","Beta")
+                assert neighbors() == untouched
+                print("PASS: single-cell apply preserved three neighbor cells and formatting")
+            else:
+                assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
         assert b"obsidianinword.exe" not in subprocess.check_output(["tasklist","/fi","imagename eq ObsidianInWord.exe"]).lower()
     finally:
         word.Quit(0)

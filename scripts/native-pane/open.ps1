@@ -24,6 +24,7 @@ $invoke=$null
 if ($settings.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) { $invoke.Invoke() }
 else {
     $settings.SetFocus()
+    Start-Sleep -Milliseconds 180
     if (![System.Windows.Automation.Automation]::Compare($settings,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Settings button lost focus'}
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
@@ -39,6 +40,27 @@ do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
     if ($Expected) {
         if ($nodes | Where-Object {$_.Current.Name.Contains($Expected)}) {
+            if ($Expected -eq '| Alpha') {
+                $editor = $nodes | Where-Object {$_.Current.ClassName -match 'cm-content'} | Select-Object -First 1
+                if (!$editor) { throw 'CodeMirror edit control unavailable' }
+                $editor.SetFocus()
+                $pattern=$editor.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+                $target=$pattern.DocumentRange.FindText('Alpha',$false,$false)
+                if (!$target) {throw 'Editable text not found'}
+                $target.Select()
+                if (![System.Windows.Automation.Automation]::Compare($editor,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Editor focus lost'}
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.SendKeys]::SendWait('{HOME}{RIGHT 2}+{RIGHT 5}Beta')
+                Start-Sleep -Milliseconds 250
+                $apply=Find-Name '수정한 셀 적용'
+                [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+                $until=[DateTime]::UtcNow.AddSeconds(5)
+                do {
+                    if (Find-Name '셀 하나를 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요.') {return}
+                    Start-Sleep -Milliseconds 100
+                } while ([DateTime]::UtcNow -lt $until)
+                throw (($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match "셀|표 원본|Alpha|Beta|불러오기|원문|다시 읽|변경|런타임|오류|인덱스|개체|지원하지|되었습니다"}) -join '; ')
+            }
             if ($Expected.StartsWith("Word")) {
                 Press-Button (Find-Name '설정')
                 Start-Sleep -Milliseconds 300

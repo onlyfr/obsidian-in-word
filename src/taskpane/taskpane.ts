@@ -151,10 +151,20 @@ function showTableCopies(copies: {index:number; markdown:string}[] = []) {
 if (nativeEditor) {
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요.");
-  let tableOriginal: {xml:string;markdown:string} | undefined;
-  const nativeWindow = window as unknown as Window & {chrome:{webview:EventTarget}};
+  let tableOriginal: {readId:string;markdown:string} | undefined;
+  const nativeWindow = window as unknown as Window & {planCellChange?:()=>unknown; chrome:{webview:EventTarget}};
+  let submitted = view.state.doc;
+  nativeWindow.planCellChange = () => {
+    try {
+      if (busy || !tableOriginal || !planCell) throw new Error("일반 표 전체를 다시 읽으세요.");
+      submitted = view.state.doc;
+      return {...planCell(tableOriginal.markdown,view.state.doc.toString()),readId:tableOriginal.readId};
+    } catch (error) { return {error:(error as Error).message}; }
+  };
+  let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
+    if (data?.kind === "cell-applied") { tableOriginal = undefined; syncedDoc = submitted; setStatus("셀 하나를 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
     if (data?.kind === "read-error") { setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
     await run("불러오기", async () => {
@@ -163,11 +173,12 @@ if (nativeEditor) {
         const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
-      const {readNativeSelection,readNativeTable} = await import("../body/native-port");
+      const {readNativeSelection,readNativeTable,nativeCellChange} = await import("../body/native-port");
       const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
       const markdown = table?.markdown ?? readNativeSelection(data.xml,data.text);
       if (!view.state.doc.eq(draft)) return false;
-      tableOriginal = table;
+      planCell = nativeCellChange;
+      tableOriginal = table && {readId:data.readId,markdown:table.markdown};
       setDoc(tableOriginal?.markdown ?? markdown);
       showTableCopies(table?.copies);
     });
