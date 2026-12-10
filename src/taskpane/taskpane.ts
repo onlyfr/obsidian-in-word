@@ -154,12 +154,14 @@ if (nativeEditor) {
   let originalSelection: {readId:string;markdown:string} | undefined;
   const nativeWindow = window as unknown as Window & {planCellChange?:()=>unknown; chrome:{webview:EventTarget}};
   let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
+  let mixed: ((md:string)=>(string|null)[]) | undefined;
   let submitted = view.state.doc;
   nativeWindow.planCellChange = () => {
     try {
       if (busy || !originalSelection || !planCell) throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
       submitted = view.state.doc;
       if (submitted.eq(syncedDoc)) throw new Error("변경한 내용이 없습니다.");
+      if (mixed) return {pieces:mixed(submitted.toString()),readId:originalSelection.readId};
       if (planText) return {paragraphs:planText(submitted.toString()),readId:originalSelection.readId};
       return {cells:planCell(originalSelection.markdown,view.state.doc.toString()),readId:originalSelection.readId};
     } catch (error) { return {error:(error as Error).message}; }
@@ -177,13 +179,23 @@ if (nativeEditor) {
         const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
-      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit} = await import("../body/native-port");
+      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit} = await import("../body/native-port");
       const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
-      const markdown = table?.markdown ?? (data.objects?.length ? readNativeObjects(data) : readNativeSelection(data.xml,data.text));
+      const preserved:string[]=[];
+      const markdown = table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
       if (!view.state.doc.eq(draft)) return false;
       planCell = nativeCellChange;
       planText = !table && !data.objects?.length ? nativeTextEdit : undefined;
-      originalSelection = planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
+      mixed = undefined;
+      if (preserved.length && preserved.every(value=>markdown.split(value).length===2)) {
+        const before = nativeMixedEdit(markdown,preserved);
+        mixed = md => nativeMixedEdit(md,preserved).map((part,i)=>{
+          if(part===before[i]) return null;
+          if (/[\\*`_~$<>\[\]\r\n]/.test(part+before[i])) throw new Error("개체 주변의 일반 텍스트만 수정할 수 있습니다.");
+          return part;
+        });
+      }
+      originalSelection = mixed || planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
       setDoc(originalSelection?.markdown ?? markdown);
       showTableCopies(table?.copies);
     });

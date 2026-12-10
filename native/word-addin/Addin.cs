@@ -56,6 +56,8 @@ namespace ObsidianInWord.NativePane
         private string originalXml;
         private int originalStart, originalEnd;
         private bool textSelection;
+        private Tuple<int,int>[] anchors;
+        private string[] plainPieces;
         private string readId;
         private static string TableMarkup(string xml,bool text=false)
         {
@@ -67,6 +69,24 @@ namespace ObsidianInWord.NativePane
             // Word may change a hyperlink target while retaining its relationship ID.
             XNamespace pkg = "http://schemas.microsoft.com/office/2006/xmlPackage";
             var links = package.Descendants(pkg+"part").SingleOrDefault(p => (string)p.Attribute(pkg+"name")=="/word/_rels/document.xml.rels");
+            if (text)
+            {
+                XNamespace wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
+                table.Descendants().Attributes().Where(a=>a.Name==wp14+"anchorId" || a.Name==wp14+"editId").Remove();
+                // Resolve package-local IDs: Word can renumber relationships on each export.
+                XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+                foreach (var attr in table.DescendantsAndSelf().Attributes().Where(a=>a.Name.Namespace==r))
+                {
+                    var rel=links?.Descendants().FirstOrDefault(el=>(string)el.Attribute("Id")==attr.Value);
+                    if (rel==null) continue;
+                    var target=(string)rel.Attribute("Target");
+                    var uri=new Uri(new Uri("https://package.invalid/word/document.xml"),target);
+                    var part=package.Descendants(pkg+"part").FirstOrDefault(p=>(string)p.Attribute(pkg+"name")==uri.AbsolutePath);
+                    attr.Value=part?.Element(pkg+"binaryData")?.Value ?? target;
+                }
+                return table.ToString(SaveOptions.DisableFormatting);
+
+            }
             return table.ToString(SaveOptions.DisableFormatting) + links?.ToString(SaveOptions.DisableFormatting);
 
         }
@@ -91,6 +111,27 @@ namespace ObsidianInWord.NativePane
                     if (range.StoryType != 1 || range.Start != originalStart || range.End != originalEnd ||
                         (string)change["readId"] != readId || TableMarkup((string)range.WordOpenXML,true) != originalXml)
                         throw new InvalidOperationException("선택 영역이나 원문이 바뀌었습니다. 다시 읽으세요.");
+                    if (anchors.Length>0)
+                    {
+                        var pieces=((System.Collections.IEnumerable)change["pieces"]).Cast<string>().ToArray();
+                        if (pieces.Length!=anchors.Length+1 || pieces.Any(p=>p!=null && (p.Any(char.IsControl) || p.Length>16000)))
+                            throw new InvalidOperationException("개체가 있는 문단은 같은 줄의 일반 텍스트만 수정할 수 있습니다.");
+                        var mixedEdits = new System.Collections.Generic.List<Tuple<int,int,string>>();
+                        for(int j=0;j<pieces.Length;j++)
+                        {
+                            int left=j==0 ? originalStart : anchors[j-1].Item2;
+                            int right=j==anchors.Length ? originalEnd : anchors[j].Item1;
+                            string old=plainPieces[j];
+                            if (j==anchors.Length && old.EndsWith("\r")) { old=old.Substring(0,old.Length-1);right--; }
+                            if (pieces[j]!=null && old!=pieces[j]) mixedEdits.Add(Tuple.Create(left,right,pieces[j]));
+                        }
+                        dynamic undoObject = window.Application.UndoRecord;
+                        undoObject.StartCustomRecord("개체 주변 텍스트 수정");
+                        try { foreach(var edit in mixedEdits.AsEnumerable().Reverse()) window.Document.Range(edit.Item1,edit.Item2).Text=edit.Item3; }
+                        finally { undoObject.EndCustomRecord(); originalXml=null; }
+                        core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
+                        return;
+                    }
                     var paragraphs = ((System.Collections.IEnumerable)change["paragraphs"]).Cast<System.Collections.IEnumerable>()
                         .Select(p => p.Cast<System.Collections.Generic.Dictionary<string,object>>().ToArray()).ToArray();
                     string text = string.Join("\r", paragraphs.Select(p => string.Concat(p.Select(r => (string)r["text"]))));
@@ -223,7 +264,13 @@ namespace ObsidianInWord.NativePane
                         }
                     }
                 }
-                textSelection = !wholeTable && objects.Count == 0;
+                anchors=objects.Cast<dynamic>().Select(o=>Tuple.Create((int)o.start,(int)o.end)).OrderBy(o=>o.Item1).ToArray();
+                plainPieces=Enumerable.Range(0,anchors.Length+1).Select(j=>{
+                    int left=j==0 ? (int)range.Start : anchors[j-1].Item2;
+                    int right=j==anchors.Length ? (int)range.End : anchors[j].Item1;
+                    return right>=left ? (string)window.Document.Range(left,right).Text ?? "" : "";
+                }).ToArray();
+                textSelection = !wholeTable && pictureAlt==null;
                 originalEnd = range.End;
                 originalXml = wholeTable || textSelection ? TableMarkup(xml,textSelection) : null;
                 readId = Guid.NewGuid().ToString();

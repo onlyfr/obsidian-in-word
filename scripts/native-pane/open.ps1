@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -59,32 +59,17 @@ do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
     if ($Expected) {
         if ($nodes | Where-Object {$_.Current.Name.Contains($Expected)}) {
-            if ($EditText) {
-                $editor=$nodes | Where-Object {$_.Current.ClassName -match 'cm-content'} | Select-Object -First 1
-                $editor.SetFocus()
-                Start-Sleep -Milliseconds 180
-                if (![System.Windows.Automation.Automation]::Compare($editor,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Editor focus lost'}
-                Add-Type -AssemblyName System.Windows.Forms
-                [System.Windows.Forms.SendKeys]::SendWait('^a**revised**')
+            if ($EditText -or $Mixed) {
+                $name=if ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
+                Press-Button (Find-Name $name)
                 $apply=Find-Name '선택한 본문 적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
                 $until=[DateTime]::UtcNow.AddSeconds(5)
                 do {if (Find-Name '선택한 본문을 적용했습니다.') {return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
-                throw 'Paragraph apply failed'
+                throw ('Paragraph apply failed: '+(($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '바뀌|일반 텍스트|변경한 내용|다시 읽|식별할 수'}) -join ' '))
             }
             if ($Expected -eq '| Alpha') {
-                $editor = $nodes | Where-Object {$_.Current.ClassName -match 'cm-content'} | Select-Object -First 1
-                if (!$editor) { throw 'CodeMirror edit control unavailable' }
-                $editor.SetFocus()
-                Start-Sleep -Milliseconds 180
-                $pattern=$editor.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
-                $target=$pattern.DocumentRange.FindText('Alpha',$false,$false)
-                if (!$target) {throw 'Editable text not found'}
-                $target.Select()
-                if (![System.Windows.Automation.Automation]::Compare($editor,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Editor focus lost'}
-                Add-Type -AssemblyName System.Windows.Forms
-                [System.Windows.Forms.SendKeys]::SendWait('{HOME}{RIGHT 2}+{RIGHT 5}**Bold** _Italic_ {~}{~}Strike{~}{~} `Code` [Link]{(}https://example.com{)}^{END}{HOME}{RIGHT 2}+{RIGHT 8}Updated')
-                Start-Sleep -Milliseconds 250
+                Press-Button (Find-Name '시험 표 수정')
                 if ($DraftOnly) {return}
                 $apply=Find-Name '수정한 셀 적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)

@@ -52,7 +52,7 @@ export function readNativePicture(alt:string, sidecar?:MemorySidecar):string {
 
 interface NativeObject {start:number;end:number;math?:boolean;alt?:string}
 
-export function readNativeObjects(data:{xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[];sidecars:string[]}) {
+export function readNativeObjects(data:{xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[];sidecars:string[]}, preserved?: string[]) {
   const sidecar = new MemorySidecar();
   for (const xml of data.sidecars) sidecarFromXml(xml,sidecar);
   if (typeof data.pictureAlt === "string") return readNativePicture(data.pictureAlt,sidecar);
@@ -88,8 +88,24 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
     }
     text = text.slice(0,from)+marker+text.slice(to);
   }
+  preserved?.push(...replacements);
   const md = readNativeSelection(new XMLSerializer().serializeToString(doc),text);
   return md.replace(new RegExp(prefix+"(\\d+)END","g"),(_,index)=>replacements[Number(index)]);
+}
+
+/** Split at unambiguous, unchanged object sources; Word edits only the intervening ranges. */
+export function nativeMixedEdit(markdown:string, objects:string[]) {
+  let start=0;
+  const pieces=[];
+  for(const object of objects) {
+    const at=markdown.indexOf(object,start);
+    if(at<0 || markdown.indexOf(object)!==at || markdown.indexOf(object,at+object.length)!==-1)
+      throw new Error("원본 개체를 고유하게 식별할 수 없습니다. 개체 표기와 순서를 유지하세요.");
+    pieces.push(markdown.slice(start,at));
+    start=at+object.length;
+  }
+  pieces.push(markdown.slice(start));
+  return pieces;
 }
 
 export function readNativeSelection(xml:string, expected:string) {

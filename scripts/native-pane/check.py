@@ -59,6 +59,25 @@ with ExitStack() as cleanup:
         (editor/"acceptance.mjs").write_text(script,encoding="utf-8")
         html=editor/"index.html"
         html.write_text(html.read_text(encoding="utf-8").replace("</body>",'<script type="module" src="acceptance.mjs"></script></body>'),encoding="utf-8")
+    if not plugin_test:
+        # Drive CodeMirror through its input handler in a disposable bundle; never send keys to another window.
+        fixture = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+        package = fixture / "addin"
+        shutil.copytree(dll.parent,package)
+        dll = package / dll.name
+        editor = package / "editor"
+        html = editor / "index.html"
+        html.write_text(html.read_text(encoding="utf-8").replace("</body>",'<script type="module" src="fixture-edit.mjs"></script></body>'),encoding="utf-8")
+        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정']) {
+          const b=document.createElement('button');b.textContent='시험 '+label;document.body.prepend(b);
+          b.onclick=()=>{
+            const v=document.querySelector('.cm-content').cmTile.root.view;
+            const old=v.state.doc.toString();
+            const text=label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+              old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
+            v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
+          };
+        }""",encoding="utf-8")
     register = ["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(dll.parent / "register.ps1")]
     # The fixture may only register a fresh copy, never uninstall an existing user's add-in.
     for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",
@@ -188,13 +207,20 @@ with ExitStack() as cleanup:
         picture.AlternativeText = "ordinary photo"
         doc.Content.Select()
         subprocess.run([*pane,"Before [그림 · Word 원본 유지]Picture fixture"],check=True,timeout=30)
-        assert doc.InlineShapes.Count == 1 and part.XML.find(payload) >= 0
+        original_picture = doc.Content.Text
+        subprocess.run([*pane,"Before [그림 · Word 원본 유지]Picture fixture","-Mixed"],check=True,timeout=30)
+        assert doc.Content.Text == original_picture.replace("fixture","fixture changed")
+        assert doc.InlineShapes.Count == 1 and part.XML.find(payload) >= 0 and picture.AlternativeText=="ordinary photo"
+        assert doc.Undo() and doc.Content.Text == original_picture
         doc.Content.Text = "Before y after"
         doc.OMaths.Add(doc.Range(7,8))
         doc.Content.Select()
         before = doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved
         subprocess.run([*pane,"Before $y$ after"],check=True,timeout=30)
         assert doc.OMaths.Count == 1 and before == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
+        subprocess.run([*pane,"Before $y$ after","-Mixed"],check=True,timeout=30)
+        assert doc.Content.Text == before[0].replace("after","after changed") and doc.OMaths.Count==1
+        assert doc.Undo() and doc.Content.Text==before[0] and doc.OMaths.Count==1
         print("PASS: sidecar equation, mixed picture paragraph and native Word equation")
         # Read the same editable table, then change Word after the editor draft is prepared.
         doc.Content.Text = "Conflict fixture"
