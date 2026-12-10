@@ -264,6 +264,21 @@ export function nativeParagraph(markdown: string): string {
   if (new DOMParser().parseFromString(html,"text/html").querySelector("a,br")) throw new Error("네이티브 단계에서는 링크·줄바꿈을 아직 편집하지 않습니다");
   return wrapPackage(`<w:p>${inlineToRuns(markdown,"",false,{htmlBreaks:false})}</w:p>`);
 }
+/** Render an edited selection of ordinary paragraphs, keeping paragraph boundaries explicit. */
+export function nativeTextEdit(markdown:string) {
+  if (markdown.length > 16000) throw new Error("선택 영역이 너무 큽니다.");
+  return markdown.split(/\n\n/).map(line => {
+    if (!line || line === "<!-- word:blank -->") return [];
+    const xml = new DOMParser().parseFromString(nativeParagraph(line),"application/xml");
+    return Array.from(xml.getElementsByTagNameNS(W,"r"),r => ({
+      text:r.getElementsByTagNameNS(W,"t")[0]?.textContent ?? "",
+      bold:!!r.getElementsByTagNameNS(W,"b").length,
+      italic:!!r.getElementsByTagNameNS(W,"i").length,
+      strike:!!r.getElementsByTagNameNS(W,"strike").length,
+      code:!!r.getElementsByTagNameNS(W,"rFonts").length
+    }));
+  });
+}
 function journalXml(journal: BodyJournal, stage?: string): string {
   const {nativeStage: _stage, ...data} = journal;
   return `<bodyEdit xmlns="${NATIVE_BODY_NAMESPACE}" key="${journal.key}">${encodeURIComponent(JSON.stringify(stage ? {...data,nativeStage:stage} : data))}</bodyEdit>`;

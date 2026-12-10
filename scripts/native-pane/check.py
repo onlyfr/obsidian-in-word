@@ -1,9 +1,13 @@
 """Temporarily register the native prototype in HKCU for an owned, blank desktop Word instance."""
 from contextlib import ExitStack
 from pathlib import Path
+import os
 import json
 from urllib.parse import quote
 import subprocess
+import shutil
+import tempfile
+import sys
 import winreg
 
 import win32com.client
@@ -19,36 +23,54 @@ for process in ("WINWORD.EXE", "ObsidianInWord.exe"):
         raise SystemExit("Close Word and the companion before this owned-fixture test.")
 
 with ExitStack() as cleanup:
-    def create(path, values):
+    plugin_test = "--plugins" in sys.argv
+    if plugin_test:
+        # Only the disposable package receives the test entry point. The release bundle stays untouched.
+        fixture = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+        os.environ["WEBVIEW2_USER_DATA_FOLDER"] = str(fixture / "profile")
+        package = fixture / "addin"
+        shutil.copytree(dll.parent,package)
+        dll = package / dll.name
+        editor = package / "editor"
+        case = (repo / "scripts/word-host/cases/community-web.js").read_text(encoding="utf-8")
+        case = case.replace("EditorView.findFromDOM(content)","content.cmTile.root.view").replace("EditorView.inputHandler","view.constructor.inputHandler")
+        # Reuse the downloaded real bundle to exercise export/import in the same native pane.
+        case = case.replace("const version=installed()", """
+        HTMLAnchorElement.prototype.click=function(){}; // Check JSON export without opening a download dialog.
+        document.getElementById('transfer-export').click();
+        await wait(()=>!!document.getElementById('transfer-json-text').value && !document.getElementById('transfer-export').disabled,'exported settings');
+        const archive=document.getElementById('transfer-json-text').value;
+        const version=installed()""").replace("return {browserOnly:true", """
+        document.getElementById('open-settings').click();document.getElementById('plugins-tab').click();
+        const input=document.getElementById('transfer-file'),files=new DataTransfer();
+        files.items.add(new File([archive],'settings.json',{type:'application/json'}));
+        input.files=files.files;input.dispatchEvent(new Event('change'));
+        await wait(()=>document.getElementById('inline-confirm-yes'),'transfer confirmation');
+        document.getElementById('inline-confirm-yes').click();
+        await wait(()=>installed() && action('켜기'),'restored disabled plugin');
+        document.getElementById('close-settings').click();
+        return {browserOnly:true""")
+        script = """const must=(v,m)=>{if(!v)throw Error(m)};
+        try { const end=Date.now()+15000;
+        while(document.querySelector('#plugin-files').disabled && Date.now()<end)await new Promise(r=>setTimeout(r,50));
+        const result=await (async()=>{""" + case + """})();
+        document.querySelector('#status').textContent='Native plugin PASS '+result.version;
+        } catch(e) {document.querySelector('dialog[open]')?.close();document.querySelector('#status').textContent='Native plugin FAIL '+e.message;}"""
+        (editor/"acceptance.mjs").write_text(script,encoding="utf-8")
+        html=editor/"index.html"
+        html.write_text(html.read_text(encoding="utf-8").replace("</body>",'<script type="module" src="acceptance.mjs"></script></body>'),encoding="utf-8")
+    register = ["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(dll.parent / "register.ps1")]
+    # The fixture may only register a fresh copy, never uninstall an existing user's add-in.
+    for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",
+                     r"Software\Microsoft\Office\Word\Addins\ObsidianInWord.NativePane"):
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path):
-                raise RuntimeError("Test registration already exists: " + path)
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name):
+                raise RuntimeError("Native add-in is already registered")
         except FileNotFoundError:
             pass
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
-            cleanup.callback(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, path)
-            for name, value in values.items():
-                kind = winreg.REG_DWORD if isinstance(value, int) else winreg.REG_SZ
-                winreg.SetValueEx(key, name, 0, kind, value)
-
-    for name, cls, guid in (
-        ("NativePane", "Addin", "{EA0FD484-E7CD-4CBE-BA43-C3379B613B9C}"),
-        ("NativeEditorControl", "EditorControl", "{76BB8C3A-746A-4C5D-A9EC-6066B73F4C8A}"),
-    ):
-        prog = "ObsidianInWord." + name
-        base = "Software\\Classes\\CLSID\\" + guid
-        create(base, {"": prog})
-        create(base + "\\InprocServer32", {"": "mscoree.dll", "CodeBase": dll.as_uri(),
-               "Class": "ObsidianInWord.NativePane." + cls, "ThreadingModel": "Both",
-               "Assembly": "ObsidianInWord.NativePane, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-               "RuntimeVersion": "v4.0.30319"})
-        create(base + "\\ProgId", {"": prog})
-        if name == "NativeEditorControl":
-            create(base + "\\Control", {})
-        create("Software\\Classes\\" + prog, {"": prog})
-        create("Software\\Classes\\" + prog + "\\CLSID", {"": guid})
-    create(r"Software\Microsoft\Office\Word\Addins\ObsidianInWord.NativePane",
-           {"LoadBehavior": 3, "FriendlyName": "Obsidian native pane prototype"})
+    subprocess.run(register,check=True)
+    cleanup.callback(subprocess.run,register+["-Remove"],check=True)
+    subprocess.run(register,check=True)
     word = win32com.client.DispatchEx("Word.Application")
     process_handle = None
     try:
@@ -57,6 +79,10 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if plugin_test:
+            subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                            str(doc.ActiveWindow.Hwnd),"-PluginTest"],check=True,timeout=150)
+            raise SystemExit(0)
         doc.Content.Text = "Before normal bold end\r\rsecond line after"
         doc.Range(14,18).Font.Bold = True
         doc.Range(7,35).Select()
@@ -64,6 +90,11 @@ with ExitStack() as cleanup:
         subprocess.run(["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
                         str(doc.ActiveWindow.Hwnd)], check=True, timeout=45)
         assert before == (doc.Content.Text, doc.Range(14,18).Font.Bold, word.Selection.Start, word.Selection.End, doc.Saved)
+        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                        str(doc.ActiveWindow.Hwnd),"normal **bold** end","-EditText"],check=True,timeout=30)
+        assert doc.Content.Text == "Before revised after\r"
+        assert doc.Range(7,14).Font.Bold == -1
+        assert doc.Undo() and doc.Content.Text == before[0]
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
         table.Cell(1,1).Range.InsertBefore("Alpha")
         for row,col,text in [(1,2,"Bold"),(2,1,"Italic"),(2,2,"Plain")]:

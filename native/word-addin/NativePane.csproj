@@ -3,8 +3,10 @@
   <ItemGroup>
     <Compile Include="../word-launcher/IOfficeConnection.cs" Link="IOfficeConnection.cs"/>
     <Reference Include="System.Windows.Forms"/><Reference Include="System.Drawing"/><Reference Include="Microsoft.CSharp"/><Reference Include="System.Web.Extensions"/>
-    <Reference Include="office"><HintPath>$(SystemRoot)/assembly/GAC_MSIL/office/15.0.0.0__71e9bce111e9429c/OFFICE.DLL</HintPath><EmbedInteropTypes>true</EmbedInteropTypes></Reference>
+    <PackageReference Include="MicrosoftOfficeCore" Version="15.0.0" GeneratePathProperty="true" ExcludeAssets="all" Condition="!Exists('$(SystemRoot)/assembly/GAC_MSIL/office/15.0.0.0__71e9bce111e9429c/office.DLL')"/>
+    <Reference Include="office"><HintPath Condition="Exists('$(SystemRoot)/assembly/GAC_MSIL/office/15.0.0.0__71e9bce111e9429c/office.DLL')">$(SystemRoot)/assembly/GAC_MSIL/office/15.0.0.0__71e9bce111e9429c/OFFICE.DLL</HintPath><HintPath Condition="'$(PkgMicrosoftOfficeCore)' != ''">$(PkgMicrosoftOfficeCore)/lib/net35/Office.dll</HintPath><EmbedInteropTypes>true</EmbedInteropTypes></Reference>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50"/>
+    <Content Include="register.ps1" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../../dist-native/**/*" Link="editor/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
   <Target Name="RequireEditor" BeforeTargets="BeforeBuild"><Error Condition="!Exists('../../dist-native/index.html')" Text="Run npm run build -- --mode word-native first."/></Target>

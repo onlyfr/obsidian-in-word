@@ -54,13 +54,15 @@ namespace ObsidianInWord.NativePane
         private readonly Button read = new Button {Text="선택한 문단 읽기", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
         private readonly Button apply = new Button {Text="수정한 셀 적용", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
         private string originalXml;
-        private int originalStart;
+        private int originalStart, originalEnd;
+        private bool textSelection;
         private string readId;
-        private static string TableMarkup(string xml)
+        private static string TableMarkup(string xml,bool text=false)
         {
             XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
             var package = XDocument.Parse(xml,LoadOptions.PreserveWhitespace);
-            var table = package.Descendants(w+"body").Single().Elements(w+"tbl").Single();
+            var body = package.Descendants(w+"body").Single();
+            var table = text ? body : body.Elements(w+"tbl").Single();
             table.DescendantsAndSelf().Attributes().Where(a => a.Name.LocalName == "paraId" || a.Name.LocalName == "textId" || a.Name.LocalName.StartsWith("rsid")).Remove();
             // Word may change a hyperlink target while retaining its relationship ID.
             XNamespace pkg = "http://schemas.microsoft.com/office/2006/xmlPackage";
@@ -84,6 +86,43 @@ namespace ObsidianInWord.NativePane
                 if (change.ContainsKey("error")) throw new InvalidOperationException((string)change["error"]);
                 dynamic window = OwnerWindow;
                 dynamic range = window.Selection.Range.Duplicate;
+                if (textSelection)
+                {
+                    if (range.StoryType != 1 || range.Start != originalStart || range.End != originalEnd ||
+                        (string)change["readId"] != readId || TableMarkup((string)range.WordOpenXML,true) != originalXml)
+                        throw new InvalidOperationException("선택 영역이나 원문이 바뀌었습니다. 다시 읽으세요.");
+                    var paragraphs = ((System.Collections.IEnumerable)change["paragraphs"]).Cast<System.Collections.IEnumerable>()
+                        .Select(p => p.Cast<System.Collections.Generic.Dictionary<string,object>>().ToArray()).ToArray();
+                    string text = string.Join("\r", paragraphs.Select(p => string.Concat(p.Select(r => (string)r["text"]))));
+                    if (text.Length>16000) throw new InvalidOperationException("본문이 너무 깁니다.");
+                    if (((string)range.Text).EndsWith("\r")) range.MoveEnd(1,-1);
+                    dynamic document = range.Document;
+                    int pos = range.Start;
+                    dynamic record = window.Application.UndoRecord;
+                    record.StartCustomRecord("Markdown 본문 적용");
+                    try
+                    {
+                        range.Text = text;
+                        if (text.Length>0) document.Range(pos,pos+text.Length).Font.Reset();
+                        foreach (var paragraph in paragraphs)
+                        {
+                            foreach (var r in paragraph)
+                            {
+                                string value=(string)r["text"];
+                                dynamic span=document.Range(pos,pos+value.Length);
+                                span.Font.Bold=(bool)r["bold"] ? -1 : 0;
+                                span.Font.Italic=(bool)r["italic"] ? -1 : 0;
+                                span.Font.StrikeThrough=(bool)r["strike"] ? -1 : 0;
+                                if ((bool)r["code"]) span.Font.Name="Consolas";
+                                pos+=value.Length;
+                            }
+                            pos++;
+                        }
+                    }
+                    finally { record.EndCustomRecord(); originalXml=null; }
+                    core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
+                    return;
+                }
                 if (range.StoryType != 1 || range.Start != originalStart || range.Tables.Count != 1 ||
                     range.End != range.Tables[1].Range.End || (string)change["readId"] != readId)
                     throw new InvalidOperationException("선택 영역이나 표 원본이 바뀌었습니다. 표를 다시 읽으세요.");
@@ -184,10 +223,13 @@ namespace ObsidianInWord.NativePane
                         }
                     }
                 }
-                originalXml = wholeTable ? TableMarkup(xml) : null;
+                textSelection = !wholeTable && objects.Count == 0;
+                originalEnd = range.End;
+                originalXml = wholeTable || textSelection ? TableMarkup(xml,textSelection) : null;
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
-                apply.Enabled = wholeTable;
+                apply.Text = textSelection ? "선택한 본문 적용" : "수정한 셀 적용";
+                apply.Enabled = originalXml != null;
                 result = new {kind="selection", text, xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error) { result=new {kind="read-error", message=error.Message}; }

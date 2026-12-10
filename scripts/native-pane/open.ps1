@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -10,6 +10,19 @@ $deadline = [DateTime]::UtcNow.AddSeconds(15)
 do { $button = Find-Name '네이티브 편집기'; if ($button) { break }; Start-Sleep -Milliseconds 200 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$button) {throw 'Native ribbon command not found'}
 $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+if ($PluginTest) {
+    $deadline=[DateTime]::UtcNow.AddSeconds(120)
+    do {
+        $result=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {$_.Current.Name -match '^Native plugin (PASS|FAIL)'} | Select-Object -First 1
+        if ($result) {
+            if ($result.Current.Name.StartsWith('Native plugin FAIL')) {throw $result.Current.Name}
+            Write-Output $result.Current.Name
+            return
+        }
+        Start-Sleep -Milliseconds 400
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'Native plugin acceptance timed out'
+}
 if ($Existing) {
     Start-Sleep -Milliseconds 400
     if (!($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {$_.Current.Name.Contains($Expected)})) {throw "Original pane content lost on window switch"}
@@ -46,6 +59,19 @@ do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
     if ($Expected) {
         if ($nodes | Where-Object {$_.Current.Name.Contains($Expected)}) {
+            if ($EditText) {
+                $editor=$nodes | Where-Object {$_.Current.ClassName -match 'cm-content'} | Select-Object -First 1
+                $editor.SetFocus()
+                Start-Sleep -Milliseconds 180
+                if (![System.Windows.Automation.Automation]::Compare($editor,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Editor focus lost'}
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.SendKeys]::SendWait('^a**revised**')
+                $apply=Find-Name '선택한 본문 적용'
+                [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+                $until=[DateTime]::UtcNow.AddSeconds(5)
+                do {if (Find-Name '선택한 본문을 적용했습니다.') {return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
+                throw 'Paragraph apply failed'
+            }
             if ($Expected -eq '| Alpha') {
                 $editor = $nodes | Where-Object {$_.Current.ClassName -match 'cm-content'} | Select-Object -First 1
                 if (!$editor) { throw 'CodeMirror edit control unavailable' }

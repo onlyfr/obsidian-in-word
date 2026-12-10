@@ -151,20 +151,24 @@ function showTableCopies(copies: {index:number; markdown:string}[] = []) {
 if (nativeEditor) {
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요.");
-  let tableOriginal: {readId:string;markdown:string} | undefined;
+  let originalSelection: {readId:string;markdown:string} | undefined;
   const nativeWindow = window as unknown as Window & {planCellChange?:()=>unknown; chrome:{webview:EventTarget}};
+  let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
   let submitted = view.state.doc;
   nativeWindow.planCellChange = () => {
     try {
-      if (busy || !tableOriginal || !planCell) throw new Error("일반 표 전체를 다시 읽으세요.");
+      if (busy || !originalSelection || !planCell) throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
       submitted = view.state.doc;
-      return {cells:planCell(tableOriginal.markdown,view.state.doc.toString()),readId:tableOriginal.readId};
+      if (submitted.eq(syncedDoc)) throw new Error("변경한 내용이 없습니다.");
+      if (planText) return {paragraphs:planText(submitted.toString()),readId:originalSelection.readId};
+      return {cells:planCell(originalSelection.markdown,view.state.doc.toString()),readId:originalSelection.readId};
     } catch (error) { return {error:(error as Error).message}; }
   };
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
-    if (data?.kind === "cell-applied") { tableOriginal = undefined; syncedDoc = submitted; setStatus("수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
+    if (data?.kind === "text-applied") { originalSelection=undefined; syncedDoc=submitted; setStatus("선택한 본문을 적용했습니다."); return; }
+    if (data?.kind === "cell-applied") { originalSelection = undefined; syncedDoc = submitted; setStatus("수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
     if (data?.kind === "read-error") { setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
     await run("불러오기", async () => {
@@ -173,13 +177,14 @@ if (nativeEditor) {
         const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
-      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange} = await import("../body/native-port");
+      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit} = await import("../body/native-port");
       const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
       const markdown = table?.markdown ?? (data.objects?.length ? readNativeObjects(data) : readNativeSelection(data.xml,data.text));
       if (!view.state.doc.eq(draft)) return false;
       planCell = nativeCellChange;
-      tableOriginal = table && {readId:data.readId,markdown:table.markdown};
-      setDoc(tableOriginal?.markdown ?? markdown);
+      planText = !table && !data.objects?.length ? nativeTextEdit : undefined;
+      originalSelection = planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
+      setDoc(originalSelection?.markdown ?? markdown);
       showTableCopies(table?.copies);
     });
   });
