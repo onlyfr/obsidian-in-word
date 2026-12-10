@@ -75,8 +75,17 @@ with ExitStack() as cleanup:
             subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                             str(doc.ActiveWindow.Hwnd),expected],check=True,timeout=30)
             if expected.startswith("|"):
-                assert table.Cell(1,1).Range.Text == "Beta\r\x07"
-                assert doc.Content.Text == original[0].replace("Alpha","Beta")
+                assert table.Cell(1,1).Range.Text == "Bold Italic Strike Code Link\r\x07", repr(table.Cell(1,1).Range.Text)
+                assert doc.Content.Text == original[0].replace("Alpha","Bold Italic Strike Code Link")
+                start = table.Cell(1,1).Range.Start
+                assert doc.Range(start,start+4).Font.Bold
+                assert doc.Range(start+5,start+11).Font.Italic
+                assert doc.Range(start+12,start+18).Font.StrikeThrough
+                assert doc.Range(start+19,start+23).Font.Name == "Consolas"
+                assert table.Cell(1,1).Range.Hyperlinks.Count == 1
+                table.Range.Select()
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(doc.ActiveWindow.Hwnd),"[Link](https://example.com"],check=True,timeout=30)
                 assert neighbors() == untouched
                 print("PASS: single-cell apply preserved three neighbor cells and formatting")
             else:

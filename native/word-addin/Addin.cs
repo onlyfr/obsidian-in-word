@@ -83,7 +83,27 @@ namespace ObsidianInWord.NativePane
                 if ((string)cell.Text != oldText+"\r\a" || text.Length > 2000 || Array.Exists(text.ToCharArray(),char.IsControl))
                     throw new InvalidOperationException("셀 원문을 확인할 수 없습니다.");
                 cell.MoveEnd(1,-1); // wdCharacter: exclude the end-of-cell marker.
-                cell.Text = text;
+                if (text.Length == 0) cell.Text = "";
+                else
+                {
+                    dynamic targetCell = range.Tables[1].Cell((int)change["row"],(int)change["column"]);
+                    dynamic undo = window.Application.UndoRecord;
+                    undo.StartCustomRecord("Markdown 셀 서식 적용");
+                    try
+                    {
+                        cell.InsertXML((string)change["xml"]);
+                        // InsertXML imports a complete paragraph before the existing cell terminator.
+                        dynamic content = targetCell.Range.Duplicate;
+                        if ((string)content.Text == text+"\r\r\a")
+                        {
+                            int boundary = content.End-2;
+                            content.SetRange(boundary,boundary+1);
+                            content.Delete();
+                        }
+                        if ((string)targetCell.Range.Text != text+"\r\a") throw new InvalidOperationException("적용 후 셀 내용이 예상과 다릅니다. Word에서 실행 취소하세요.");
+                    }
+                    finally { undo.EndCustomRecord(); }
+                }
                 originalXml = null;
                 core.PostWebMessageAsJson("{\"kind\":\"cell-applied\"}");
             }

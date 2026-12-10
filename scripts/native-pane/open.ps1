@@ -50,7 +50,7 @@ do {
                 $target.Select()
                 if (![System.Windows.Automation.Automation]::Compare($editor,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Editor focus lost'}
                 Add-Type -AssemblyName System.Windows.Forms
-                [System.Windows.Forms.SendKeys]::SendWait('{HOME}{RIGHT 2}+{RIGHT 5}Beta')
+                [System.Windows.Forms.SendKeys]::SendWait('{HOME}{RIGHT 2}+{RIGHT 5}**Bold** _Italic_ {~}{~}Strike{~}{~} `Code` [Link]{(}https://example.com{)}')
                 Start-Sleep -Milliseconds 250
                 $apply=Find-Name '수정한 셀 적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)

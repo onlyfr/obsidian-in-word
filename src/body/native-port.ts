@@ -59,9 +59,11 @@ export function readNativeTable(xml:string) {
   const width = grid[0]?.length;
   if (!width || width > MAX_COLS || grid.length > MAX_ROWS || grid.some(row => row.length !== width)) return opaque;
   // Whitelist cell content; layout properties are retained in the original table template.
-  const allowed = new Set(["tbl","tblPr","tblPrEx","tblGrid","tr","trPr","tc","tcPr","p","pPr","r","rPr","t","b","i","strike","proofErr"]);
+  const allowed = new Set(["tbl","tblPr","tblPrEx","tblGrid","tr","trPr","tc","tcPr","p","pPr","r","rPr","t","b","i","strike","proofErr","rFonts","hyperlink","fldSimple","u","color"]);
   for (const el of table.querySelectorAll("*")) {
     if (["gridSpan","hMerge","vMerge","gridBefore","gridAfter","tbl","numPr","pStyle"].includes(el.localName)) return opaque;
+    if (el.localName === "rFonts" && el.getAttributeNS(W,"ascii") !== "Consolas") return opaque;
+    if (["u","color"].includes(el.localName) && !["hyperlink","fldSimple"].includes(el.parentElement?.parentElement?.parentElement?.localName ?? "")) return opaque;
     if (el.namespaceURI !== W) return opaque;
     if (!allowed.has(el.localName)) {
       let parent = el.parentElement;
@@ -70,15 +72,28 @@ export function readNativeTable(xml:string) {
     }
   }
   if (grid.some(row => row.some(cell => children(cell,"p").length !== 1))) return opaque;
+  const relationships = new Map(Array.from(doc.getElementsByTagNameNS("http://schemas.openxmlformats.org/package/2006/relationships","Relationship"))
+    .filter(el => el.getAttribute("Type")?.endsWith("/hyperlink") && el.parentElement?.parentElement?.parentElement?.getAttributeNS("http://schemas.microsoft.com/office/2006/xmlPackage","name")==="/word/_rels/document.xml.rels")
+    .map(el => [el.getAttribute("Id"),el.getAttribute("Target")]));
+  const href = (el:Element) => el.localName === "fldSimple" ? /^\s*HYPERLINK\s+"([^"]+)"\s*$/i.exec(el.getAttributeNS(W,"instr") ?? "")?.[1] :
+    relationships.get(el.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id"));
+  const links = Array.from(table.getElementsByTagNameNS(W,"hyperlink")).concat(Array.from(table.getElementsByTagNameNS(W,"fldSimple")));
+  if (links.some(el => !/^(https?:|mailto:)/i.test(href(el) ?? ""))) return opaque;
   const rows = grid.map(row => row.map(cell => {
-    const html = children(children(cell,"p")[0],"r").map(run => {
+    const renderRun = (run:Element) => {
       let value = escape(children(run,"t").map(t => t.textContent).join(""));
       const props = children(run,"rPr")[0];
+      if (props && children(props,"rFonts").length) value = `<code>${value}</code>`;
       if (props) for (const [name,tag] of [["b","strong"],["i","em"],["strike","s"]]) {
         const prop = children(props,name)[0];
         if (prop && !["0","false","off"].includes(prop.getAttributeNS(W,"val") ?? "")) value = `<${tag}>${value}</${tag}>`;
       }
       return value;
+    };
+    const html = Array.from(children(cell,"p")[0].children,el => {
+      if (el.localName === "r") return renderRun(el);
+      const url = href(el);
+      return url ? `<a href="${escape(url)}">${children(el,"r").map(renderRun).join("")}</a>` : "";
     }).join("");
     return inlineBodyCodec.markdown("<p>"+html+"</p>").replace(/(?<!\\)\|/g,"\\|").replace(/(?<!\\)\$/g,"\\$");
   }));
@@ -86,11 +101,11 @@ export function readNativeTable(xml:string) {
   return {xml,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
 }
 
-/** Limit the first native write to a literal text change in one existing cell. */
+/** Plan one inline Markdown edit without replacing the surrounding table. */
 export function nativeCellChange(original:string,draft:string) {
   const [before] = findTableBlocks(original);
   const [after] = findTableBlocks(draft);
-  const invalid = () => new Error("원본 표의 구조를 유지하고 일반 텍스트 셀 하나만 수정하세요.");
+  const invalid = () => new Error("원본 표의 구조를 유지하고 셀 하나의 내용이나 서식만 수정하세요.");
   if (!before?.id || !after || after.id !== before.id || after.error || after.padded ||
       after.start !== 0 || draft.slice(after.end).trim() || before.model.rows.length !== after.model.rows.length ||
       JSON.stringify(before.model.aligns) !== JSON.stringify(after.model.aligns)) throw invalid();
@@ -99,8 +114,17 @@ export function nativeCellChange(original:string,draft:string) {
     for (const [c,oldText] of row.entries()) {
       const text = after.model.rows[r][c];
       if (text === oldText) continue;
-      if (change || text.length > MAX_CELL || /[\\*`_~$<>\[\]|\x00-\x1f]/u.test(oldText+text)) throw invalid();
-      change = {row:r+1,column:c+1,oldText,text};
+      if (change || text.length > MAX_CELL) throw invalid();
+      const rendered = (md:string) => {
+        if (!md) return "";
+        const html = inlineBodyCodec.html(md);
+        const paragraph = new DOMParser().parseFromString(html,"text/html").body;
+        if (paragraph.querySelector("br") || Array.from(paragraph.querySelectorAll("a")).some(link => !/^(https?:|mailto:)/i.test(link.getAttribute("href") ?? ""))) throw invalid();
+        return paragraph.firstElementChild?.textContent ?? "";
+      };
+      const xml = wrapPackage(`<w:p>${inlineToRuns(text,"",false,{htmlBreaks:false})}</w:p>`);
+      change = {row:r+1,column:c+1,oldText:rendered(oldText),text:rendered(text),xml};
+
     }
   }
   if (!change) throw new Error("변경한 셀이 없습니다.");
