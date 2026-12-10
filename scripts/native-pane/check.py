@@ -65,7 +65,7 @@ with ExitStack() as cleanup:
         def neighbors():
             return [(cell.Range.Text,cell.Range.Font.Bold,cell.Range.Font.Italic,cell.Range.Font.Name,
                      cell.Range.Font.Size,cell.Shading.BackgroundPatternColor,cell.Width)
-                    for cell in (table.Cell(1,2),table.Cell(2,1),table.Cell(2,2))]
+                    for cell in (table.Cell(1,2),table.Cell(2,2))]
         untouched = neighbors()
         for expected in ("| Alpha", "Word 표 1 · 텍스트로 복사"):
             if expected.startswith("Word"):
@@ -76,7 +76,7 @@ with ExitStack() as cleanup:
                             str(doc.ActiveWindow.Hwnd),expected],check=True,timeout=30)
             if expected.startswith("|"):
                 assert table.Cell(1,1).Range.Text == "Bold Italic Strike Code Link\r\x07", repr(table.Cell(1,1).Range.Text)
-                assert doc.Content.Text == original[0].replace("Alpha","Bold Italic Strike Code Link")
+                assert doc.Content.Text == original[0].replace("Alpha","Bold Italic Strike Code Link").replace("Italic\r\x07","Updated\r\x07")
                 start = table.Cell(1,1).Range.Start
                 assert doc.Range(start,start+4).Font.Bold
                 assert doc.Range(start+5,start+11).Font.Italic
@@ -120,9 +120,23 @@ with ExitStack() as cleanup:
                     read_expected(message)
                     assert state == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved,neighbors()), case
                     print("PASS: selection boundary",case)
-                print("PASS: single-cell apply preserved three neighbor cells and formatting")
+                print("PASS: multi-cell apply preserved untouched cells and formatting")
             else:
                 assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
+        # Read the same editable table, then change Word after the editor draft is prepared.
+        doc.Content.Text = "Conflict fixture"
+        table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
+        table.Cell(1,1).Range.InsertBefore("Alpha")
+        table.Cell(2,1).Range.InsertBefore("Original")
+        table.Range.Select()
+        pane = ["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+        subprocess.run([*pane,"| Alpha","-DraftOnly"],check=True,timeout=30)
+        table.Cell(2,2).Range.InsertBefore("External ")
+        table.Range.Select()
+        external = doc.Content.Text,neighbors()
+        subprocess.run([*pane,"표의 내용이나 서식이 바뀌었습니다.","-ApplyOnly"],check=True,timeout=30)
+        assert (doc.Content.Text,neighbors()) == external
+        print("PASS: stale multi-cell draft refused before first write")
         assert b"obsidianinword.exe" not in subprocess.check_output(["tasklist","/fi","imagename eq ObsidianInWord.exe"]).lower()
     finally:
         word.Quit(0)

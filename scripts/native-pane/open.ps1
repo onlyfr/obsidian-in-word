@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -39,6 +39,7 @@ $read=Find-Name '선택한 문단 읽기'
 do { $read=Find-Name '선택한 문단 읽기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$read.Current.IsEnabled -or $read.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {throw 'Read button unavailable'}
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
+if ($ApplyOnly) { $read = Find-Name "수정한 셀 적용" }
 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do {
@@ -56,13 +57,14 @@ do {
                 $target.Select()
                 if (![System.Windows.Automation.Automation]::Compare($editor,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Editor focus lost'}
                 Add-Type -AssemblyName System.Windows.Forms
-                [System.Windows.Forms.SendKeys]::SendWait('{HOME}{RIGHT 2}+{RIGHT 5}**Bold** _Italic_ {~}{~}Strike{~}{~} `Code` [Link]{(}https://example.com{)}')
+                [System.Windows.Forms.SendKeys]::SendWait('{HOME}{RIGHT 2}+{RIGHT 5}**Bold** _Italic_ {~}{~}Strike{~}{~} `Code` [Link]{(}https://example.com{)}^{END}{HOME}{RIGHT 2}+{RIGHT 8}Updated')
                 Start-Sleep -Milliseconds 250
+                if ($DraftOnly) {return}
                 $apply=Find-Name '수정한 셀 적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
                 $until=[DateTime]::UtcNow.AddSeconds(5)
                 do {
-                    if (Find-Name '셀 하나를 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요.') {return}
+                    if (Find-Name '수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요.') {return}
                     Start-Sleep -Milliseconds 100
                 } while ([DateTime]::UtcNow -lt $until)
                 throw (($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match "셀|표 원본|Alpha|Beta|불러오기|원문|다시 읽|변경|런타임|오류|인덱스|개체|지원하지|되었습니다"}) -join '; ')
@@ -71,6 +73,7 @@ do {
                 Press-Button (Find-Name '설정')
                 Start-Sleep -Milliseconds 300
                 if (!(Find-Name '커뮤니티 플러그인')) {throw 'Community plugins tab unavailable'}
+                Press-Button (Find-Name '닫기')
             }
             return
         }

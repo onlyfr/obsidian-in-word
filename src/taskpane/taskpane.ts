@@ -158,13 +158,13 @@ if (nativeEditor) {
     try {
       if (busy || !tableOriginal || !planCell) throw new Error("일반 표 전체를 다시 읽으세요.");
       submitted = view.state.doc;
-      return {...planCell(tableOriginal.markdown,view.state.doc.toString()),readId:tableOriginal.readId};
+      return {cells:planCell(tableOriginal.markdown,view.state.doc.toString()),readId:tableOriginal.readId};
     } catch (error) { return {error:(error as Error).message}; }
   };
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
-    if (data?.kind === "cell-applied") { tableOriginal = undefined; syncedDoc = submitted; setStatus("셀 하나를 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
+    if (data?.kind === "cell-applied") { tableOriginal = undefined; syncedDoc = submitted; setStatus("수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
     if (data?.kind === "read-error") { setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
     await run("불러오기", async () => {

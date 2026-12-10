@@ -101,20 +101,20 @@ export function readNativeTable(xml:string) {
   return {xml,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
 }
 
-/** Plan one inline Markdown edit without replacing the surrounding table. */
+/** Plan changed cells in document order without replacing the surrounding table. */
 export function nativeCellChange(original:string,draft:string) {
   const [before] = findTableBlocks(original);
   const [after] = findTableBlocks(draft);
-  const invalid = () => new Error("원본 표의 구조를 유지하고 셀 하나의 내용이나 서식만 수정하세요.");
+  const invalid = () => new Error("원본 표의 구조를 유지하고 셀의 내용이나 서식만 수정하세요.");
   if (!before?.id || !after || after.id !== before.id || after.error || after.padded ||
       after.start !== 0 || draft.slice(after.end).trim() || before.model.rows.length !== after.model.rows.length ||
       JSON.stringify(before.model.aligns) !== JSON.stringify(after.model.aligns)) throw invalid();
-  let change;
+  const changes = [];
   for (const [r,row] of before.model.rows.entries()) {
     for (const [c,oldText] of row.entries()) {
       const text = after.model.rows[r][c];
       if (text === oldText) continue;
-      if (change || text.length > MAX_CELL) throw invalid();
+      if (text.length > MAX_CELL) throw invalid();
       const rendered = (md:string) => {
         if (!md) return "";
         const html = inlineBodyCodec.html(md);
@@ -123,12 +123,12 @@ export function nativeCellChange(original:string,draft:string) {
         return paragraph.firstElementChild?.textContent ?? "";
       };
       const xml = wrapPackage(`<w:p>${inlineToRuns(text,"",false,{htmlBreaks:false})}</w:p>`);
-      change = {row:r+1,column:c+1,oldText:rendered(oldText),text:rendered(text),xml};
+      changes.push({row:r+1,column:c+1,oldText:rendered(oldText),text:rendered(text),xml});
 
     }
   }
-  if (!change) throw new Error("변경한 셀이 없습니다.");
-  return change;
+  if (!changes.length) throw new Error("변경한 셀이 없습니다.");
+  return changes;
 }
 
 function parseNativeParagraphs(xml:string, mode:"source"|"rendered") {

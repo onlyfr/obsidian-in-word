@@ -142,10 +142,11 @@ it('keeps original packages for both editable and opaque tables',()=>{
 
 it('plans one inline cell change and rejects edits outside it',()=>{
  const source="<!-- word:table id=abcd1234 -->\n| A | B |\n| --- | --- |\n| C | D |";
- expect(nativeCellChange(source,source.replace("D |","delta |"))).toMatchObject({row:2,column:2,oldText:"D",text:"delta"});
- const formatted=nativeCellChange(source,source.replace("D |","**bold** *italic* ~~strike~~ `code` [link](https://example.com) |"));
+ expect(nativeCellChange(source,source.replace("D |","delta |"))).toMatchObject([{row:2,column:2,oldText:"D",text:"delta"}]);
+ const [formatted]=nativeCellChange(source,source.replace("D |","**bold** *italic* ~~strike~~ `code` [link](https://example.com) |"));
  expect(formatted.text).toBe("bold italic strike code link");
  for(const tag of ["<w:b/>","<w:i/>","<w:strike/>","Consolas","HYPERLINK"]) expect(formatted.xml).toContain(tag);
- for(const draft of [source,source+"\noutside",source.replace("A | B","X | Y"),source.replace("---","---:")])
+ expect(nativeCellChange(source,source.replace("A | B","X | Y"))).toHaveLength(2);
+ for(const draft of [source,source+"\noutside",source.replace("---","---:")])
    expect(()=>nativeCellChange(source,draft)).toThrow();
 });

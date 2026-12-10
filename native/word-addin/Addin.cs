@@ -59,9 +59,14 @@ namespace ObsidianInWord.NativePane
         private static string TableMarkup(string xml)
         {
             XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-            var table = XDocument.Parse(xml,LoadOptions.PreserveWhitespace).Descendants(w+"body").Single().Elements(w+"tbl").Single();
+            var package = XDocument.Parse(xml,LoadOptions.PreserveWhitespace);
+            var table = package.Descendants(w+"body").Single().Elements(w+"tbl").Single();
             table.DescendantsAndSelf().Attributes().Where(a => a.Name.LocalName == "paraId" || a.Name.LocalName == "textId" || a.Name.LocalName.StartsWith("rsid")).Remove();
-            return table.ToString(SaveOptions.DisableFormatting);
+            // Word may change a hyperlink target while retaining its relationship ID.
+            XNamespace pkg = "http://schemas.microsoft.com/office/2006/xmlPackage";
+            var links = package.Descendants(pkg+"part").SingleOrDefault(p => (string)p.Attribute(pkg+"name")=="/word/_rels/document.xml.rels");
+            return table.ToString(SaveOptions.DisableFormatting) + links?.ToString(SaveOptions.DisableFormatting);
+
         }
         private bool applying;
         public EditorControl() { Controls.Add(apply); Controls.Add(read); }
@@ -83,20 +88,27 @@ namespace ObsidianInWord.NativePane
                     range.End != range.Tables[1].Range.End || (string)change["readId"] != readId)
                     throw new InvalidOperationException("선택 영역이나 표 원본이 바뀌었습니다. 표를 다시 읽으세요.");
                 if (TableMarkup((string)range.WordOpenXML) != originalXml) throw new InvalidOperationException("표의 내용이나 서식이 바뀌었습니다. 표를 다시 읽으세요.");
-                dynamic cell = range.Tables[1].Cell((int)change["row"],(int)change["column"]).Range.Duplicate;
-                string oldText = (string)change["oldText"], text = (string)change["text"];
-                if ((string)cell.Text != oldText+"\r\a" || text.Length > 2000 || Array.Exists(text.ToCharArray(),char.IsControl))
-                    throw new InvalidOperationException("셀 원문을 확인할 수 없습니다.");
-                cell.MoveEnd(1,-1); // wdCharacter: exclude the end-of-cell marker.
-                if (text.Length == 0) cell.Text = "";
-                else
+                dynamic table = range.Tables[1];
+                var edits = ((System.Collections.IEnumerable)change["cells"]).Cast<System.Collections.Generic.Dictionary<string,object>>().ToList();
+                foreach (var edit in edits)
                 {
-                    dynamic targetCell = range.Tables[1].Cell((int)change["row"],(int)change["column"]);
-                    dynamic undo = window.Application.UndoRecord;
-                    undo.StartCustomRecord("Markdown 셀 서식 적용");
-                    try
+                    dynamic target = table.Cell((int)edit["row"],(int)edit["column"]);
+                    string text = (string)edit["text"];
+                    if ((string)target.Range.Text != (string)edit["oldText"]+"\r\a" || text.Length > 2000 || Array.Exists(text.ToCharArray(),char.IsControl))
+                        throw new InvalidOperationException("셀 원문을 확인할 수 없습니다.");
+                }
+                dynamic undo = window.Application.UndoRecord;
+                undo.StartCustomRecord("Markdown 표 수정");
+                try
+                {
+                    foreach (var edit in edits)
                     {
-                        cell.InsertXML((string)change["xml"]);
+                        dynamic targetCell = table.Cell((int)edit["row"],(int)edit["column"]);
+                        dynamic cell = targetCell.Range.Duplicate;
+                        string text = (string)edit["text"];
+                        cell.MoveEnd(1,-1);
+                        if (text.Length == 0) cell.Text = "";
+                        else cell.InsertXML((string)edit["xml"]);
                         // InsertXML imports a complete paragraph before the existing cell terminator.
                         dynamic content = targetCell.Range.Duplicate;
                         if ((string)content.Text == text+"\r\r\a")
@@ -107,8 +119,13 @@ namespace ObsidianInWord.NativePane
                         }
                         if ((string)targetCell.Range.Text != text+"\r\a") throw new InvalidOperationException("적용 후 셀 내용이 예상과 다릅니다. Word에서 실행 취소하세요.");
                     }
-                    finally { undo.EndCustomRecord(); }
                 }
+                catch (Exception error)
+                {
+                    originalXml = null;
+                    throw new InvalidOperationException("표 적용이 중단됐습니다. 변경된 내용은 Word 실행 취소로 복구하세요. "+error.Message);
+                }
+                finally { undo.EndCustomRecord(); }
                 originalXml = null;
                 core.PostWebMessageAsJson("{\"kind\":\"cell-applied\"}");
             }
