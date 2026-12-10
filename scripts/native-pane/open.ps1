@@ -1,15 +1,20 @@
-﻿param([long]$WindowHandle,[string]$Expected="")
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
 function Find-Name($name) {
     $root.FindFirst(4,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name))
 }
-if (!$Expected) {
+if (!$Expected -or $Open -or $Existing) {
 $deadline = [DateTime]::UtcNow.AddSeconds(15)
 do { $button = Find-Name '네이티브 편집기'; if ($button) { break }; Start-Sleep -Milliseconds 200 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$button) {throw 'Native ribbon command not found'}
 $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+if ($Existing) {
+    Start-Sleep -Milliseconds 400
+    if (!($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {$_.Current.Name.Contains($Expected)})) {throw "Original pane content lost on window switch"}
+    return
+}
 $deadline = [DateTime]::UtcNow.AddSeconds(20)
 do {
     $settings = Find-Name '설정'
@@ -44,6 +49,7 @@ do {
                 $editor = $nodes | Where-Object {$_.Current.ClassName -match 'cm-content'} | Select-Object -First 1
                 if (!$editor) { throw 'CodeMirror edit control unavailable' }
                 $editor.SetFocus()
+                Start-Sleep -Milliseconds 180
                 $pattern=$editor.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
                 $target=$pattern.DocumentRange.FindText('Alpha',$false,$false)
                 if (!$target) {throw 'Editable text not found'}

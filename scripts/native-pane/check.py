@@ -85,8 +85,24 @@ with ExitStack() as cleanup:
                 assert table.Cell(1,1).Range.Hyperlinks.Count == 1
                 table.Range.Select()
                 subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                                str(doc.ActiveWindow.Hwnd),"[Link](https://example.com"],check=True,timeout=30)
+                                str(doc.ActiveWindow.Hwnd),"**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com"],check=True,timeout=30)
                 assert neighbors() == untouched
+                assert doc.Undo()
+                assert doc.Content.Text == original[0] and neighbors() == untouched
+                assert doc.Redo()
+                assert table.Cell(1,1).Range.Hyperlinks.Count == 1 and neighbors() == untouched
+                first = doc.ActiveWindow
+                second = word.Documents.Add()
+                second.Content.Text = "Second window draft"
+                second.Range(7,13).Font.Bold = True
+                second.Content.Select()
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(second.ActiveWindow.Hwnd),"Second **window** draft","-Open"],check=True,timeout=45)
+                first.Activate()
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(first.Hwnd),"**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com","-Existing"],check=True,timeout=30)
+                assert second.Content.Text == "Second window draft\r"
+                second.Close(0)
                 print("PASS: single-cell apply preserved three neighbor cells and formatting")
             else:
                 assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)

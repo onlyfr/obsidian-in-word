@@ -18,18 +18,23 @@ namespace ObsidianInWord.NativePane
     public sealed class Addin : IOfficeConnection, IRibbonExtensibility, ICustomTaskPaneConsumer, IRibbonActions
     {
         private ICTPFactory factory;
-        private CustomTaskPane pane;
+        private readonly System.Collections.Generic.List<CustomTaskPane> panes = new System.Collections.Generic.List<CustomTaskPane>();
         public void CTPFactoryAvailable(ICTPFactory value) { factory = value; }
         public string GetCustomUI(string ribbonId) => "<customUI xmlns='http://schemas.microsoft.com/office/2009/07/customui'><ribbon><tabs><tab idMso='TabHome'><group id='OiwNative' label='Markdown'><button id='OiwNativeEditor' label='네이티브 편집기' imageMso='FileOpen' onAction='OpenEditor'/></group></tab></tabs></ribbon></customUI>";
         public void OpenEditor(IRibbonControl control)
         {
             if (factory == null) return;
-            if (pane != null)
+            foreach (var existing in panes.ToArray())
             {
-                try { if (Equals(pane.Window,(object)control.Context)) { pane.Visible = true; return; } }
-                catch (COMException) { pane = null; }
+                try
+                {
+                    if (Equals(existing.Window,(object)control.Context)) { existing.Visible=true; return; }
+                    if (existing.Window == null) panes.Remove(existing);
+                }
+                catch (COMException) { panes.Remove(existing); }
             }
-            pane = factory.CreateCTP("ObsidianInWord.NativeEditorControl","Obsidian in Word",(object)control.Context);
+            var pane = factory.CreateCTP("ObsidianInWord.NativeEditorControl","Obsidian in Word",(object)control.Context);
+            panes.Add(pane);
             ((EditorControl)pane.ContentControl).OwnerWindow = (object)control.Context;
             pane.Width = 380;
             pane.Visible = true;
@@ -37,8 +42,8 @@ namespace ObsidianInWord.NativePane
         public void OnConnection(object app,int mode,object instance,ref Array custom) {}
         public void OnStartupComplete(ref Array custom) {}
         public void OnAddInsUpdate(ref Array custom) {}
-        public void OnBeginShutdown(ref Array custom) { pane=null; factory=null; }
-        public void OnDisconnection(int mode,ref Array custom) { pane=null; factory=null; }
+        public void OnBeginShutdown(ref Array custom) { panes.Clear(); factory=null; }
+        public void OnDisconnection(int mode,ref Array custom) { panes.Clear(); factory=null; }
     }
 
     [ProgId("ObsidianInWord.NativeEditorControl"), ComVisible(true), Guid("76BB8C3A-746A-4C5D-A9EC-6066B73F4C8A"), ClassInterface(ClassInterfaceType.AutoDispatch)]
