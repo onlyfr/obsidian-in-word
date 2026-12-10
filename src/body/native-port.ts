@@ -1,6 +1,7 @@
 import {normalizeOoxml} from "../convert/sidecar";
 import {inlineToRuns,findTableBlocks,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
-import {wrapPackage} from "../convert/equations";
+import {parseMathImgAlt} from "../convert/math-marker";
+import {findMath,wrapPackage} from "../convert/equations";
 import {inlineBodyCodec} from "./inline-codec";
 import {sourceCaret} from "./caret-map";
 import {captureRunFormat,applyRunFormat} from "./run-format";
@@ -32,6 +33,17 @@ export function readNativeParagraph(xml:string, expected:string, mode:"source"|"
   if (paragraphs.length !== 1 || paragraphs[0].visible !== expected)
     throw new Error("네이티브 문단 스냅샷의 텍스트가 일치하지 않습니다");
   return {body,...paragraphs[0]};
+}
+
+export function readNativePicture(alt:string):string {
+  const marker = parseMathImgAlt(alt);
+  if (!marker) throw new Error("일반 그림은 Word 원본으로 유지합니다.");
+  if (!marker.latex) throw new Error("그림 설명에 전체 수식이 없어 원본을 유지합니다.");
+  const markdown = marker.display ? "$$\n"+marker.latex+"\n$$" : "$"+marker.latex+"$";
+  const spans = findMath(markdown);
+  if (spans.length !== 1 || spans[0].latex !== marker.latex || spans[0].display !== marker.display)
+    throw new Error("그림 설명에서 수식을 복원할 수 없습니다.");
+  return markdown;
 }
 
 export function readNativeSelection(xml:string, expected:string) {

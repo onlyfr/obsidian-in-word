@@ -5,6 +5,9 @@ import subprocess
 import winreg
 
 import win32com.client
+import win32api
+import win32event
+import win32process
 
 repo = Path(__file__).resolve().parents[2]
 dll = repo / "native/word-addin/bin/Release/net48/ObsidianInWord.NativePane.dll"
@@ -45,9 +48,13 @@ with ExitStack() as cleanup:
     create(r"Software\Microsoft\Office\Word\Addins\ObsidianInWord.NativePane",
            {"LoadBehavior": 3, "FriendlyName": "Obsidian native pane prototype"})
     word = win32com.client.DispatchEx("Word.Application")
+    process_handle = None
     try:
         word.Visible = True
         doc = word.Documents.Add()
+        _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
+        process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
+        cleanup.callback(process_handle.Close)
         doc.Content.Text = "Before normal bold end\r\rsecond line after"
         doc.Range(14,18).Font.Bold = True
         doc.Range(7,35).Select()
@@ -123,6 +130,19 @@ with ExitStack() as cleanup:
                 print("PASS: multi-cell apply preserved untouched cells and formatting")
             else:
                 assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
+        doc.Content.Text = "Picture fixture"
+        picture = doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(0,0))
+        pane = ["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+        for alt,expected in [("photo","일반 그림은 Word 원본으로 유지합니다."),
+                             ("owb:math:01234567 x^2","$x^2$"),
+                             ("owb:math:01234567:d x^2","$$"),
+                             ("owb:math:01234567 x…","그림 설명에 전체 수식이 없어 원본을 유지합니다.")]:
+            picture.AlternativeText = alt
+            picture.Range.Select()
+            state = doc.Content.Text,doc.Saved,word.Selection.Start,word.Selection.End
+            subprocess.run([*pane,expected],check=True,timeout=30)
+            assert doc.InlineShapes.Count == 1 and picture.AlternativeText == alt
+            assert state == (doc.Content.Text,doc.Saved,word.Selection.Start,word.Selection.End)
         # Read the same editable table, then change Word after the editor draft is prepared.
         doc.Content.Text = "Conflict fixture"
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
@@ -140,3 +160,6 @@ with ExitStack() as cleanup:
         assert b"obsidianinword.exe" not in subprocess.check_output(["tasklist","/fi","imagename eq ObsidianInWord.exe"]).lower()
     finally:
         word.Quit(0)
+        del word
+        if process_handle and win32event.WaitForSingleObject(process_handle,15000) != win32event.WAIT_OBJECT_0:
+            raise RuntimeError("Owned Word process did not finish closing")

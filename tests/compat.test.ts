@@ -126,3 +126,16 @@ describe("debounce (Obsidian Debouncer)", () => {
     expect(n).toBe(1);
   });
 });
+
+it("cleans registered listeners when asynchronous plugin startup fails", async () => {
+  const host = new PluginHost();
+  const report = await host.load({id:"broken",name:"Broken",version:"1"}, `
+    module.exports = class extends require("obsidian").Plugin {
+      async onload() {
+        this.registerDomEvent(window,"plugin-probe",e=>e.preventDefault());
+        throw new Error("startup failed");
+      }
+    };`);
+  expect(report.error).toBe("startup failed");
+  expect(window.dispatchEvent(new Event("plugin-probe",{cancelable:true}))).toBe(true);
+});

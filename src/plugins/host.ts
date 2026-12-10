@@ -278,10 +278,12 @@ export class PluginHost {
         return id;
       }
       unload() {
-        for (const c of this.children.splice(0)) c.unload();
+        const errors:unknown[] = [];
+        for (const c of this.children.splice(0)) { try { c.unload(); } catch (err) { errors.push(err); } }
         this.loaded = false;
-        for (const c of this.cleanups.splice(0).reverse()) c();
+        for (const c of this.cleanups.splice(0).reverse()) { try { c(); } catch (err) { errors.push(err); } }
         this.onunload();
+        if(errors.length) throw errors[0];
       }
     }
 
@@ -453,7 +455,6 @@ export class PluginHost {
       editorExtensions: 0,
       commands: 0,
     };
-    this.reports.set(manifest.id, report);
     this.unload(manifest.id);
     this.reports.set(manifest.id, report);
     this.extensionsById.set(manifest.id, []);
@@ -479,8 +480,8 @@ export class PluginHost {
       const Ctor = typeof module.exports === "function" ? module.exports : module.exports.default;
       if (typeof Ctor !== "function") throw new Error("main.js does not export a Plugin class");
       const plugin = new Ctor(appShim, manifest);
-      await plugin.onload();
       this.instances.set(manifest.id, plugin);
+      await plugin.onload();
       if (stylesCss) {
         const el = document.createElement("style");
         el.dataset.plugin = manifest.id;
@@ -490,16 +491,15 @@ export class PluginHost {
       report.loaded = true;
     } catch (e) {
       report.error = (e as Error).message;
-      this.extensionsById.delete(manifest.id);
-      this.commandsById.delete(manifest.id);
-      this.settingTabsById.delete(manifest.id);
+      this.unload(manifest.id);
     }
     this.onChange();
     return report;
   }
 
   unload(id: string): void {
-    this.instances.get(id)?.unload();
+    try { this.instances.get(id)?.unload(); }
+    catch (error) { console.warn("Plugin cleanup failed",id,error); }
     this.instances.delete(id);
     this.extensionsById.delete(id);
     this.commandsById.delete(id);

@@ -149,6 +149,13 @@ namespace ObsidianInWord.NativePane
                     wholeTable = range.Start == table.Start && range.End == table.End;
                     if (!wholeTable) throw new InvalidOperationException("표 안을 읽으려면 표 전체를 선택하세요.");
                 }
+                string pictureAlt = null;
+                if (!wholeTable && range.InlineShapes.Count == 1)
+                {
+                    dynamic picture = range.InlineShapes[1];
+                    if (picture.Type == 3 && range.Start == picture.Range.Start && range.End == picture.Range.End)
+                        pictureAlt = picture.AlternativeText ?? "";
+                }
                 string text = range.Text;
                 string xml = range.WordOpenXML;
                 if (xml.Length > 2000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
@@ -156,7 +163,7 @@ namespace ObsidianInWord.NativePane
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
                 apply.Enabled = wholeTable;
-                result = new {kind="selection", text, xml, wholeTable, readId};
+                result = new {kind="selection", text, xml, wholeTable, readId, pictureAlt};
             }
             catch (Exception error) { result=new {kind="read-error", message=error.Message}; }
             core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));

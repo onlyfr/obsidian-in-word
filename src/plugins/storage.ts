@@ -83,10 +83,9 @@ export class PluginLibrary {
     return stored ?? [...this.mem.values()];
   }
   async save(p: StoredPlugin): Promise<'persistent'|'session'> {
-    const persistent=!!(await this.open());
-    await this.tx("readwrite", (s) => s.put(p, p.manifest.id));
+    const key = await this.tx("readwrite", (s) => s.put(p, p.manifest.id));
     this.mem.set(p.manifest.id, p);
-    return persistent?'persistent':'session';
+    return key === undefined ? 'session' : 'persistent';
   }
   async remove(id: string): Promise<void> {
     await this.tx("readwrite", (s) => s.delete(id));
