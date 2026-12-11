@@ -168,3 +168,11 @@ it("keeps unchanged paragraphs outside disjoint replacements in a protected sele
    {first:0,last:0,text:"First"},{first:2,last:2,text:"Last"}
  ]);
 });
+
+it("retains Word tabs in changed or inserted paragraphs without accepting raw paragraph marks",()=>{
+ const blocks=[{kind:null,text:"A\tB"},{kind:"표",text:""}];
+ const original="A\tB\n\n[표]";
+ expect(nativeBlockChanges(blocks,original,"A\tC\n\n[표]")[0].text).toBe("A\tC");
+ expect(nativeBlockChanges(blocks,original,"A\tB\n\nC\tD\n\n[표]")[0].text).toBe("A\tB\rC\tD");
+ expect(()=>nativeBlockChanges(blocks,original,"A\tB\n\nC\rD\n\n[표]")).toThrow();
+});

@@ -76,7 +76,7 @@ with ExitStack() as cleanup:
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
-            const text=label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            const text=label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
@@ -254,7 +254,7 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"Before [그림 · Word 원본 유지]Picture fixture"],check=True,timeout=30)
         original_picture = doc.Content.Text
         subprocess.run([*pane,"Before [그림 · Word 원본 유지]Picture fixture","-Mixed"],check=True,timeout=30)
-        assert doc.Content.Text == original_picture.replace("fixture","fixture changed")
+        assert doc.Content.Text == original_picture.replace("fixture","fixture changed"), (repr(original_picture),repr(doc.Content.Text))
         assert doc.InlineShapes.Count == 1 and part.XML.find(payload) >= 0 and picture.AlternativeText=="ordinary photo"
         assert doc.Undo() and doc.Content.Text == original_picture
         doc.Content.Text = "Before y after"
@@ -309,6 +309,15 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"[Word 원본 부동 개체 문단","-Blocks"],check=True,timeout=30)
         assert doc.Content.Text==previous.replace("Before","Added\rRevised") and doc.Shapes.Count==1 and doc.Tables.Count==1
         assert doc.Undo() and doc.Content.Text==previous
+        doc.Range(0,0).InsertBefore("Keep style\r")
+        doc.Range(0,4).Font.Bold=True
+        doc.Range(5,10).Font.Italic=True
+        doc.Content.Select()
+        subprocess.run([*pane,"Keep style","-Blocks"],check=True,timeout=30)
+        assert doc.Content.Text.startswith("Keep style\rNew line\rBefore fixture")
+        assert doc.Range(0,4).Font.Bold==-1 and doc.Range(5,10).Font.Italic==-1
+        assert doc.Undo() and doc.Content.Text.startswith("Keep style\rBefore fixture")
+        doc.Range(0,11).Delete()
         # Two disjoint edits must leave the intervening formatted Word runs intact.
         doc.Range(0,0).InsertBefore("First edit\rStyled middle\rLast edit\r")
         def middle_format():
@@ -328,6 +337,19 @@ with ExitStack() as cleanup:
         assert doc.Redo() and doc.Content.Text==expected and middle_format()==(-1,-1)
         assert doc.Shapes.Count==1 and doc.Tables.Count==1
         print("PASS: disjoint edits preserve intervening formatted runs through Undo/Redo")
+        # Preserve both ends of a formatted paragraph when its middle changes.
+        doc.Range(0,0).InsertBefore("Prefix\tBefore Suffix\r")
+        doc.Range(0,6).Font.Italic=True
+        doc.Range(14,20).Font.Bold=True
+        doc.Content.Select()
+        subprocess.run([*pane,"Before Suffix","-PartialDraft"],check=True,timeout=30)
+        doc.Content.Select()
+        subprocess.run([*pane,"선택한 본문을 적용했습니다.","-PartialApply"],check=True,timeout=30)
+        assert doc.Content.Text.startswith("Prefix\tLocal Suffix\r")
+        assert doc.Range(0,6).Font.Italic==-1 and doc.Range(13,19).Font.Bold==-1
+        assert doc.Undo() and doc.Content.Text.startswith("Prefix\tBefore Suffix\r")
+        assert doc.Redo() and doc.Range(13,19).Font.Bold==-1
+        print("PASS: partial replacement preserves a tab, formatted prefix and suffix")
         # Keep a small mixed selection in the middle of a much larger document.
         shape.Delete()
         doc.Content.Text = "\r".join(f"Paragraph {i:04} " + "abcdefghij " * 9 for i in range(2500))
@@ -400,6 +422,7 @@ with ExitStack() as cleanup:
         for item in list(doc.Shapes):
             item.Delete()
         doc.Content.Text="Twin pictures"
+        doc.Content.Font.Reset()  # This fixture exercises plain text around two pictures.
         first_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(0,0))
         second_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon32.png"),False,True,doc.Range(1,1))
         first_picture.AlternativeText="First";second_picture.AlternativeText="Second"

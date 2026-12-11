@@ -130,7 +130,7 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],origi
       for(let j=0;j<old.length;j++) {
         if(old[j]===fresh[j])continue;
         const text=fresh[j];
-        if(/[\x00-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
+        if(/[\x00-\x08\x0a-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
         changes.push({first:first+j,last:first+j,text});
       }
       first=i+1;from=end+1;
@@ -150,8 +150,9 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],origi
       if(left+right===old.length) {
         if(left)left--; else if(right)right--;
       }
-      const text=fresh.slice(left,fresh.length-right).join("\r");
-      if(/[\x00-\x0c\x0e-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
+      const paragraphs=fresh.slice(left,fresh.length-right);
+      if(paragraphs.some(p=>/[\x00-\x08\x0a-\x1f]/.test(p)))throw new Error("지원하지 않는 문단 문자입니다.");
+      const text=paragraphs.join("\r");
       changes.push({first:first+left,last:i-right-1,text});
     }
     first=i+1;from=end+1;

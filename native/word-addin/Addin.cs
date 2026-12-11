@@ -96,6 +96,22 @@ namespace ObsidianInWord.NativePane
             return table.ToString(SaveOptions.DisableFormatting) + links?.ToString(SaveOptions.DisableFormatting);
 
         }
+        // Preserve the Word formatting of unchanged characters, even inside the edited paragraph.
+        private static void ReplaceChangedText(dynamic target,string replacement)
+        {
+            string old=(string)target.Text ?? "";
+            if(old==replacement)return;
+            int prefix=0,suffix=0,common=Math.Min(old.Length,replacement.Length);
+            while(prefix<common && old[prefix]==replacement[prefix])prefix++;
+            if(prefix>0 && char.IsHighSurrogate(old[prefix-1]))prefix--;
+            while(suffix<common-prefix && old[old.Length-1-suffix]==replacement[replacement.Length-1-suffix])suffix++;
+            if(suffix>0 && char.IsLowSurrogate(old[old.Length-suffix]))suffix--;
+            int start=target.Start,end=target.End;
+            target.SetRange(start+prefix,end-suffix);
+            if(((string)target.Text ?? "")!=old.Substring(prefix,old.Length-prefix-suffix))
+                throw new InvalidOperationException("Word 텍스트 경계를 확인할 수 없습니다. 선택 영역을 다시 읽으세요.");
+            target.Text=replacement.Substring(prefix,replacement.Length-prefix-suffix);
+        }
         private bool applying;
         public EditorControl() { Controls.Add(partial); Controls.Add(apply); Controls.Add(read); }
         private async void ApplyCell(CoreWebView2 core,bool partialOnly=false)
@@ -133,7 +149,7 @@ namespace ObsidianInWord.NativePane
                        TableMarkup((string)target.WordOpenXML,true)!=paragraphMarkup[index])
                         throw new InvalidOperationException("Word 대상 문단이 바뀌었습니다. 다시 읽으세요.");
                     if(((string)target.Text ?? "").EndsWith("\r"))target.MoveEnd(1,-1);
-                    target.Text=(string)edit["text"];
+                    ReplaceChangedText(target,(string)edit["text"]);
                     originalXml=null;
                     partial.Visible=false;
                     core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
@@ -170,7 +186,7 @@ namespace ObsidianInWord.NativePane
                                     continue;
                                 }
                                 if(((string)target.Text ?? "").EndsWith("\r")) target.MoveEnd(1,-1);
-                                target.Text=replacement;
+                                ReplaceChangedText(target,replacement);
                             }
                         }
                         finally {recordBlocks.EndCustomRecord();originalXml=null;}
@@ -200,7 +216,7 @@ namespace ObsidianInWord.NativePane
                         }
                         dynamic undoObject = window.Application.UndoRecord;
                         undoObject.StartCustomRecord("개체 주변 텍스트 수정");
-                        try { foreach(var edit in mixedEdits.AsEnumerable().Reverse()) window.Document.Range(edit.Item1,edit.Item2).Text=edit.Item3; }
+                        try { foreach(var edit in mixedEdits.AsEnumerable().Reverse()) ReplaceChangedText(window.Document.Range(edit.Item1,edit.Item2),edit.Item3); }
                         finally { undoObject.EndCustomRecord(); originalXml=null; }
                         core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                         return;
