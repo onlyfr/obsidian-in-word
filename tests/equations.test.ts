@@ -177,6 +177,19 @@ describe("dollar signs", () => {
     expect(res.html).toContain("cost $5 and $6 total");
   });
 
+  it("keeps math examples literal until the matching code fence ends", () => {
+    const ticks=String.fromCharCode(96);
+    for(const mark of [ticks,"~"]) {
+      const lines=[mark.repeat(4)+"tex","$a$",mark.repeat(3),"$b$",
+        mark.repeat(4)+" trailing","$c$","  "+mark.repeat(5)+"  ","$outside$"];
+      expect(findMath(lines.join("\n")).map(m=>m.latex)).toEqual(["outside"]);
+    }
+  });
+  it("matches the exact inline code delimiter length",()=>{
+    const tick=String.fromCharCode(96);
+    const source=tick+"a"+tick.repeat(2)+" $literal$ "+tick+" $real$";
+    expect(findMath(source).map(m=>m.latex)).toEqual(["real"]);
+  });
   it("Obsidian rules for what is math", () => {
     const spans = (s: string) => findMath(s).map((m) => `${m.display ? "D" : "I"}:${m.latex}`);
     expect(spans("$a$ and $b$")).toEqual(["I:a", "I:b"]);

@@ -148,11 +148,20 @@ export function findMath(src: string): MathSpan[] {
   while (i < src.length) {
     const c = src[i];
     if (atLineStart) {
-      const line = /^( {0,3})(`{3,}|~{3,})/.exec(src.slice(i, i + 200));
-      if (line) {
-        const mark = line[2][0].repeat(3);
-        if (fence === null) fence = mark;
-        else if (fence === mark) fence = null;
+      let end=src.indexOf("\n",i);
+      if(end<0)end=src.length;
+      const line=src.slice(i,end);
+      const delimiter=/^ {0,3}(`{3,}|~{3,})(.*)\r?$/.exec(line);
+      if(fence!==null) {
+        if(delimiter && delimiter[1][0]===fence[0] && delimiter[1].length>=fence.length &&
+           /^[ \t\r]*$/.test(delimiter[2])) fence=null;
+        i=end+1;
+        continue;
+      }
+      if(delimiter && (delimiter[1][0]!=="`" || !delimiter[2].includes("`"))) {
+        fence=delimiter[1];
+        i=end+1;
+        continue;
       }
     }
     if (c === "\n") {
@@ -171,7 +180,13 @@ export function findMath(src: string): MathSpan[] {
     }
     if (c === "`") {
       const ticks = /^`+/.exec(src.slice(i))![0];
-      const close = src.indexOf(ticks, i + ticks.length);
+      let close = src.indexOf(ticks, i + ticks.length);
+      // A longer backtick run is content, not the end of this inline code span.
+      while(close>=0 && src[close+ticks.length]==="`") {
+        let next=close+ticks.length;
+        while(src[next]==="`")next++;
+        close=src.indexOf(ticks,next);
+      }
       i = close < 0 ? i + ticks.length : close + ticks.length;
       continue;
     }
