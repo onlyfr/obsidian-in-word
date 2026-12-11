@@ -79,7 +79,7 @@ do {
                 do {if (Find-Name '선택한 본문을 적용했습니다.') {if ($DeleteBlock) {Write-Output ('Apply ms: '+$applyTimer.ElapsedMilliseconds)};return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
                 throw ('Paragraph apply failed: '+(($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '바뀌|일반 텍스트|변경한 내용|다시 읽|식별할 수|오류|실패|찾지|XML'}) -join ' '))
             }
-            if ($Expected -in @('| Alpha','[1행 3열] Plain')) {
+            if ($Expected -in @('| Alpha','[1행 3열] Plain','[1행 1열] PlainAlpha')) {
                 Press-Button (Find-Name '시험 표 수정')
                 if ($DraftOnly) {return}
                 $apply=Find-Name '수정한 셀 적용'

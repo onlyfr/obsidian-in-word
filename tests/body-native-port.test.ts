@@ -178,6 +178,22 @@ it("keeps grid positions in the text copy and edits formatted neighbors across v
    expect(readNativeTable(invalid).planPlain).toBeUndefined();
 });
 
+it("keeps nested tables inside one protected outer cell and copies their text into that column",()=>{
+ const p=(value:string)=>`<w:p><w:r><w:t>${value}</w:t></w:r></w:p>`;
+ const cell=(content:string)=>`<w:tc>${content}</w:tc>`;
+ const table=(row:string)=>`<w:tbl><w:tr>${row}</w:tr></w:tbl>`;
+ const inner=table(cell('<w:tcPr><w:hMerge/></w:tcPr>'+p("same"))+cell(table(cell(p("deep")))+p("end")));
+ const container=cell(p("before")+inner+p("after"));
+ const {markdown,planPlain,copies,nestedCells}=readNativeTable(wrapPackage(table(cell(p("same"))+container+cell(p("same")))));
+ expect(nestedCells).toBe(1);
+ expect(markdown.split("\n").slice(1)).toEqual(["[1행 1열] same","[1행 3열] same"]);
+ expect(planPlain!(markdown.replace("3열] same","3열] new"))).toEqual([{row:1,column:3,oldText:"same",text:"new"}]);
+ expect(copies[0].markdown.split("\n")[0]).toBe("| same | before same deep end after | same |");
+ const protectedOnly=readNativeTable(wrapPackage(table(container+container)));
+ expect(protectedOnly.nestedCells).toBe(2);
+ expect(protectedOnly.planPlain).toBeUndefined();
+});
+
 it('plans one inline cell change and rejects edits outside it',()=>{
  const source="<!-- word:table id=abcd1234 -->\n| A | B |\n| --- | --- |\n| C | D |";
  expect(nativeCellChange(source,source.replace("D |","delta |"))).toMatchObject([{row:2,column:2,oldText:"D",text:"delta"}]);

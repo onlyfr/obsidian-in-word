@@ -401,6 +401,7 @@ namespace ObsidianInWord.NativePane
                 blocks=null;
                 if (range.Tables.Count > 0)
                 {
+                    if (range.Tables[1].NestingLevel>1) throw new InvalidOperationException("중첩 표는 Word에서 편집하세요. 주변 셀을 수정하려면 바깥 표 전체를 선택하세요.");
                     dynamic table=range.Tables[1].Range;
                     wholeTable=range.Start==table.Start && range.End==table.End;
                     if(!wholeTable)

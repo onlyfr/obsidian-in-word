@@ -240,9 +240,20 @@ with ExitStack() as cleanup:
                 doc.OMaths.Add(doc.Range(start,start+1))
                 picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(start,start))
                 picture.AlternativeText="complex-table-picture"
+                insert=table.Cell(2,2).Range.End-1
+                nested=doc.Tables.Add(doc.Range(insert,insert),2,2)
+                nested.Cell(1,1).Range.InsertBefore("Plain")
+                nested.Cell(1,1).Range.Font.Bold=True
+                nested.Cell(2,1).Merge(nested.Cell(2,2))
+                nested.Cell(2,1).Shading.BackgroundPatternColor=65535
+                nested.Range.Select()
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(doc.ActiveWindow.Hwnd),"중첩 표는 Word에서 편집하세요."],check=True,timeout=30)
                 def protected_cells(document=doc):
                     table=document.Tables(1)
-                    return (table.Cell(1,1).Range.Text,table.Cell(1,1).Range.Hyperlinks.Count,
+                    inner=table.Tables(1)
+                    return (inner.NestingLevel,inner.Range.Cells.Count,inner.Cell(1,1).Range.Text,inner.Cell(1,1).Range.Font.Bold,
+                            inner.Cell(2,1).Shading.BackgroundPatternColor,table.Cell(1,1).Range.Text,table.Cell(1,1).Range.Hyperlinks.Count,
                             document.OMaths.Count,document.InlineShapes.Count,document.InlineShapes(1).AlternativeText,
                             table.Cell(3,3).Range.Font.Color,table.Cell(3,3).Range.Font.Name,
                             table.Range.Cells.Count,table.Cell(2,1).Range.Text,table.Cell(2,2).Range.Text,table.Cell(2,2).Shading.BackgroundPatternColor)
@@ -505,10 +516,14 @@ with ExitStack() as cleanup:
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
         table.Cell(1,1).Range.InsertBefore("Alpha")
         table.Cell(2,1).Range.InsertBefore("Original")
+        insert=table.Cell(2,2).Range.Start
+        nested=doc.Tables.Add(doc.Range(insert,insert),1,1)
+        nested.Cell(1,1).Range.InsertBefore("Plain")
+        table.Cell(1,1).Range.InsertBefore("Plain")
         table.Range.Select()
         pane = ["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-        subprocess.run([*pane,"| Alpha","-DraftOnly"],check=True,timeout=30)
-        table.Cell(2,2).Range.InsertBefore("External ")
+        subprocess.run([*pane,"[1행 1열] PlainAlpha","-DraftOnly"],check=True,timeout=30)
+        nested.Cell(1,1).Range.InsertBefore("External ")
         table.Range.Select()
         external = doc.Content.Text,neighbors()
         subprocess.run([*pane,"표의 내용이나 서식이 바뀌었습니다.","-ApplyOnly"],check=True,timeout=30)

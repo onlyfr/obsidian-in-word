@@ -132,7 +132,7 @@ async function run(label: string, fn: () => Promise<string[] | false | void>) {
   }
 }
 
-function showTableCopies(copies: {index:number; markdown:string}[] = [], editableCells=false) {
+function showTableCopies(copies: {index:number; markdown:string}[] = [], editableCells=false, nestedCells=0) {
   const area = document.getElementById("table-copies")!;
   area.replaceChildren(...copies.map(copy => {
     const button = document.createElement("button");
@@ -147,9 +147,10 @@ function showTableCopies(copies: {index:number; markdown:string}[] = [], editabl
     };
     return button;
   }));
-  if (editableCells) {
+  if (editableCells || nestedCells) {
     const hint=document.createElement("p");
-    hint.textContent="셀 주소 뒤의 텍스트를 수정하세요. 여러 셀을 함께 적용하고 Word에서 한 번에 실행 취소할 수 있습니다.";
+    hint.textContent=editableCells ? "셀 주소 뒤의 텍스트를 수정하세요. 여러 셀을 함께 적용하고 Word에서 한 번에 실행 취소할 수 있습니다." : "";
+    if (nestedCells) hint.textContent+=(editableCells ? " " : "")+`중첩 표가 든 셀 ${nestedCells}개는 Word에서 편집하세요.`;
     area.prepend(hint);
   }
 }
@@ -261,7 +262,7 @@ if (nativeEditor) {
       }
       originalSelection = blocks || onlyMath || mixed || planText || (table && (planPlain || !table.copies.length)) ? {readId:data.readId,markdown} : undefined;
       setDoc(originalSelection?.markdown ?? markdown);
-      showTableCopies(table?.copies,!!planPlain);
+      showTableCopies(table?.copies,!!planPlain,table?.nestedCells);
     });
   });
 } else Office.onReady((info) => {

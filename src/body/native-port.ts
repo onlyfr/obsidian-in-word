@@ -171,18 +171,21 @@ type PlainCell = {row:number; column:number; gridColumn:number; text:string};
 
 // Track vertical continuations on the visible grid, independently of Word's per-row cell index.
 function nativeTableLayout(table:Element, grid:Element[][]) {
-  if (grid.length>MAX_ROWS || Array.from(table.children).some(el=>el.namespaceURI!==W || !["tblPr","tblGrid","tr"].includes(el.localName)) ||
-      ["tbl","gridBefore","gridAfter","hMerge"].some(tag=>table.getElementsByTagNameNS(W,tag).length)) return;
+  if (grid.length>MAX_ROWS || Array.from(table.children).some(el=>el.namespaceURI!==W || !["tblPr","tblGrid","tr"].includes(el.localName))) return;
   const rows=[];
   let previous=new Map<number,number>();
   for (const row of grid) {
     if (!row.length || Array.from(row[0].parentElement!.children).some(el=>el.namespaceURI!==W || !["trPr","tblPrEx","tc"].includes(el.localName))) return;
+    // Ignore layout properties belonging to tables inside these cells.
+    const rowProps=Array.from(row[0].parentElement!.children).find(el=>el.namespaceURI===W && el.localName==="trPr");
+    if (Array.from(rowProps?.children ?? []).some(el=>el.namespaceURI===W && ["gridBefore","gridAfter"].includes(el.localName))) return;
     const next=new Map<number,number>();
     const positions=[];
     let column=1;
     for (const cell of row) {
       const props=Array.from(cell.children).find(el=>el.namespaceURI===W && el.localName==="tcPr");
       const prop=(name:string)=>Array.from(props?.children ?? []).find(el=>el.namespaceURI===W && el.localName===name);
+      if (prop("hMerge")) return;
       const span=prop("gridSpan"), merge=prop("vMerge");
       const width=span ? Number(span.getAttributeNS(W,"val")) : 1;
       if (!Number.isSafeInteger(width) || width<1 || column+width-1>MAX_COLS) return;
@@ -246,12 +249,13 @@ export function readNativeTable(xml:string) {
   const id = tableId(raw);
   const opaque = () => {
     const layout=nativeTableLayout(table,grid);
+    const nestedCells=grid.reduce((count,row)=>count+row.filter(cell=>cell.getElementsByTagNameNS(W,"tbl").length>0).length,0);
     const text = grid.map(row => row.map(cell => Array.from(cell.getElementsByTagNameNS(W,"p"),p =>
       Array.from(p.getElementsByTagNameNS(W,"t"),t => t.textContent ?? "").join("")).join(" ")));
     const rows=layout ? layout.map((row,r)=>row.flatMap((pos,c)=>[
       pos.continuation ? "" : text[r][c], ...Array<string>(pos.width-1).fill("")
     ])) : text;
-    return {xml,...complexTableDraft(grid,layout,`<!-- word:obj id=${id} kind=table -->`),copies:[{index:1,markdown:tableTextCopy(rows)}]};
+    return {xml,nestedCells,...complexTableDraft(grid,layout,`<!-- word:obj id=${id} kind=table -->`),copies:[{index:1,markdown:tableTextCopy(rows)}]};
   };
   const width = grid[0]?.length;
   if (!width || width > MAX_COLS || grid.length > MAX_ROWS || grid.some(row => row.length !== width)) return opaque();
@@ -295,7 +299,7 @@ export function readNativeTable(xml:string) {
     return inlineBodyCodec.markdown("<p>"+html+"</p>").replace(/(?<!\\)\|/g,"\\|").replace(/(?<!\\)\$/g,"\\$");
   }));
   if (rows.some(row => row.some(cell => cell.length > MAX_CELL || cell.includes("\n")))) return opaque();
-  return {xml,planPlain:undefined,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
+  return {xml,nestedCells:0,planPlain:undefined,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
 }
 
 /** Plan changed cells in document order without replacing the surrounding table. */
