@@ -160,3 +160,11 @@ it("maps paragraph insertion and deletion without crossing an object",()=>{
  expect(nativeBlockChanges(blocks,original,"A\n\n[표]")).toEqual([{first:1,last:1,text:"",remove:true}]);
  expect(()=>nativeBlockChanges(blocks,original,"B")).toThrow();
 });
+
+it("keeps unchanged paragraphs outside disjoint replacements in a protected selection",()=>{
+ const blocks=["Before","Styled","After","[표]"].map((text,i)=>({text,kind:i===3?"표":null}));
+ const original=blocks.map(b=>b.text).join("\n\n");
+ expect(nativeBlockChanges(blocks,original,"First\n\nStyled\n\nLast\n\n[표]")).toEqual([
+   {first:0,last:0,text:"First"},{first:2,last:2,text:"Last"}
+ ]);
+});

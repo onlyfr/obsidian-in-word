@@ -76,7 +76,7 @@ with ExitStack() as cleanup:
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
-            const text=label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            const text=label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
@@ -309,6 +309,25 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"[Word 원본 부동 개체 문단","-Blocks"],check=True,timeout=30)
         assert doc.Content.Text==previous.replace("Before","Added\rRevised") and doc.Shapes.Count==1 and doc.Tables.Count==1
         assert doc.Undo() and doc.Content.Text==previous
+        # Two disjoint edits must leave the intervening formatted Word runs intact.
+        doc.Range(0,0).InsertBefore("First edit\rStyled middle\rLast edit\r")
+        def middle_format():
+            middle=doc.Content.Duplicate
+            assert middle.Find.Execute("Styled middle")
+            return (doc.Range(middle.Start,middle.Start+6).Font.Bold,
+                    doc.Range(middle.Start+7,middle.End).Font.Italic)
+        doc.Range(11,17).Font.Bold=True
+        doc.Range(18,24).Font.Italic=True
+        assert middle_format()==(-1,-1)
+        before_disjoint=doc.Content.Text
+        doc.Content.Select()
+        subprocess.run([*pane,"First edit","-Blocks"],check=True,timeout=30)
+        expected=before_disjoint.replace("First edit","Changed first").replace("Last edit","Changed last")
+        assert doc.Content.Text==expected and middle_format()==(-1,-1)
+        assert doc.Undo() and doc.Content.Text==before_disjoint and middle_format()==(-1,-1)
+        assert doc.Redo() and doc.Content.Text==expected and middle_format()==(-1,-1)
+        assert doc.Shapes.Count==1 and doc.Tables.Count==1
+        print("PASS: disjoint edits preserve intervening formatted runs through Undo/Redo")
         # Keep a small mixed selection in the middle of a much larger document.
         shape.Delete()
         doc.Content.Text = "\r".join(f"Paragraph {i:04} " + "abcdefghij " * 9 for i in range(2500))

@@ -126,6 +126,16 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],origi
     const end=i===blocks.length ? next.length : next.indexOf(previous[i],from);
     if(end<0 || (i<blocks.length && next.lastIndexOf(previous[i])!==end)) throw new Error("Word 원본 표식과 순서를 유지하세요.");
     const old=previous.slice(first,i), fresh=next.slice(from,end);
+    if(old.length===fresh.length) {
+      for(let j=0;j<old.length;j++) {
+        if(old[j]===fresh[j])continue;
+        const text=fresh[j];
+        if(/[\x00-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
+        changes.push({first:first+j,last:first+j,text});
+      }
+      first=i+1;from=end+1;
+      continue;
+    }
     let left=0,right=0;
     while(left<old.length && left<fresh.length && old[left]===fresh[left])left++;
     while(right<old.length-left && right<fresh.length-left && old[old.length-1-right]===fresh[fresh.length-1-right])right++;
