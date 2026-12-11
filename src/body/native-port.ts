@@ -88,6 +88,15 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
     }
     text = text.slice(0,from)+marker+text.slice(to);
   }
+  // Equal-looking objects can have distinct Word formatting, dimensions and image data.
+  const seen=new Set<string>(), duplicates=new Set<string>();
+  for (const source of replacements) {
+    if (seen.has(source)) duplicates.add(source);
+    seen.add(source);
+  }
+  replacements.forEach((source,i)=>{
+    if(duplicates.has(source)) replacements[i]=source+`<!-- Word 개체 ${i+1} -->`;
+  });
   preserved?.push(...replacements);
   const md = readNativeSelection(new XMLSerializer().serializeToString(doc),text);
   return md.replace(new RegExp(prefix+"(\\d+)END","g"),(_,index)=>replacements[Number(index)]);
@@ -106,6 +115,33 @@ export function nativeMixedEdit(markdown:string, objects:string[]) {
   }
   pieces.push(markdown.slice(start));
   return pieces;
+}
+
+export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],original:string,draft:string) {
+  const previous=original.split("\n\n"), next=draft.split("\n\n");
+  const changes:{first:number;last:number;text:string}[]=[];
+  let first=0, from=0;
+  for(let i=0;i<=blocks.length;i++) {
+    if(i<blocks.length && !blocks[i].kind) continue;
+    const end=i===blocks.length ? next.length : next.indexOf(previous[i],from);
+    if(end<0 || (i<blocks.length && next.lastIndexOf(previous[i])!==end)) throw new Error("Word 원본 표식과 순서를 유지하세요.");
+    const old=previous.slice(first,i), fresh=next.slice(from,end);
+    let left=0,right=0;
+    while(left<old.length && left<fresh.length && old[left]===fresh[left])left++;
+    while(right<old.length-left && right<fresh.length-left && old[old.length-1-right]===fresh[fresh.length-1-right])right++;
+    if(left+right!==old.length || left+right!==fresh.length) {
+      if(!old.length)throw new Error("두 원본 개체 사이에 문단을 추가하려면 일반 문단이 필요합니다.");
+      // Reuse an adjacent ordinary paragraph for pure insertion/deletion, keeping object boundaries outside the range.
+      if(left+right===old.length || left+right===fresh.length) {
+        if(left)left--; else if(right)right--;
+      }
+      const text=fresh.slice(left,fresh.length-right).join("\r");
+      if(/[\x00-\x0c\x0e-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
+      changes.push({first:first+left,last:i-right-1,text});
+    }
+    first=i+1;from=end+1;
+  }
+  return changes;
 }
 
 export function readNativeSelection(xml:string, expected:string) {

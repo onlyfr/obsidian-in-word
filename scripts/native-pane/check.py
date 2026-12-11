@@ -70,13 +70,13 @@ with ExitStack() as cleanup:
         editor = package / "editor"
         html = editor / "index.html"
         html.write_text(html.read_text(encoding="utf-8").replace("</body>",'<script type="module" src="fixture-edit.mjs"></script></body>'),encoding="utf-8")
-        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정','수식 수정','그림 출력','보존 편집']) {
+        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정','수식 수정','그림 출력','보존 편집','부분 수정']) {
           const b=document.createElement('button');b.textContent='시험 '+label;document.body.prepend(b);
           b.onclick=()=>{
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));}
-            const text=label==='보존 편집'?old.replace('Before','Revised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            const text=label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
@@ -243,9 +243,19 @@ with ExitStack() as cleanup:
         doc.Content.Select()
         previous=doc.Content.Text
         subprocess.run([*pane,"[Word 원본 부동 개체 문단","-Blocks"],check=True,timeout=30)
-        assert doc.Content.Text==previous.replace("Before","Revised") and doc.Shapes.Count==1 and doc.Tables.Count==1
+        assert doc.Content.Text==previous.replace("Before","Added\rRevised") and doc.Shapes.Count==1 and doc.Tables.Count==1
         assert doc.Undo() and doc.Content.Text==previous
         shape.Delete()
+        doc.Content.Text="Twin pictures"
+        first_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(0,0))
+        second_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon32.png"),False,True,doc.Range(1,1))
+        first_picture.AlternativeText="First";second_picture.AlternativeText="Second"
+        doc.Content.Select()
+        old=doc.Content.Text
+        subprocess.run([*pane,"<!-- Word 개체 2 -->","-Mixed"],check=True,timeout=30)
+        assert doc.Content.Text==old[:-1]+" changed\r" and doc.InlineShapes.Count==2
+        assert first_picture.AlternativeText=="First" and second_picture.AlternativeText=="Second"
+        assert doc.Undo() and doc.Content.Text==old
         # Read the same editable table, then change Word after the editor draft is prepared.
         doc.Content.Text = "Conflict fixture"
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
@@ -260,6 +270,23 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"표의 내용이나 서식이 바뀌었습니다.","-ApplyOnly"],check=True,timeout=30)
         assert (doc.Content.Text,neighbors()) == external
         print("PASS: stale multi-cell draft refused before first write")
+        # Begin the partial-conflict cases with a clean draft in the same pane.
+        doc.Content.Text="Before fixture\rAnchor body"
+        shape=doc.Shapes.AddShape(1,30,30,50,50,doc.Range(15,15))
+        previous=doc.Content.Text
+        for conflict in (False,True):
+            doc.Content.Select()
+            subprocess.run([*pane,"[Word 원본 부동 개체 문단","-PartialDraft"],check=True,timeout=30)
+            if conflict: doc.Range(0,6).Text="Remote"
+            else: doc.Range(15,15).InsertAfter("Other ")
+            doc.Content.Select()
+            external=doc.Content.Text
+            result="Word 대상 문단이 바뀌었습니다." if conflict else "선택한 본문을 적용했습니다."
+            subprocess.run([*pane,result,"-PartialApply"],check=True,timeout=30)
+            assert doc.Content.Text==(external if conflict else external.replace("Before","Local"))
+            if not conflict:
+                assert doc.Undo() and doc.Content.Text==external
+                assert doc.Undo() and doc.Content.Text==previous
         assert b"obsidianinword.exe" not in subprocess.check_output(["tasklist","/fi","imagename eq ObsidianInWord.exe"]).lower()
     finally:
         word.Quit(0)

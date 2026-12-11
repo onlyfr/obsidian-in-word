@@ -153,7 +153,8 @@ if (nativeEditor) {
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요.");
   let originalSelection: {readId:string;markdown:string} | undefined;
-  const nativeWindow = window as unknown as Window & {planCellChange?:()=>unknown; chrome:{webview:EventTarget}};
+  const nativeWindow = window as unknown as Window & {planCellChange?:(partial?:boolean)=>unknown; chrome:{webview:EventTarget}};
+  let planBlocks:typeof import("../body/native-port").nativeBlockChanges | undefined;
   let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
   let mixed: ((md:string)=>(string|null)[]) | undefined;
   let richResult:unknown;
@@ -163,21 +164,22 @@ if (nativeEditor) {
   let preservedMath:string[]=[];
   let blocks: {kind:string|null;text:string}[] | undefined;
   let submitted = view.state.doc;
-  nativeWindow.planCellChange = () => {
+  nativeWindow.planCellChange = (partial=false) => {
     try {
       if (busy || !originalSelection || !planCell) throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
       submitted = view.state.doc;
       if (submitted.eq(syncedDoc)) throw new Error("변경한 내용이 없습니다.");
       const source=submitted.toString();
       if(source.length>16000) throw new Error("선택 영역이 너무 큽니다.");
+      if(partial) {
+        if(!blocks)throw new Error("일반 문단을 포함하는 영역을 다시 읽으세요.");
+        const edits=planBlocks!(blocks,originalSelection.markdown,source);
+        if(edits.length!==1 || edits[0].first!==edits[0].last || /[\r\n]/.test(edits[0].text))
+          throw new Error("일반 문단 하나의 텍스트만 수정하세요.");
+        return {partial:edits[0],readId:originalSelection.readId};
+      }
       if(blocks) {
-        const values=source.split("\n\n"),old=originalSelection.markdown.split("\n\n");
-        if(values.length!==blocks.length) throw new Error("원본 문단 경계를 유지하세요.");
-        return {blocks:values.map((value,i)=>{
-          if(value===old[i])return null;
-          if(blocks![i].kind || /[\r\n]/.test(value)) throw new Error("Word 원본 표식을 유지하세요.");
-          return value;
-        }),readId:originalSelection.readId};
+        return {blocks:planBlocks!(blocks,originalSelection.markdown,source),readId:originalSelection.readId};
       }
       if ((onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && /[\n$#>\[\]|`]|^[-*+] |^\d+\. /m.test(source))) {
         const token=++generation;
@@ -212,7 +214,7 @@ if (nativeEditor) {
         const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
-      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit} = await import("../body/native-port");
+      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit,nativeBlockChanges} = await import("../body/native-port");
       const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
       const preserved:string[]=[];
       const newBlocks=data.blockData as typeof blocks;
@@ -224,6 +226,7 @@ if (nativeEditor) {
       generation++;
       onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
         && (preserved.length===0 || preserved.every(v=>markdown.split(v).length===2));
+      planBlocks=nativeBlockChanges;
       planCell = nativeCellChange;
       planText = !table && !data.objects?.length ? nativeTextEdit : undefined;
       mixed = undefined;

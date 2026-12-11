@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$PartialApply,[switch]$PartialDraft)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -25,7 +25,7 @@ if ($PluginTest) {
 }
 if ($Existing) {
     Start-Sleep -Milliseconds 400
-    if (!($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {$_.Current.Name.Contains($Expected)})) {throw "Original pane content lost on window switch"}
+    if (!($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {([string]$_.Current.Name).Contains($Expected)})) {throw "Original pane content lost on window switch"}
     return
 }
 $deadline = [DateTime]::UtcNow.AddSeconds(20)
@@ -52,13 +52,16 @@ $read=Find-Name '선택한 문단 읽기'
 do { $read=Find-Name '선택한 문단 읽기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$read.Current.IsEnabled -or $read.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {throw 'Read button unavailable'}
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
+if ($PartialApply) {$read=Find-Name "한 문단만 적용"}
 if ($ApplyOnly) { $read = Find-Name "수정한 셀 적용" }
 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do {
     $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
+    if ($PartialDraft) { $confirm=Find-Name "불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
     if ($Expected) {
-        if ($nodes | Where-Object {$_.Current.Name.Contains($Expected)}) {
+        if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)}) {
+            if ($PartialDraft) {Press-Button (Find-Name "시험 부분 수정");return}
             if ($EditText -or $Mixed -or $Equation -or $Raster -or $Blocks) {
                 $name=if ($Blocks) {'시험 보존 편집'} elseif ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
                 Press-Button (Find-Name $name)
@@ -91,9 +94,9 @@ do {
         Start-Sleep -Milliseconds 150
         continue
     }
-    $found=$nodes | Where-Object {$_.Current.Name.Contains('normal **bold** end')}
-    $second = $nodes | Where-Object {$_.Current.Name.Contains('second line')}
-    $blank = $nodes | Where-Object {$_.Current.Name.Contains('<!-- word:blank -->')}
+    $found=$nodes | Where-Object {([string]$_.Current.Name).Contains('normal **bold** end')}
+    $second = $nodes | Where-Object {([string]$_.Current.Name).Contains('second line')}
+    $blank = $nodes | Where-Object {([string]$_.Current.Name).Contains('<!-- word:blank -->')}
     if ($found -and $blank -and $second) {break}
     Start-Sleep -Milliseconds 200
 } while([DateTime]::UtcNow -lt $deadline)

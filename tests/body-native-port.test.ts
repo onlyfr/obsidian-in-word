@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeCellChange,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
+import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeBlockChanges,nativeCellChange,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
 import {BodyEditSession,SelectionMoved,type BodyJournal} from "../src/body/session";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
@@ -149,4 +149,12 @@ it('plans one inline cell change and rejects edits outside it',()=>{
  expect(nativeCellChange(source,source.replace("A | B","X | Y"))).toHaveLength(2);
  for(const draft of [source,source+"\noutside",source.replace("---","---:")])
    expect(()=>nativeCellChange(source,draft)).toThrow();
+});
+
+it("maps paragraph insertion and deletion without crossing an object",()=>{
+ const blocks=[{kind:null,text:"A"},{kind:null,text:"B"},{kind:"표",text:""}];
+ const original="A\n\nB\n\n[표]";
+ expect(nativeBlockChanges(blocks,original,"A\n\nNew\n\nB\n\n[표]")).toEqual([{first:0,last:0,text:"A\rNew"}]);
+ expect(nativeBlockChanges(blocks,original,"B\n\n[표]")).toEqual([{first:0,last:1,text:"B"}]);
+ expect(()=>nativeBlockChanges(blocks,original,"B")).toThrow();
 });
