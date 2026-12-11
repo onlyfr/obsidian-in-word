@@ -44,6 +44,39 @@ describe("i18next stand-in", () => {
 });
 
 describe("Component base class", () => {
+  it("awaits plugin startup and starts registered children without manual load",async()=>{
+    const log:string[]=[];
+    (window as any).__log=log;
+    const host=new PluginHost();
+    const report=await host.load({id:"async-child",name:"Async child"},`const {Plugin,Component}=require("obsidian");
+      module.exports=class extends Plugin {
+        async onload(){
+          await Promise.resolve();
+          this.addChild(new class extends Component {
+            async onload(){await Promise.resolve();window.__log.push("ready")}
+            onunload(){window.__log.push("closed")}
+          });
+        }
+      }`);
+    expect(report.loaded).toBe(true);
+    expect(log).toEqual(["ready"]);
+    host.unload("async-child");
+    expect(log).toEqual(["ready","closed"]);
+  });
+  it("reports an asynchronous child startup failure and cleans its registrations",async()=>{
+    const host=new PluginHost();
+    const report=await host.load({id:"bad-child",name:"Bad child"},`const {Plugin,Component}=require("obsidian");
+      module.exports=class extends Plugin {
+        onload(){
+          this.addCommand({id:"temp",name:"Temp"});
+          this.addChild(new class extends Component {
+            async onload(){throw Error("child failed")}
+          });
+        }
+      }`);
+    expect(report).toMatchObject({loaded:false,error:"child failed"});
+    expect(host.commands()).toHaveLength(0);
+  });
   it("load() runs onload once; children are loaded/unloaded with it", async () => {
     const host = new PluginHost();
     let log: string[] = [];

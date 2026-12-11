@@ -139,7 +139,7 @@ export async function resolveMathImages(
 ): Promise<MathImgOutcome[]> {
   const out: MathImgOutcome[] = [];
   let r: MathRasterizer | null | undefined;
-  const started = now();
+  const deadline = now() + LIMITS.budgetMs;
   const done = new Map<string, MathImgOutcome>(); // same formula twice => one picture
   for (const item of items) {
     const id = mathImgKey(item.latex, item.display,profile);
@@ -157,19 +157,21 @@ export async function resolveMathImages(
       res = { kind: "literal", item, reason: "id-conflict" };
     else if (validEntry(stored, item.latex, item.display,profile)) res = { kind: "image", item, id, entry: stored, stored: true };
     else if (item.latex.length > LIMITS.maxLatex) res = { kind: "literal", item, reason: "too-long" };
-    else if (now() - started > LIMITS.budgetMs) res = { kind: "literal", item, reason: "timeout" };
+    else if (now() >= deadline) res = { kind: "literal", item, reason: "timeout" };
     else {
       if(r===undefined){
         try {
-          r = await rasterizer();
+          r = await withTimeout(rasterizer(),Math.max(0,deadline-now()));
         } catch {
           r = null; // One failed load per apply; a subsequent apply may try again.
         }
       }
-      if (!r) res = { kind: "literal", item, reason: "unavailable" };
+      if (!r) res = { kind: "literal", item, reason: now()>=deadline ? "timeout" : "unavailable" };
       else {
         try {
-          const rr = await withTimeout(r.render(item.latex, item.display), LIMITS.timeoutMs);
+          const remaining=deadline-now();
+          if(remaining<=0)throw new RasterError("timeout");
+          const rr = await withTimeout(r.render(item.latex, item.display), Math.min(remaining,LIMITS.timeoutMs));
           checkResult(rr);
           const entry: SidecarEntry = {
             kind: "mathimg",
@@ -325,6 +327,12 @@ export function planMathImages(html: string, equations: MathResolved[], outcomes
   return { html, active, pictures, notes, counts: { pictures: pictures.size, stored, literal } };
 }
 
+export async function mathRasterizerFor(style:MathAppearance):Promise<MathRasterizer> {
+  return style.fontFamily
+    ? (await import('./document-font-raster')).documentFontRaster(style,style.fontFamily)
+    : (await import('./mathraster')).createRasterizer(style);
+}
+
 /** The whole picture rung for one apply: stored pictures / renders / literal fallbacks (the real rasterizer is lazy). */
 export async function applyMathImages(
   html: string,
@@ -339,9 +347,7 @@ export async function applyMathImages(
   const outcomes = await resolveMathImages(
     planned.filter((q) => q.img),
     sidecar,
-    rasterizer??(async()=>style.fontFamily
-      ? (await import('./document-font-raster')).documentFontRaster(style,style.fontFamily)
-      : (await import('./mathraster')).createRasterizer(style)),
+    rasterizer??(()=>mathRasterizerFor(style)),
     Date.now,mathAppearanceKey(style),
   );
   return planMathImages(html, planned, outcomes, mode);

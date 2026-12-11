@@ -247,17 +247,34 @@ export class PluginHost {
       private cleanups: (() => void)[] = [];
       private children: { unload(): void; load?(): void }[] = [];
       private loaded = false;
-      load() {
+      private starting?: Promise<void>[];
+      private startChild(child:{load?():void|Promise<void>}) {
+        const result=child.load?.();
+        if (!result) return;
+        if (this.starting) {
+          // Observe early rejections while the parent is still awaiting its own setup.
+          void result.catch(()=>{});
+          this.starting.push(result);
+        } else void result.catch(error=>host.reportError(report,error,"Component.load"));
+      }
+      async load() {
         if (this.loaded) return;
         this.loaded = true;
-        void this.onload();
-        for (const c of this.children) c.load?.();
+        const pending:Promise<void>[]=[];
+        this.starting=pending;
+        try {
+          for (const child of [...this.children]) this.startChild(child);
+          await this.onload();
+          for (const ready of pending) await ready;
+        } finally {
+          this.starting=undefined;
+        }
       }
       onload(): void | Promise<void> {}
       onunload(): void {}
       addChild<T extends { unload(): void; load?(): void }>(child: T): T {
         this.children.push(child);
-        if (this.loaded) child.load?.();
+        if (this.loaded) this.startChild(child);
         return child;
       }
       removeChild<T extends { unload(): void }>(child: T): T {
@@ -481,7 +498,8 @@ export class PluginHost {
       if (typeof Ctor !== "function") throw new Error("main.js does not export a Plugin class");
       const plugin = new Ctor(appShim, manifest);
       this.instances.set(manifest.id, plugin);
-      await plugin.onload();
+      if (typeof plugin.load === "function") await plugin.load();
+      else await plugin.onload();
       if (stylesCss) {
         const el = document.createElement("style");
         el.dataset.plugin = manifest.id;

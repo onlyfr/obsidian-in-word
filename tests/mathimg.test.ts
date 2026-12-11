@@ -257,8 +257,8 @@ describe("ladder decision", () => {
     });
     it("time budget: the rest of a long list falls to literal", async () => {
       let t = 0;
-      const f = fake();
-      const out = await resolveMathImages(items(`$${BOXED}$ $${XRA}$`), new MemorySidecar(), f.loader, () => (t += LIMITS.budgetMs));
+      const f = fake(()=>{t+=LIMITS.budgetMs;return ok();});
+      const out = await resolveMathImages(items(`$${BOXED}$ $${XRA}$`), new MemorySidecar(), f.loader, () => t);
       expect(out.map((o) => o.kind)).toEqual(["image", "literal"]);
     });
     it("a failure of one formula does not stop the others", async () => {

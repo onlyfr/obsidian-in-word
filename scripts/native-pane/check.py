@@ -75,7 +75,7 @@ with ExitStack() as cleanup:
           b.onclick=()=>{
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
-            if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));}
+            if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
             const text=label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
@@ -228,13 +228,35 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"Before $y$ after","-Equation"],check=True,timeout=30)
         assert doc.OMaths.Count==1 and "after" in doc.Content.Text and "Before" in doc.Content.Text, repr(doc.Content.Text)
         assert doc.Undo() and doc.Content.Text==before[0]
+        doc.Content.Font.Name = "Cambria Math"
         doc.Content.Select()
         subprocess.run([*pane,"Before $y$ after","-Raster"],check=True,timeout=40)
         assert doc.InlineShapes.Count==1 and doc.OMaths.Count==0 and "x^2" in doc.InlineShapes.Item(1).AlternativeText
+        sidecar_parts=doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1")
+        assert sidecar_parts.Count==1
+        from urllib.parse import unquote
+        from xml.etree.ElementTree import fromstring
+        entries=json.loads(unquote(fromstring(sidecar_parts.Item(1).XML).text))
+        assert entries["01234567"]["latex"]==latex
+        equation_entry=next(entry for entry in entries.values() if entry.get("latex")=="x^2")
+        assert "Cambria%20Math" in equation_entry["renderProfile"]
         doc.Content.Select()
         subprocess.run([*pane,"$x^2$"],check=True,timeout=30)
         assert doc.Undo() and doc.Content.Text==before[0]
-        print("PASS: sidecar equation, mixed picture paragraph and native Word equation")
+        # Reapply following Undo and check that only one sidecar remains.
+        doc.Content.Select()
+        subprocess.run([*pane,"Before $y$ after","-Raster"],check=True,timeout=40)
+        assert doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1").Count==1
+        parts=doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1")
+        part_id=parts.Item(1).Id
+        doc.Content.Text = "Before y after"
+        doc.OMaths.Add(doc.Range(7,8))
+        doc.Content.Font.Name = "Cambria Math"
+        doc.Content.Select()
+        subprocess.run([*pane,"Before $y$ after","-Raster"],check=True,timeout=40)
+        parts=doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1")
+        assert parts.Count==1 and parts.Item(1).Id==part_id
+        print("PASS: stable sidecar ID, document-font picture and native Word equation")
         doc.Content.Text = "Before fixture\rShape anchor\rTail"
         shape=doc.Shapes.AddShape(1,30,30,50,50,doc.Range(15,15))
         table=doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)

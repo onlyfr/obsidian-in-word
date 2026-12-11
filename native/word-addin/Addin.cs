@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
 using System.Xml.Linq;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -283,6 +285,63 @@ namespace ObsidianInWord.NativePane
             catch (Exception error) { core.PostWebMessageAsJson(json.Serialize(new {kind="read-error",message=error.Message})); }
             finally { applying=false; read.Enabled=true; apply.Enabled=originalXml!=null; }
         }
+        private const string SidecarNamespace="urn:obsidian-in-word:sidecar:v1";
+        private static Dictionary<string,object> ReadEntries(string xml)
+        {
+            var root=XElement.Parse(xml);
+            if (root.Name!=XName.Get("sidecar",SidecarNamespace))
+                throw new InvalidOperationException("Word 원본 보존 데이터의 루트가 올바르지 않습니다.");
+            var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
+            return json.Deserialize<Dictionary<string,object>>(Uri.UnescapeDataString(root.Value))
+                ?? throw new InvalidOperationException("Word 원본 보존 데이터가 비어 있습니다.");
+        }
+        private static string EntriesXml(Dictionary<string,object> entries)
+        {
+            var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
+            string encoded=System.Net.WebUtility.UrlEncode(json.Serialize(entries)).Replace("+","%20");
+            return new XElement(XName.Get("sidecar",SidecarNamespace),encoded).ToString(SaveOptions.DisableFormatting);
+        }
+        private static void MergeEntry(Dictionary<string,object> entries,KeyValuePair<string,object> item,bool keepExisting)
+        {
+            if (!(item.Value is Dictionary<string,object> entry) || !(entry.TryGetValue("kind",out var kind) && kind is string)
+                || !(entry.TryGetValue("html",out var html) && html is string))
+                throw new InvalidOperationException("Word 원본 보존 항목이 손상되었습니다.");
+            if(entries.TryGetValue(item.Key,out var stored))
+            {
+                var old=(Dictionary<string,object>)stored;
+                foreach(var key in new[]{"kind","latex","display","inline","renderProfile"})
+                {
+                    old.TryGetValue(key,out var a);
+                    entry.TryGetValue(key,out var b);
+                    object fallback=key=="display" || key=="inline" ? (object)false : key=="renderProfile" ? "" : null;
+                    if(!Equals(a??fallback,b??fallback))
+                        throw new InvalidOperationException("Word 원본 식별자가 충돌합니다: "+item.Key);
+                }
+                if(keepExisting)return;
+            }
+            entries[item.Key]=entry;
+        }
+        // Snapshot the parts before changing the document. Add the complete replacement before deleting old parts.
+        private static Action PlanSidecar(dynamic doc,string incoming)
+        {
+            if(string.IsNullOrEmpty(incoming))return null;
+            var entries=new Dictionary<string,object>();
+            var parts=new List<object>();
+            foreach(dynamic part in doc.CustomXMLParts.SelectByNamespace(SidecarNamespace))
+            {
+                parts.Add(part);
+                foreach(var item in ReadEntries((string)part.XML))MergeEntry(entries,item,false);
+            }
+            int previousCount=entries.Count;
+            foreach(var item in ReadEntries(incoming))MergeEntry(entries,item,true);
+            if(parts.Count==1 && previousCount==entries.Count)return null;
+            string xml=EntriesXml(entries);
+            return ()=>
+            {
+                doc.CustomXMLParts.Add(xml);
+                foreach(dynamic part in parts)part.Delete();
+            };
+        }
         private static void ApplyRich(dynamic window,dynamic range,System.Collections.Generic.Dictionary<string,object> change)
         {
             string file=Path.Combine(Path.GetTempPath(),"oiw-"+Guid.NewGuid().ToString("N")+".html");
@@ -290,6 +349,7 @@ namespace ObsidianInWord.NativePane
             {
                 File.WriteAllText(file,"<html><head><meta charset='utf-8'></head><body>"+(string)change["html"]+"</body></html>",new System.Text.UTF8Encoding(true));
                 dynamic doc=window.Document;
+                Action saveSidecar=PlanSidecar(doc,(string)change["sidecar"]);
                 int start=range.Start,tail=doc.Content.End-range.End;
                 dynamic undo=window.Application.UndoRecord;
                 undo.StartCustomRecord("Markdown 전체 적용");
@@ -307,8 +367,7 @@ namespace ObsidianInWord.NativePane
                         int end=at+doc.Content.End-oldLength+count;
                         if(end>at && (string)doc.Range(end-1,end).Text=="\r") doc.Range(end-1,end).Delete();
                     }
-                    string sidecar=(string)change["sidecar"];
-                    if(sidecar.Length>0)doc.CustomXMLParts.Add(sidecar);
+                    saveSidecar?.Invoke();
                 }
                 finally { undo.EndCustomRecord(); }
             }
@@ -396,25 +455,26 @@ namespace ObsidianInWord.NativePane
                 var sidecars = new System.Collections.Generic.List<string>();
                 if (!wholeTable && (range.InlineShapes.Count > 0 || range.OMaths.Count > 0))
                 {
-                    bool needsSidecar = false;
+                    var mathIds=new HashSet<string>();
                     foreach (dynamic shape in range.InlineShapes)
                     {
                         string alt = shape.Type == 3 ? (string)shape.AlternativeText : "";
-                        needsSidecar |= alt.StartsWith("owb:math:");
+                        if(alt.StartsWith("owb:math:",StringComparison.Ordinal) && alt.Length>=17) mathIds.Add(alt.Substring(9,8));
                         objects.Add(new {start=(int)shape.Range.Start,end=(int)shape.Range.End,alt});
                     }
                     foreach (dynamic math in range.OMaths)
                         objects.Add(new {start=(int)math.Range.Start,end=(int)math.Range.End,math=true});
-                    if (needsSidecar)
+                    if (mathIds.Count>0)
                     {
-                        int size = 0;
-                        foreach (dynamic part in range.Document.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1"))
-                        {
-                            string payload = part.XML;
-                            size += payload.Length;
-                            if (size > 4000000) throw new InvalidOperationException("수식 원본 데이터가 너무 큽니다.");
-                            sidecars.Add(payload);
-                        }
+                        var selected=new Dictionary<string,object>();
+                        foreach(dynamic part in range.Document.CustomXMLParts.SelectByNamespace(SidecarNamespace))
+                            foreach(var item in ReadEntries((string)part.XML))
+                                if(mathIds.Contains(item.Key))MergeEntry(selected,item,false);
+                        // Reading Markdown needs identity and LaTeX, not the cached PNG bytes.
+                        foreach(Dictionary<string,object> entry in selected.Values)entry.Remove("png");
+                        string payload=EntriesXml(selected);
+                        if(payload.Length>4000000)throw new InvalidOperationException("선택한 수식 원본 데이터가 너무 큽니다.");
+                        sidecars.Add(payload);
                     }
                 }
                 anchors=objects.Cast<dynamic>().Select(o=>Tuple.Create((int)o.start,(int)o.end)).OrderBy(o=>o.Item1).ToArray();
