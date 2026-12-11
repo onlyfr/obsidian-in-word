@@ -21,4 +21,4 @@
 
 재현 명령은 `npm test`, `npm run build`, `npm run test:word`와 개별 옵션 `--partial-only`, `--document-font-probe`, `--community-only`, `--transfer-only`, `--body-check-only`이다. 이관 대상 쪽은 `python scripts/windows-host/run.py --transfer-source <transfer-summary.json 경로>`로 확인했다.
 
-별도 Windows 사용자에서의 첫 설치·신뢰 취소·해제 시험은 기존 합의대로 보류했다. 이번 점검에서는 실제 키보드를 통한 IME 입력과 여러 사용자의 동시 공동 편집을 재측정하지 않았다. npm audit 결과는 해당 시점에 등록된 패키지 권고 범위다.
+별도 Windows 사용자에서의 첫 설치·신뢰 취소·해제 시험은 이 시험의 범위에서 제외했다. 이번 점검에서는 실제 키보드를 통한 IME 입력과 여러 사용자의 동시 공동 편집을 재측정하지 않았다. npm audit 결과는 해당 시점에 등록된 패키지 권고 범위다.

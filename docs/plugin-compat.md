@@ -1,4 +1,6 @@
-# 커뮤니티 플러그인 호환 계층 (설계 메모)
+# 커뮤니티 플러그인 호환 범위
+
+네이티브 Word 작업창에서 LaTeX Suite 1.14.7의 다운로드·활성화, 스니펫과 설정 이관을 확인했다. 아래에는 이전 버전에서 분석한 API와 기능별 제약도 기록한다. [네이티브 검증 절차](native-word-transition.md)
 
 ## 원칙
 특정 플러그인(예: Latex Suite)을 하드코딩하지 않는다. **Obsidian 플러그인 규격 자체**(`manifest.json` + CommonJS `main.js` + `styles.css`)를 불러오는 중간 계층을 만들고, 어떤 플러그인이 올라가는지는 호환성 보고서로 판단한다. 지원 대상은 "편집/문법 계열", 즉 CodeMirror 6 확장과 명령 중심의 플러그인이다.
@@ -15,12 +17,12 @@
 - 외부 모듈: `@codemirror/{view,state,language,commands,autocomplete,search,lint}`, `@lezer/{common,lr,highlight}`, `obsidian`. 모두 주입 가능.
 - Node 내장 모듈 `fs`/`path`/`os`는 `Platform.isDesktop`일 때만 쓰인다 → 브라우저 애드인에서는 `isDesktop=false`로 두어 경로를 피한다.
 - 사용하는 Obsidian API: `Plugin.registerEditorExtension/addCommand/addSettingTab/loadData/saveData`, `editorCheckCallback`, `Notice`, `TFile/TFolder`, `Platform`, `debounce`, `app.workspace.{onLayoutReady,updateOptions,getActiveFile}`, `app.vault.{getAbstractFileByPath,config}`.
-- 남는 위험: 수식 렌더링(MathJax)이 `obsidian`의 `loadMathJax/renderMath/finishRenderMath`에 의존할 수 있다 → 구현하지 않은 API는 보고서에서 확인하고, 필요하면 우리 쪽 MathJax/Temml로 대체한다.
+- 수식 미리보기가 사용하는 `loadMathJax/renderMath/finishRenderMath`의 호환 동작은 아래 수식 렌더링 항목에 정리했다.
 
 ## 한계와 보안
 - Word 본문에 직접 타이핑할 때는 키 입력을 가로챌 수 없으므로 플러그인은 **작업창 에디터 안에서만** 동작한다.
 - 플러그인은 내려받은 JS를 애드인 출처에서 그대로 실행한다(Office.js 접근 가능). 신뢰하는 플러그인만 불러오도록 UI에서 경고한다.
-- 이 저장소는 플러그인 코드를 포함하거나 재배포하지 않는다. 사용자가 직접 파일을 불러온다.
+- 작업창에서 공식 목록의 릴리스를 다운로드하거나 로컬 파일을 가져올 수 있다. 내려받은 플러그인은 직접 켜야 실행된다.
 
 ## Verified against a real plugin (Latex Suite 1.14.1)
 
