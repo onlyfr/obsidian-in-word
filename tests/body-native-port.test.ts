@@ -152,6 +152,17 @@ it("edits only addressed plain cells of an opaque table",()=>{
  expect(readNativeTable(tbl(value+image.replace("<w:p>","<w:tcPr><w:vMerge/></w:tcPr><w:p>"))).planPlain).toBeUndefined();
 });
 
+it("maps visible columns beside horizontal merges to Word cell addresses",()=>{
+ const plain="<w:tc><w:p><w:r><w:t>same</w:t></w:r></w:p></w:tc>";
+ const merged=plain.replace("<w:p>",'<w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p>');
+ const xml=wrapPackage("<w:tbl><w:tr>"+plain+merged+plain+merged+plain+"</w:tr></w:tbl>");
+ const {markdown,planPlain}=readNativeTable(xml);
+ expect(markdown.split("\n").slice(1)).toEqual(["[1행 1열] same","[1행 4열] same","[1행 7열] same"]);
+ expect(planPlain!(markdown.replace("7열] same","7열] updated"))).toEqual([{row:1,column:5,oldText:"same",text:"updated"}]);
+ for(const value of ["0","-1","1.5","bad","99"])
+   expect(readNativeTable(xml.replace('val="2"',`val="${value}"`)).planPlain).toBeUndefined();
+});
+
 it('plans one inline cell change and rejects edits outside it',()=>{
  const source="<!-- word:table id=abcd1234 -->\n| A | B |\n| --- | --- |\n| C | D |";
  expect(nativeCellChange(source,source.replace("D |","delta |"))).toMatchObject([{row:2,column:2,oldText:"D",text:"delta"}]);

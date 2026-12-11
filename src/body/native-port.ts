@@ -167,7 +167,7 @@ export function readNativeSelection(xml:string, expected:string) {
   return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
 }
 
-type PlainCell = {row:number; column:number; text:string};
+type PlainCell = {row:number; column:number; gridColumn:number; text:string};
 
 function complexTableDraft(table:Element, grid:Element[][], marker:string) {
   const cells:PlainCell[]=[];
@@ -176,18 +176,27 @@ function complexTableDraft(table:Element, grid:Element[][], marker:string) {
   if (regularRows && grid.length<=MAX_ROWS && !["vMerge","tbl","gridBefore","gridAfter"].some(tag=>table.getElementsByTagNameNS(W,tag).length)) {
     for (const [r,row] of grid.entries()) {
       if (!row.length || row.length>MAX_COLS || Array.from(row[0].parentElement!.children).some(el=>el.namespaceURI!==W || !["trPr","tblPrEx","tc"].includes(el.localName)) ||
-          row.some(cell=>["gridSpan","hMerge"].some(tag=>cell.getElementsByTagNameNS(W,tag).length))) continue;
+          row.some(cell=>cell.getElementsByTagNameNS(W,"hMerge").length)) continue;
+      const widths=row.map(cell=>{
+        const span=cell.getElementsByTagNameNS(W,"gridSpan")[0];
+        return span ? Number(span.getAttributeNS(W,"val")) : 1;
+      });
+      if (widths.some(width=>!Number.isSafeInteger(width) || width<1) || widths.reduce((a,b)=>a+b,0)>MAX_COLS) continue;
+      let gridColumn=0;
       for (const [c,cell] of row.entries()) {
+        // Word indexes cells within each row, while the editor labels the underlying grid column.
+        gridColumn+=widths[c];
+        if (widths[c]>1) continue;
         const content=Array.from(cell.children).filter(el=>!(el.namespaceURI===W && el.localName==="tcPr"));
         if (content.length!==1 || content[0].namespaceURI!==W || content[0].localName!=="p") continue;
         if (Array.from(content[0].querySelectorAll("*")).some(el=>el.namespaceURI!==W ||
             !["r","t","rPr","b","i","strike","proofErr"].includes(el.localName))) continue;
         const text=Array.from(content[0].getElementsByTagNameNS(W,"t"),el=>el.textContent).join("");
-        if (text.length<=MAX_CELL && !/[\x00-\x1f]/.test(text)) cells.push({row:r+1,column:c+1,text});
+        if (text.length<=MAX_CELL && !/[\x00-\x1f]/.test(text)) cells.push({row:r+1,column:c+1,gridColumn,text});
       }
     }
   }
-  const prefix=(cell:PlainCell)=>`[${cell.row}행 ${cell.column}열] `;
+  const prefix=(cell:PlainCell)=>`[${cell.row}행 ${cell.gridColumn}열] `;
   const markdown=[marker,...cells.map(cell=>prefix(cell)+cell.text)].join("\n");
   if (!cells.length || markdown.length>16000) return {markdown:marker};
   return {markdown,planPlain:(draft:string)=>{
