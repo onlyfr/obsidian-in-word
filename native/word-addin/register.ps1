@@ -33,7 +33,7 @@ if ($Remove) {
     foreach ($path in $paths) { $root.DeleteSubKey($path,$false) }
     return
 }
-foreach ($file in @($dll,(Join-Path $PSScriptRoot 'editor\index.html'),(Join-Path $PSScriptRoot 'Microsoft.Web.WebView2.WinForms.dll'))) {
+foreach ($file in @($dll,(Join-Path $PSScriptRoot 'editor\index.html'),(Join-Path $PSScriptRoot 'Microsoft.Web.WebView2.WinForms.dll'),(Join-Path $PSScriptRoot 'Microsoft.Web.WebView2.Core.dll'),(Join-Path $PSScriptRoot 'runtimes\win-x64\native\WebView2Loader.dll'))) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) {throw "Missing package file: $file"}
 }
 $created=[Collections.Generic.List[string]]::new()

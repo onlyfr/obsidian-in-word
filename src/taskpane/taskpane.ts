@@ -218,7 +218,20 @@ if (nativeEditor) {
       const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
       const preserved:string[]=[];
       const newBlocks=data.blockData as typeof blocks;
-      const markdown = newBlocks?.map((b,i)=>b.kind ? `[Word 원본 ${b.kind} ${i+1}]` : (b.text??"").replace(/\r$/,"")).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
+      const markdown = newBlocks?.map((block,index)=>{
+        if (!block.kind) return (block.text??"").replace(/\r$/,"");
+        const label="[Word 원본 "+block.kind+" "+(index+1)+"]";
+        const preview=data.blockData[index];
+        if (!preview.xml) return label;
+        try {
+          const source=readNativeObjects({...preview,sidecars:data.sidecars});
+          // A protected block must stay one token for nativeBlockChanges, including display math.
+          return label+" "+source.replace(/\r?\n/g," ");
+        } catch {
+          // Unsupported Word objects remain editable in Word at the original location.
+          return label;
+        }
+      }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
       if (!view.state.doc.eq(draft)) return false;
       blocks=newBlocks;
       selectedFont=data.appearance;

@@ -3,13 +3,18 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      legacy:
+        description: Also build the legacy companion for compatibility testing
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: windows-build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  windows-app:
+  windows-native:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +40,20 @@ jobs:
         with:
           name: windows-native
           path: obsidian-in-word-native.zip
+  legacy-companion:
+    if: github.event_name == 'workflow_dispatch' && inputs.legacy
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - run: npm run build
       - run: dotnet run --project scripts/windows-setup-checks/WindowsHostChecks.csproj -c Release
       - run: dotnet publish native/windows-host/ObsidianInWord.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/app
       - name: Verify the per-user MSI package

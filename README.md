@@ -2,13 +2,6 @@
 
 Windows용 Microsoft Word에서 선택한 문단을 **Obsidian 스타일 마크다운으로 편집한 뒤 문서에 다시 적용**하는 앱입니다. Word 옆 작업창에서 제목·목록·강조·표·LaTeX 수식을 고칠 수 있습니다. 마크다운으로 표현하기 어려운 도형과 복합 표는 원본 Word 개체로 보관합니다.
 
-## 배포본 선택
-
-| 다운로드 항목 | 실행 방식 | 적합한 용도 |
-| --- | --- | --- |
-| **windows-native** | 64비트 Word에 등록하는 네이티브 추가 기능 | 별도 앱 없이 작업창에서 문단·수식·표를 편집하고 플러그인을 사용하는 경우 |
-| **windows-app** | 휴대용 Windows 앱이 로컬 HTTPS로 Office.js 작업창을 제공 | 기존 작업창의 전체 선택 변환과 개체 복원을 계속 사용하는 경우 |
-
 ## Word 네이티브 추가 기능 (Windows x64)
 
 64비트 Windows용 Word에서 WebView2로 패키지에 포함된 편집기를 엽니다. 별도 앱이나 로컬 서버를 실행할 필요가 없습니다.
@@ -30,11 +23,15 @@ Windows용 Microsoft Word에서 선택한 문단을 **Obsidian 스타일 마크�
 
 네이티브 작업창을 직접 시험하는 명령과 남은 전환 단계는 [Word 네이티브 전환 계획](docs/native-word-transition.md)에 정리했습니다.
 
-## 휴대용 Windows 앱 시작하기
+## 기존 Windows 앱에서 이전하기
+
+기존 작업창에서 플러그인·옵션 JSON을 내보내고 위 절차로 네이티브 추가 기능을 등록합니다. 새 작업창에서 JSON을 가져온 뒤 플러그인을 켜고 문서를 열어 확인하세요. 이전 연결을 정리하려면 Word를 닫고 기존 앱에서 **연결 해제**를 선택합니다. 세부 절차는 [Windows 앱 안내](native/windows-host/README.md)를 참고하세요.
+
+### 기존 앱 사용 안내
 
 MSI 설치 없이 휴대용 ZIP으로 사용할 수 있습니다. EXE를 계속 둘 폴더에 풀고 처음 한 번 **Word 연결 설정**을 누르세요. 이 설정은 Word가 작업창을 찾고 로컬 앱에 연결하는 데 필요합니다.
 
-1. [Windows 빌드 목록](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml)에서 성공한 최신 `main` 실행을 열고 **Artifacts → windows-app**을 다운로드합니다. 다운로드 항목을 보려면 GitHub 로그인이 필요할 수 있습니다.
+1. [Windows 빌드 목록](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml)에서 호환성 빌드가 포함된 실행을 열고 **Artifacts → windows-app**을 다운로드합니다. 다운로드 항목을 보려면 GitHub 로그인이 필요할 수 있습니다.
 2. 다운로드한 압축을 풉니다. 안에 있는 `obsidian-in-word-windows.zip`도 풀고 **ObsidianInWord.exe**를 실행합니다.
 3. 앱에서 **Word 연결 설정**을 누릅니다. 처음 한 번 현재 Windows 사용자에게 로컬 연결용 인증서와 Word 추가 기능을 등록합니다. 인증서 신뢰 확인창이 뜨면 내용을 확인하세요.
 4. **Word 열기**를 누르고 Word의 **홈 또는 삽입 → 추가 기능 → 내 추가 기능**에서 **Obsidian in Word (Windows)**를 엽니다. 목록에 보이지 않으면 문서를 저장하고 Word를 다시 시작하세요.

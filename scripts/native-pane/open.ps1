@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
 function Find-Name($name) {
-    $root.FindFirst(4,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name))
+    $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name)
+    $root.FindAll(4,$condition) | Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
 }
 if (!$Expected -or $Open -or $Existing) {
 $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -31,8 +32,8 @@ if ($Existing) {
 $deadline = [DateTime]::UtcNow.AddSeconds(20)
 do {
     $settings = Find-Name '설정'
-    $ready = Find-Name "본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요."
-    if ($settings -and $ready) { break }
+    $ready = Find-Name "선택한 문단 읽기"
+    if ($settings -and $ready -and $ready.Current.IsEnabled) { break }
     Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$ready -or !$settings) { throw 'Local editor did not finish loading.' }

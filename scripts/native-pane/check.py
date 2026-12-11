@@ -16,7 +16,7 @@ import win32event
 import win32process
 
 repo = Path(__file__).resolve().parents[2]
-dll = repo / "native/word-addin/bin/Release/net48/ObsidianInWord.NativePane.dll"
+dll = Path(os.environ.get("OIW_NATIVE_PACKAGE",repo / "native/word-addin/bin/Release/net48")) / "ObsidianInWord.NativePane.dll"
 assert dll.exists() and (dll.parent / "editor/index.html").exists()
 for process in ("WINWORD.EXE", "ObsidianInWord.exe"):
     if process.lower().encode() in subprocess.check_output(["tasklist", "/fi", "imagename eq " + process]).lower():
@@ -90,8 +90,38 @@ with ExitStack() as cleanup:
                 raise RuntimeError("Native add-in is already registered")
         except FileNotFoundError:
             pass
-    subprocess.run(register,check=True)
-    cleanup.callback(subprocess.run,register+["-Remove"],check=True)
+    # Optional previous release directory, built or extracted from a published native ZIP.
+    # Both versions occupy the same disposable install path, as in a real update.
+    previous = os.environ.get("OIW_PREVIOUS_NATIVE_PACKAGE")
+    if previous:
+        current = package.with_name("current-release")
+        shutil.copytree(package,current)
+        shutil.copytree(previous,package,dirs_exist_ok=True)
+        subprocess.run(register,check=True)
+        cleanup.callback(subprocess.run,register+["-Remove"],check=True)
+        old_word = win32com.client.DispatchEx("Word.Application")
+        handle = None
+        try:
+            old_word.Visible = True
+            old_doc = old_word.Documents.Add()
+            hwnd = old_doc.ActiveWindow.Hwnd
+            handle = win32api.OpenProcess(0x00100000,False,win32process.GetWindowThreadProcessId(hwnd)[1])
+            old_doc.Content.Text = "Upgrade fixture"
+            old_doc.Content.Select()
+            subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                            str(hwnd),"Upgrade fixture","-Open"],check=True,timeout=45)
+            upgrade_file = package.parent/"upgrade.docx"
+            old_doc.SaveAs2(str(upgrade_file),FileFormat=16)
+        finally:
+            old_word.Quit(0)
+            if handle:
+                try: assert win32event.WaitForSingleObject(handle,15000)==win32event.WAIT_OBJECT_0
+                finally: handle.Close()
+        shutil.copytree(current,package,dirs_exist_ok=True)
+        subprocess.run(register,check=True)
+    else:
+        subprocess.run(register,check=True)
+        cleanup.callback(subprocess.run,register+["-Remove"],check=True)
     subprocess.run(register,check=True)
     word = win32com.client.DispatchEx("Word.Application")
     process_handle = None
@@ -105,6 +135,18 @@ with ExitStack() as cleanup:
             subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                             str(doc.ActiveWindow.Hwnd),"-PluginTest"],check=True,timeout=150)
             raise SystemExit(0)
+        if previous:
+            doc.Content.Text="Test workspace"
+            upgrade = word.Documents.Open(str(upgrade_file))
+            try:
+                upgrade.Content.Select()
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(upgrade.ActiveWindow.Hwnd),"Upgrade fixture","-Open","-EditText"],check=True,timeout=45)
+                assert upgrade.Content.Text=="revised\r" and upgrade.Range(0,7).Font.Bold==-1
+            finally:
+                upgrade.Close(0)
+                doc.Activate()
+            print("PASS: earlier native build opened in Word, upgraded in place and edited the saved document")
         doc.Content.Text = "Before normal bold end\r\rsecond line after"
         doc.Range(14,18).Font.Bold = True
         doc.Range(7,35).Select()
@@ -379,9 +421,93 @@ with ExitStack() as cleanup:
             if not conflict:
                 assert doc.Undo() and doc.Content.Text==external
                 assert doc.Undo() and doc.Content.Text==previous
+        # One saved fixture covers repeated formula identity, the linked image bytes and an opaque table.
+        from hashlib import sha256
+        from zipfile import ZipFile
+        from xml.etree import ElementTree as ET
+        import posixpath
+        def restart_owned_word():
+            global word,process_handle
+            word.Quit(0)
+            assert win32event.WaitForSingleObject(process_handle,15000)==win32event.WAIT_OBJECT_0
+            word=win32com.client.DispatchEx("Word.Application")
+            word.Visible=True
+            bootstrap=word.Documents.Add()
+            _,pid=win32process.GetWindowThreadProcessId(bootstrap.ActiveWindow.Hwnd)
+            process_handle=win32api.OpenProcess(0x00100000,False,pid)
+            cleanup.callback(process_handle.Close)
+        restart_owned_word()
+        doc=word.Documents.Add()
+        pane=[*pane[:-1],str(doc.ActiveWindow.Hwnd)]
+        doc.Content.Text="Before mixed\rPictures here\rShape anchor\rTail"
+        pic_at=doc.Paragraphs(2).Range.Start
+        for i,(icon,alt) in enumerate([(16,"owb:math:feedabcd x"),(32,"ordinary"),(80,"owb:math:feedabcd x")]):
+            pic=doc.InlineShapes.AddPicture(str(repo/f"native/windows-host/ribbon/icon{icon}.png"),False,True,doc.Range(pic_at+i,pic_at+i))
+            pic.AlternativeText=alt
+        box=doc.Shapes.AddTextbox(1,30,30,80,30,doc.Paragraphs(3).Range)
+        box.TextFrame.TextRange.Text="Mixed box"
+        table=doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
+        table.Cell(1,1).Merge(table.Cell(1,2))
+        table.Cell(1,1).Range.InsertBefore("Merged cell")
+        def image_links(path):
+            with ZipFile(path) as archive:
+                root=ET.fromstring(archive.read("word/document.xml"))
+                rels={r.get("Id"):r.get("Target") for r in ET.fromstring(archive.read("word/_rels/document.xml.rels"))}
+                result=[]
+                for drawing in root.findall(".//{*}inline"):
+                    blip=drawing.find(".//{*}blip")
+                    if blip is None: continue
+                    rid=blip.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
+                    target=posixpath.normpath(posixpath.join("word",rels[rid]))
+                    result.append((drawing.find("{*}docPr").get("descr"),sha256(archive.read(target)).hexdigest()))
+                return result
+        before_file=Path(fixture)/"mixed-original.docx"
+        doc.SaveAs2(str(before_file),FileFormat=16)
+        links=image_links(before_file)
+        assert [alt for alt,_ in links]==["owb:math:feedabcd x","ordinary","owb:math:feedabcd x"]
+        assert len(set(digest for _,digest in links))==3
+        doc.Paragraphs(2).Range.Select()
+        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->","-Open"],check=True,timeout=30)
+        doc.Content.Select()
+        baseline=doc.Content.Text
+        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->","-Blocks"],check=True,timeout=30)
+        edited=baseline.replace("Before","Added\rRevised")
+        assert doc.Content.Text==edited
+        assert doc.Undo() and doc.Content.Text==baseline
+        assert doc.Redo() and doc.Content.Text==edited
+        after_file=Path(fixture)/"mixed-edited.docx"
+        doc.SaveAs2(str(after_file),FileFormat=16)
+        assert image_links(after_file)==links
+        restart_owned_word()
+        doc=word.Documents.Open(str(after_file))
+        doc.Activate()
+        doc.ActiveWindow.View.Type=3
+        pane=[*pane[:-1],str(doc.ActiveWindow.Hwnd)]
+        assert doc.Content.Text==edited and doc.Shapes.Count==1 and doc.Tables.Count==1
+        assert doc.Shapes(1).TextFrame.TextRange.Text.rstrip("\r")=="Mixed box"
+        assert doc.Tables(1).Cell(1,1).Range.Text=="Merged cell\r\x07"
+        doc.InlineShapes(1).Range.Paragraphs(1).Range.Select()
+        assert word.Selection.InlineShapes.Count==3
+        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->","-Open"],check=True,timeout=45)
+        # Read a different unique range after reopening to exclude a stale WebView result.
+        doc.Paragraphs(1).Range.Select()
+        subprocess.run([*pane,"Added","-EditText"],check=True,timeout=30)
+        assert doc.Content.Text==edited.replace("Added","revised",1)
+        assert doc.Undo() and doc.Content.Text==edited
+        print("PASS: repeated equation sources, image relationships and opaque objects after edit, Undo/Redo and reopen")
         assert b"obsidianinword.exe" not in subprocess.check_output(["tasklist","/fi","imagename eq ObsidianInWord.exe"]).lower()
     finally:
         word.Quit(0)
         del word
         if process_handle and win32event.WaitForSingleObject(process_handle,15000) != win32event.WAIT_OBJECT_0:
             raise RuntimeError("Owned Word process did not finish closing")
+
+for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",
+                 r"Software\Microsoft\Office\Word\Addins\ObsidianInWord.NativePane",
+                 r"Software\Classes\CLSID\{EA0FD484-E7CD-4CBE-BA43-C3379B613B9C}",
+                 r"Software\Classes\CLSID\{76BB8C3A-746A-4C5D-A9EC-6066B73F4C8A}"):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name):
+            raise RuntimeError("Test registration remained after removal")
+    except FileNotFoundError:
+        pass

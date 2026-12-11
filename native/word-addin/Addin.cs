@@ -433,13 +433,14 @@ namespace ObsidianInWord.NativePane
                         if(end<=at)throw new InvalidOperationException("문단 경계를 확인할 수 없습니다.");
                         dynamic p=window.Document.Range(at,end);
                         string kind=shapePositions.GetViewBetween(at,end-1).Any() ? "부동 개체 문단" : null;
-                        if(p.InlineShapes.Count>0 || p.OMaths.Count>0 || p.Fields.Count>0) kind="개체 문단";
+                        if(kind==null && (p.InlineShapes.Count>0 || p.OMaths.Count>0 || p.Fields.Count>0))
+                            kind="개체 문단";
                         spans.Add(Tuple.Create(at,end,kind));at=end;
                     }
                     blocks=spans.ToArray();
                     trackedParagraphs=blocks.Select(b=>b.Item3==null ? (object)window.Document.Range(b.Item1,b.Item2) : null).ToArray();
                     paragraphMarkup=trackedParagraphs.Select(p=>p==null ? null : TableMarkup((string)((dynamic)p).WordOpenXML,true)).ToArray();
-                    blockData=blocks.Select((block,index)=>(object)new {kind=block.Item3,text=(string)window.Document.Range(block.Item1,block.Item2).Text}).ToArray();
+
                 }
                 string pictureAlt = null;
                 if (!wholeTable && range.InlineShapes.Count == 1)
@@ -477,6 +478,26 @@ namespace ObsidianInWord.NativePane
                         sidecars.Add(payload);
                     }
                 }
+                if(blockMode)
+                {
+                    var descriptions=new List<object>();
+                    var ordered=objects.Cast<dynamic>().OrderBy(o=>(int)o.start).ToArray();
+                    int next=0;
+                    foreach(var block in blocks)
+                    {
+                        while(next<ordered.Length && ordered[next].start<block.Item1)next++;
+                        int first=next;
+                        while(next<ordered.Length && ordered[next].start<block.Item2)next++;
+                        dynamic part=window.Document.Range(block.Item1,block.Item2);
+                        bool preview=block.Item3=="개체 문단" && first<next && part.Fields.Count==0;
+                        descriptions.Add(new {kind=block.Item3,text=(string)part.Text,start=block.Item1,
+                            xml=preview ? XDocument.Parse((string)part.WordOpenXML)
+                                .Descendants(XName.Get("body","http://schemas.openxmlformats.org/wordprocessingml/2006/main"))
+                                .Single().ToString(SaveOptions.DisableFormatting) : null,
+                            objects=preview ? new ArraySegment<object>(ordered,first,next-first).ToArray() : null});
+                    }
+                    blockData=descriptions.ToArray();
+                }
                 anchors=objects.Cast<dynamic>().Select(o=>Tuple.Create((int)o.start,(int)o.end)).OrderBy(o=>o.Item1).ToArray();
                 plainPieces=Enumerable.Range(0,anchors.Length+1).Select(j=>{
                     int left=j==0 ? (int)range.Start : anchors[j-1].Item2;
@@ -496,7 +517,7 @@ namespace ObsidianInWord.NativePane
                 string color=rgb==-16777216 ? "#000000" : rgb>=0 && rgb<=0xffffff && rgb!=9999999 ?
                     string.Format("#{0:x2}{1:x2}{2:x2}",rgb&255,(rgb>>8)&255,(rgb>>16)&255) : null;
                 var appearance=new {size=(double)font.Size,color,name=(string)font.Name};
-                result = new {blockData,appearance,kind="selection", text, xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                result = new {blockData,appearance,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error)
             {
