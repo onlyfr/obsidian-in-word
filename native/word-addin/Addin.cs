@@ -65,36 +65,29 @@ namespace ObsidianInWord.NativePane
         private Tuple<int,int>[] anchors;
         private string[] plainPieces;
         private string readId;
-        private static string TableMarkup(string xml,bool text=false)
+        private static string SelectionMarkup(string xml)
         {
             XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
             var package = XDocument.Parse(xml,LoadOptions.PreserveWhitespace);
             var body = package.Descendants(w+"body").Single();
-            var table = text ? body : body.Elements(w+"tbl").Single();
-            table.DescendantsAndSelf().Attributes().Where(a => a.Name.LocalName == "paraId" || a.Name.LocalName == "textId" || a.Name.LocalName.StartsWith("rsid")).Remove();
+            body.DescendantsAndSelf().Attributes().Where(a => a.Name.LocalName == "paraId" || a.Name.LocalName == "textId" || a.Name.LocalName.StartsWith("rsid")).Remove();
             // Word may change a hyperlink target while retaining its relationship ID.
             XNamespace pkg = "http://schemas.microsoft.com/office/2006/xmlPackage";
             var links = package.Descendants(pkg+"part").SingleOrDefault(p => (string)p.Attribute(pkg+"name")=="/word/_rels/document.xml.rels");
-            if (text)
+            XNamespace wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
+            body.Descendants().Attributes().Where(a=>a.Name==XName.Get("anchorId","http://schemas.microsoft.com/office/word/2010/wordml") || a.Name==wp14+"anchorId" || a.Name==wp14+"editId").Remove();
+            // Resolve package-local IDs: Word can renumber relationships on each export.
+            XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            foreach (var attr in body.DescendantsAndSelf().Attributes().Where(a=>a.Name.Namespace==r))
             {
-                XNamespace wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
-                table.Descendants().Attributes().Where(a=>a.Name==XName.Get("anchorId","http://schemas.microsoft.com/office/word/2010/wordml") || a.Name==wp14+"anchorId" || a.Name==wp14+"editId").Remove();
-                // Resolve package-local IDs: Word can renumber relationships on each export.
-                XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-                foreach (var attr in table.DescendantsAndSelf().Attributes().Where(a=>a.Name.Namespace==r))
-                {
-                    var rel=links?.Descendants().FirstOrDefault(el=>(string)el.Attribute("Id")==attr.Value);
-                    if (rel==null) continue;
-                    var target=(string)rel.Attribute("Target");
-                    var uri=new Uri(new Uri("https://package.invalid/word/document.xml"),target);
-                    var part=package.Descendants(pkg+"part").FirstOrDefault(p=>(string)p.Attribute(pkg+"name")==uri.AbsolutePath);
-                    attr.Value=part?.Element(pkg+"binaryData")?.Value ?? target;
-                }
-                return table.ToString(SaveOptions.DisableFormatting);
-
+                var rel=links?.Descendants().FirstOrDefault(el=>(string)el.Attribute("Id")==attr.Value);
+                if (rel==null) continue;
+                var target=(string)rel.Attribute("Target");
+                var uri=new Uri(new Uri("https://package.invalid/word/document.xml"),target);
+                var part=package.Descendants(pkg+"part").FirstOrDefault(p=>(string)p.Attribute(pkg+"name")==uri.AbsolutePath);
+                attr.Value=part?.Element(pkg+"binaryData")?.Value ?? target;
             }
-            return table.ToString(SaveOptions.DisableFormatting) + links?.ToString(SaveOptions.DisableFormatting);
-
+            return body.ToString(SaveOptions.DisableFormatting);
         }
         // Preserve the Word formatting of unchanged characters, even inside the edited paragraph.
         private static void ReplaceChangedText(dynamic target,string replacement)
@@ -146,7 +139,7 @@ namespace ObsidianInWord.NativePane
                         throw new InvalidOperationException("대상 문단을 다시 읽으세요.");
                     dynamic target=((dynamic)trackedParagraphs[index]).Duplicate;
                     if(range.StoryType!=1 || target.Start<range.Start || target.End>range.End ||
-                       TableMarkup((string)target.WordOpenXML,true)!=paragraphMarkup[index])
+                       SelectionMarkup((string)target.WordOpenXML)!=paragraphMarkup[index])
                         throw new InvalidOperationException("Word 대상 문단이 바뀌었습니다. 다시 읽으세요.");
                     if(((string)target.Text ?? "").EndsWith("\r"))target.MoveEnd(1,-1);
                     ReplaceChangedText(target,(string)edit["text"]);
@@ -158,7 +151,7 @@ namespace ObsidianInWord.NativePane
                 if (textSelection)
                 {
                     if (range.StoryType != 1 || range.Start != originalStart || range.End != originalEnd ||
-                        (string)change["readId"] != readId || TableMarkup((string)range.WordOpenXML,true) != originalXml)
+                        (string)change["readId"] != readId || SelectionMarkup((string)range.WordOpenXML) != originalXml)
                         throw new InvalidOperationException("선택 영역이나 원문이 바뀌었습니다. 다시 읽으세요.");
                     if(change.ContainsKey("blocks"))
                     {
@@ -256,7 +249,7 @@ namespace ObsidianInWord.NativePane
                 if (range.StoryType != 1 || range.Start != originalStart || range.Tables.Count != 1 ||
                     range.End != range.Tables[1].Range.End || (string)change["readId"] != readId)
                     throw new InvalidOperationException("선택 영역이나 표 원본이 바뀌었습니다. 표를 다시 읽으세요.");
-                if (TableMarkup((string)range.WordOpenXML) != originalXml) throw new InvalidOperationException("표의 내용이나 서식이 바뀌었습니다. 표를 다시 읽으세요.");
+                if (SelectionMarkup((string)range.WordOpenXML) != originalXml) throw new InvalidOperationException("표의 내용이나 서식이 바뀌었습니다. 표를 다시 읽으세요.");
                 dynamic table = range.Tables[1];
                 var edits = ((System.Collections.IEnumerable)change["cells"]).Cast<System.Collections.Generic.Dictionary<string,object>>().ToList();
                 foreach (var edit in edits)
@@ -276,7 +269,8 @@ namespace ObsidianInWord.NativePane
                         dynamic cell = targetCell.Range.Duplicate;
                         string text = (string)edit["text"];
                         cell.MoveEnd(1,-1);
-                        if (text.Length == 0) cell.Text = "";
+                        if (!edit.ContainsKey("xml")) ReplaceChangedText(cell,text);
+                        else if (text.Length == 0) cell.Text = "";
                         else cell.InsertXML((string)edit["xml"]);
                         // InsertXML imports a complete paragraph before the existing cell terminator.
                         dynamic content = targetCell.Range.Duplicate;
@@ -455,7 +449,7 @@ namespace ObsidianInWord.NativePane
                     }
                     blocks=spans.ToArray();
                     trackedParagraphs=blocks.Select(b=>b.Item3==null ? (object)window.Document.Range(b.Item1,b.Item2) : null).ToArray();
-                    paragraphMarkup=trackedParagraphs.Select(p=>p==null ? null : TableMarkup((string)((dynamic)p).WordOpenXML,true)).ToArray();
+                    paragraphMarkup=trackedParagraphs.Select(p=>p==null ? null : SelectionMarkup((string)((dynamic)p).WordOpenXML)).ToArray();
 
                 }
                 string pictureAlt = null;
@@ -522,7 +516,7 @@ namespace ObsidianInWord.NativePane
                 }).ToArray();
                 textSelection = !wholeTable && (pictureAlt==null || pictureAlt.StartsWith("owb:math:"));
                 originalEnd = range.End;
-                originalXml = wholeTable || textSelection ? TableMarkup(xml,textSelection) : null;
+                originalXml = wholeTable || textSelection ? SelectionMarkup(xml) : null;
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
                 apply.Text = textSelection ? "선택한 본문 적용" : "수정한 셀 적용";

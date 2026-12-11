@@ -77,7 +77,7 @@ with ExitStack() as cleanup:
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
             const text=label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
-              old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
+              old.replace('[2행 2열] Plain','[2행 2열] Revised').replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
         }""",encoding="utf-8")
@@ -227,6 +227,35 @@ with ExitStack() as cleanup:
                 print("PASS: multi-cell apply preserved untouched cells and formatting")
             else:
                 assert original == (doc.Content.Text,word.Selection.Start,word.Selection.End,doc.Saved)
+                # Add both kinds of embedded content to the already merged row.
+                start=table.Cell(1,1).Range.Start
+                doc.Range(start,start).InsertBefore("x")
+                doc.OMaths.Add(doc.Range(start,start+1))
+                picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(start,start))
+                picture.AlternativeText="complex-table-picture"
+                def protected_cells(document=doc):
+                    table=document.Tables(1)
+                    return (table.Cell(1,1).Range.Text,table.Cell(1,1).Range.Hyperlinks.Count,
+                            document.OMaths.Count,document.InlineShapes.Count,document.InlineShapes(1).AlternativeText,
+                            table.Range.Cells.Count,table.Cell(2,1).Range.Text,table.Cell(2,2).Shading.BackgroundPatternColor)
+                preserved=protected_cells()
+                table.Range.Select()
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(doc.ActiveWindow.Hwnd),"[2행 2열] Plain"],check=True,timeout=35)
+                assert table.Cell(2,2).Range.Text=="Revised\r\x07" and protected_cells()==preserved
+                assert doc.Undo() and table.Cell(2,2).Range.Text=="Plain\r\x07" and protected_cells()==preserved
+                assert doc.Redo() and table.Cell(2,2).Range.Text=="Revised\r\x07" and protected_cells()==preserved
+                saved=fixture/"complex-table.docx"
+                doc.SaveAs2(str(saved),FileFormat=16)
+                snapshot=fixture/"complex-table-reopened.docx"
+                shutil.copyfile(saved,snapshot)
+                reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+                try:
+                    assert protected_cells(reopened)==preserved and reopened.Tables(1).Cell(2,2).Range.Text=="Revised\r\x07"
+                finally:
+                    reopened.Close(0)
+                    doc.Activate()
+                print("PASS: complex table plain cell edit, Undo/Redo and reopen preserve merged cell, equation, link, image and shading")
         doc.Content.Text = "Picture fixture"
         picture = doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(0,0))
         pane = ["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]

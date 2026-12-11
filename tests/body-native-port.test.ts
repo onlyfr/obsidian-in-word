@@ -140,6 +140,18 @@ it('keeps original packages for both editable and opaque tables',()=>{
  }
 });
 
+it("edits only addressed plain cells of an opaque table",()=>{
+ const cell=(body:string)=>"<w:tc><w:p>"+body+"</w:p></w:tc>";
+ const value=cell("<w:r><w:t>same</w:t></w:r>");
+ const image=cell("<w:r><w:drawing/></w:r>");
+ const tbl=(row:string)=>wrapPackage("<w:tbl><w:tr>"+row+"</w:tr></w:tbl>");
+ const {markdown,planPlain}=readNativeTable(tbl(value+image+value));
+ expect(markdown.split("\n").slice(1)).toEqual(["[1행 1열] same","[1행 3열] same"]);
+ expect(planPlain!(markdown.replace("3열] same","3열] **literal**"))).toEqual([{row:1,column:3,oldText:"same",text:"**literal**"}]);
+ for(const draft of [markdown.replace("3열","2열"),markdown+"\nextra",markdown.slice(1),markdown]) expect(()=>planPlain!(draft)).toThrow();
+ expect(readNativeTable(tbl(value+image.replace("<w:p>","<w:tcPr><w:vMerge/></w:tcPr><w:p>"))).planPlain).toBeUndefined();
+});
+
 it('plans one inline cell change and rejects edits outside it',()=>{
  const source="<!-- word:table id=abcd1234 -->\n| A | B |\n| --- | --- |\n| C | D |";
  expect(nativeCellChange(source,source.replace("D |","delta |"))).toMatchObject([{row:2,column:2,oldText:"D",text:"delta"}]);

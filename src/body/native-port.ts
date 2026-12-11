@@ -167,6 +167,44 @@ export function readNativeSelection(xml:string, expected:string) {
   return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
 }
 
+type PlainCell = {row:number; column:number; text:string};
+
+function complexTableDraft(table:Element, grid:Element[][], marker:string) {
+  const cells:PlainCell[]=[];
+  // Word's row/column coordinates are ambiguous across vertical merges or wrapped rows.
+  const regularRows = Array.from(table.children).every(el=>el.namespaceURI===W && ["tblPr","tblGrid","tr"].includes(el.localName));
+  if (regularRows && grid.length<=MAX_ROWS && !["vMerge","tbl","gridBefore","gridAfter"].some(tag=>table.getElementsByTagNameNS(W,tag).length)) {
+    for (const [r,row] of grid.entries()) {
+      if (!row.length || row.length>MAX_COLS || Array.from(row[0].parentElement!.children).some(el=>el.namespaceURI!==W || !["trPr","tblPrEx","tc"].includes(el.localName)) ||
+          row.some(cell=>["gridSpan","hMerge"].some(tag=>cell.getElementsByTagNameNS(W,tag).length))) continue;
+      for (const [c,cell] of row.entries()) {
+        const content=Array.from(cell.children).filter(el=>!(el.namespaceURI===W && el.localName==="tcPr"));
+        if (content.length!==1 || content[0].namespaceURI!==W || content[0].localName!=="p") continue;
+        if (Array.from(content[0].querySelectorAll("*")).some(el=>el.namespaceURI!==W ||
+            !["r","t","rPr","b","i","strike","proofErr"].includes(el.localName))) continue;
+        const text=Array.from(content[0].getElementsByTagNameNS(W,"t"),el=>el.textContent).join("");
+        if (text.length<=MAX_CELL && !/[\x00-\x1f]/.test(text)) cells.push({row:r+1,column:c+1,text});
+      }
+    }
+  }
+  const prefix=(cell:PlainCell)=>`[${cell.row}행 ${cell.column}열] `;
+  const markdown=[marker,...cells.map(cell=>prefix(cell)+cell.text)].join("\n");
+  if (!cells.length || markdown.length>16000) return {markdown:marker};
+  return {markdown,planPlain:(draft:string)=>{
+    const [head,...lines]=draft.split("\n");
+    if (head!==marker || lines.length!==cells.length) throw new Error("표 원본 표식과 셀 목록을 유지하세요.");
+    const edits=cells.flatMap((cell,i)=>{
+      const label=prefix(cell);
+      if (!lines[i].startsWith(label)) throw new Error("셀 주소와 순서를 유지하세요.");
+      const text=lines[i].slice(label.length);
+      if (text.length>MAX_CELL || /[\x00-\x1f]/.test(text)) throw new Error("한 줄의 일반 텍스트만 입력하세요.");
+      return text===cell.text ? [] : [{row:cell.row,column:cell.column,oldText:cell.text,text}];
+    });
+    if (!edits.length) throw new Error("변경한 셀이 없습니다.");
+    return edits;
+  }};
+}
+
 /** A native snapshot is read-only. Keep its package (including image parts) with the editor draft. */
 export function readNativeTable(xml:string) {
   const doc = new DOMParser().parseFromString(xml,"application/xml");
@@ -181,30 +219,30 @@ export function readNativeTable(xml:string) {
   const text = grid.map(row => row.map(cell => Array.from(cell.getElementsByTagNameNS(W,"p"),p =>
     Array.from(p.getElementsByTagNameNS(W,"t"),t => t.textContent ?? "").join("")).join(" ")));
   const copy = tableTextCopy(text);
-  const opaque = {xml,markdown:`<!-- word:obj id=${id} kind=table -->`,copies:[{index:1,markdown:copy}]};
+  const opaque = () => ({xml,...complexTableDraft(table,grid,`<!-- word:obj id=${id} kind=table -->`),copies:[{index:1,markdown:copy}]});
   const width = grid[0]?.length;
-  if (!width || width > MAX_COLS || grid.length > MAX_ROWS || grid.some(row => row.length !== width)) return opaque;
+  if (!width || width > MAX_COLS || grid.length > MAX_ROWS || grid.some(row => row.length !== width)) return opaque();
   // Whitelist cell content; layout properties are retained in the original table template.
   const allowed = new Set(["tbl","tblPr","tblPrEx","tblGrid","tr","trPr","tc","tcPr","p","pPr","r","rPr","t","b","i","strike","proofErr","rFonts","hyperlink","fldSimple","u","color"]);
   for (const el of table.querySelectorAll("*")) {
-    if (["gridSpan","hMerge","vMerge","gridBefore","gridAfter","tbl","numPr","pStyle"].includes(el.localName)) return opaque;
-    if (el.localName === "rFonts" && el.getAttributeNS(W,"ascii") !== "Consolas") return opaque;
-    if (["u","color"].includes(el.localName) && !["hyperlink","fldSimple"].includes(el.parentElement?.parentElement?.parentElement?.localName ?? "")) return opaque;
-    if (el.namespaceURI !== W) return opaque;
+    if (["gridSpan","hMerge","vMerge","gridBefore","gridAfter","tbl","numPr","pStyle"].includes(el.localName)) return opaque();
+    if (el.localName === "rFonts" && el.getAttributeNS(W,"ascii") !== "Consolas") return opaque();
+    if (["u","color"].includes(el.localName) && !["hyperlink","fldSimple"].includes(el.parentElement?.parentElement?.parentElement?.localName ?? "")) return opaque();
+    if (el.namespaceURI !== W) return opaque();
     if (!allowed.has(el.localName)) {
       let parent = el.parentElement;
       while (parent && parent !== table && !["tblPr","tblPrEx","tblGrid","tcPr","trPr"].includes(parent.localName)) parent = parent.parentElement;
-      if (!parent || parent === table) return opaque;
+      if (!parent || parent === table) return opaque();
     }
   }
-  if (grid.some(row => row.some(cell => children(cell,"p").length !== 1))) return opaque;
+  if (grid.some(row => row.some(cell => children(cell,"p").length !== 1))) return opaque();
   const relationships = new Map(Array.from(doc.getElementsByTagNameNS("http://schemas.openxmlformats.org/package/2006/relationships","Relationship"))
     .filter(el => el.getAttribute("Type")?.endsWith("/hyperlink") && el.parentElement?.parentElement?.parentElement?.getAttributeNS("http://schemas.microsoft.com/office/2006/xmlPackage","name")==="/word/_rels/document.xml.rels")
     .map(el => [el.getAttribute("Id"),el.getAttribute("Target")]));
   const href = (el:Element) => el.localName === "fldSimple" ? /^\s*HYPERLINK\s+"([^"]+)"\s*$/i.exec(el.getAttributeNS(W,"instr") ?? "")?.[1] :
     relationships.get(el.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id"));
   const links = Array.from(table.getElementsByTagNameNS(W,"hyperlink")).concat(Array.from(table.getElementsByTagNameNS(W,"fldSimple")));
-  if (links.some(el => !/^(https?:|mailto:)/i.test(href(el) ?? ""))) return opaque;
+  if (links.some(el => !/^(https?:|mailto:)/i.test(href(el) ?? ""))) return opaque();
   const rows = grid.map(row => row.map(cell => {
     const renderRun = (run:Element) => {
       let value = escape(children(run,"t").map(t => t.textContent).join(""));
@@ -223,8 +261,8 @@ export function readNativeTable(xml:string) {
     }).join("");
     return inlineBodyCodec.markdown("<p>"+html+"</p>").replace(/(?<!\\)\|/g,"\\|").replace(/(?<!\\)\$/g,"\\$");
   }));
-  if (rows.some(row => row.some(cell => cell.length > MAX_CELL || cell.includes("\n")))) return opaque;
-  return {xml,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
+  if (rows.some(row => row.some(cell => cell.length > MAX_CELL || cell.includes("\n")))) return opaque();
+  return {xml,planPlain:undefined,markdown:[tableMarker(id),...modelToLines({aligns:Array(width).fill(""),rows})].join("\n"),copies:[]};
 }
 
 /** Plan changed cells in document order without replacing the surrounding table. */

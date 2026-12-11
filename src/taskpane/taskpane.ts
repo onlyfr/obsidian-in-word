@@ -163,6 +163,7 @@ if (nativeEditor) {
   let onlyMath=false;
   let preservedMath:string[]=[];
   let blocks: {kind:string|null;text:string}[] | undefined;
+  let planPlain: ReturnType<typeof import("../body/native-port").readNativeTable>["planPlain"];
   let submitted = view.state.doc;
   nativeWindow.planCellChange = (partial=false) => {
     try {
@@ -197,6 +198,7 @@ if (nativeEditor) {
       }
       if (mixed) return {pieces:mixed(submitted.toString()),readId:originalSelection.readId};
       if (planText) return {paragraphs:planText(submitted.toString()),readId:originalSelection.readId};
+      if (planPlain) return {cells:planPlain(source),readId:originalSelection.readId};
       return {cells:planCell(originalSelection.markdown,view.state.doc.toString()),readId:originalSelection.readId};
     } catch (error) { return {error:(error as Error).message}; }
   };
@@ -240,6 +242,7 @@ if (nativeEditor) {
       onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
         && preserved.every(v=>v.startsWith("$") && markdown.split(v).length===2);
       planBlocks=nativeBlockChanges;
+      planPlain = table?.planPlain;
       planCell = nativeCellChange;
       planText = !table && !data.objects?.length ? nativeTextEdit : undefined;
       mixed = undefined;
@@ -251,7 +254,7 @@ if (nativeEditor) {
           return part;
         });
       }
-      originalSelection = blocks || onlyMath || mixed || planText || (table && !table.copies.length) ? {readId:data.readId,markdown} : undefined;
+      originalSelection = blocks || onlyMath || mixed || planText || (table && (planPlain || !table.copies.length)) ? {readId:data.readId,markdown} : undefined;
       setDoc(originalSelection?.markdown ?? markdown);
       showTableCopies(table?.copies);
     });
