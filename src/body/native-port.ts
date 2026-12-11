@@ -78,8 +78,8 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
     token.textContent = marker;
     if (obj.math) {
       const equation = ommlToLatex(new XMLSerializer().serializeToString(node));
-      if (!equation?.latex) throw new Error("이 Word 수식은 원본으로 유지합니다.");
-      replacements[i] = equation.display ? "$$\n"+equation.latex+"\n$$" : "$"+equation.latex+"$";
+      replacements[i] = !equation?.latex ? "[Word 수식 · 원본 유지]"
+        : equation.display ? "$$\n"+equation.latex+"\n$$" : "$"+equation.latex+"$";
       const run = doc.createElementNS(W,"w:r");run.append(token);node.replaceWith(run);
     } else {
       // This pane reads mixed paragraphs without a write path. Keep ordinary pictures in Word.

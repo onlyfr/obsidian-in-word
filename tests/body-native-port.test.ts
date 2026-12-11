@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeBlockChanges,nativeCellChange,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
+import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeBlockChanges,nativeCellChange,nativeMixedEdit,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
 import {BodyEditSession,SelectionMoved,type BodyJournal} from "../src/body/session";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
@@ -175,4 +175,16 @@ it("retains Word tabs in changed or inserted paragraphs without accepting raw pa
  expect(nativeBlockChanges(blocks,original,"A\tC\n\n[표]")[0].text).toBe("A\tC");
  expect(nativeBlockChanges(blocks,original,"A\tB\n\nC\tD\n\n[표]")[0].text).toBe("A\tB\rC\tD");
  expect(()=>nativeBlockChanges(blocks,original,"A\tB\n\nC\rD\n\n[표]")).toThrow();
+});
+
+it("keeps unsupported Word equations distinct and refuses removal of an original",()=>{
+ const math='<m:oMath><m:phant><m:e><m:r><m:t>x</m:t></m:r></m:e></m:phant></m:oMath>';
+ const xml=wrapPackage('<w:p>'+math+'<w:r><w:t> and </w:t></w:r>'+math+'</w:p>');
+ const preserved:string[]=[];
+ const md=readNativeObjects({xml,text:"x and x",start:0,objects:[{math:true,start:0,end:1},{math:true,start:6,end:7}],sidecars:[]},preserved);
+ expect(preserved).toHaveLength(2);
+ expect(preserved[0]).toContain("[Word 수식 · 원본 유지]");
+ expect(preserved[0]).not.toBe(preserved[1]);
+ expect(nativeMixedEdit(md.replace(" and "," or "),preserved)).toEqual([""," or ",""]);
+ expect(()=>nativeMixedEdit(md.replace(preserved[1],""),preserved)).toThrow();
 });

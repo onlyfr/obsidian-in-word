@@ -238,7 +238,7 @@ if (nativeEditor) {
       preservedMath=preserved;
       generation++;
       onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
-        && (preserved.length===0 || preserved.every(v=>markdown.split(v).length===2));
+        && preserved.every(v=>v.startsWith("$") && markdown.split(v).length===2);
       planBlocks=nativeBlockChanges;
       planCell = nativeCellChange;
       planText = !table && !data.objects?.length ? nativeTextEdit : undefined;

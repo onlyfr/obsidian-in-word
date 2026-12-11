@@ -257,6 +257,29 @@ with ExitStack() as cleanup:
         assert doc.Content.Text == original_picture.replace("fixture","fixture changed"), (repr(original_picture),repr(doc.Content.Text))
         assert doc.InlineShapes.Count == 1 and part.XML.find(payload) >= 0 and picture.AlternativeText=="ordinary photo"
         assert doc.Undo() and doc.Content.Text == original_picture
+        # Word's no-bar fraction is outside the editable LaTeX subset.
+        doc.Content.Text="Before x after"
+        eq=doc.OMaths.Add(doc.Range(7,8)).OMaths(1)
+        frac=eq.Functions.Add(eq.Range,7).Frac  # wdOMathFunctionFrac
+        frac.Type=1  # wdOMathFracNoBar
+        frac.Num.Range.Text="a"
+        frac.Den.Range.Text="b"
+        original=doc.Content.Text
+        operands=(frac.Num.Range.Text,frac.Den.Range.Text)
+        def check_fraction():
+            assert doc.OMaths.Count==1
+            current=doc.OMaths(1).Functions(1).Frac
+            assert current.Type==1 and (current.Num.Range.Text,current.Den.Range.Text)==operands
+        check_fraction()
+        doc.Content.Select()
+        subprocess.run([*pane,"[Word 수식 · 원본 유지]","-Mixed"],check=True,timeout=30)
+        assert doc.Content.Text==original.replace("after","after changed")
+        check_fraction()
+        assert doc.Undo() and doc.Content.Text==original
+        check_fraction()
+        assert doc.Redo()
+        check_fraction()
+        print("PASS: native no-bar fraction survived surrounding text editing and Undo/Redo")
         doc.Content.Text = "Before y after"
         doc.OMaths.Add(doc.Range(7,8))
         doc.Content.Select()
