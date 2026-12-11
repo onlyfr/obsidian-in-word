@@ -70,13 +70,13 @@ with ExitStack() as cleanup:
         editor = package / "editor"
         html = editor / "index.html"
         html.write_text(html.read_text(encoding="utf-8").replace("</body>",'<script type="module" src="fixture-edit.mjs"></script></body>'),encoding="utf-8")
-        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정','수식 수정','그림 출력','보존 편집','부분 수정']) {
+        (editor/"fixture-edit.mjs").write_text("""for (const label of ['본문 수정','혼합 수정','표 수정','수식 수정','그림 출력','보존 편집','부분 수정','문단 삭제']) {
           const b=document.createElement('button');b.textContent='시험 '+label;document.body.prepend(b);
           b.onclick=()=>{
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));}
-            const text=label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            const text=label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
@@ -245,7 +245,77 @@ with ExitStack() as cleanup:
         subprocess.run([*pane,"[Word 원본 부동 개체 문단","-Blocks"],check=True,timeout=30)
         assert doc.Content.Text==previous.replace("Before","Added\rRevised") and doc.Shapes.Count==1 and doc.Tables.Count==1
         assert doc.Undo() and doc.Content.Text==previous
+        # Keep a small mixed selection in the middle of a much larger document.
         shape.Delete()
+        doc.Content.Text = "\r".join(f"Paragraph {i:04} " + "abcdefghij " * 9 for i in range(2500))
+        first = doc.Paragraphs(1200).Range.Start
+        doc.Range(first, first).InsertBefore("Before fixture\rRemove me\rKept bold\r")
+        end = doc.Paragraphs(1250).Range.Start
+        anchor = doc.Range(end-5,end-5)
+        box = doc.Shapes.AddTextbox(1,30,30,80,30,anchor)
+        box.TextFrame.TextRange.Text = "Box payload"
+        table = doc.Tables.Add(doc.Range(end,end),2,2)
+        table.Cell(1,1).Merge(table.Cell(1,2))
+        table.Cell(1,1).Range.InsertBefore("Merged fixture")
+        for i in range(12):
+            doc.Shapes.AddShape(1,10,10,8,8,doc.Range(120*i,120*i))
+        def locate(text):
+            found = doc.Content.Duplicate
+            assert found.Find.Execute(text,MatchWildcards=False)
+            return found.Start
+        first = locate("Before fixture")
+        bold_start = locate("Kept bold")
+        doc.Range(bold_start,bold_start+4).Font.Bold = True
+        end = table.Range.End
+        original = doc.Content.Text
+        def verify_large(expected, bold_at):
+            assert doc.Content.Text == expected
+            assert doc.Range(bold_at,bold_at+4).Font.Bold == -1
+            assert doc.Shapes.Count == 13 and box.TextFrame.TextRange.Text.rstrip("\r") == "Box payload", (doc.Shapes.Count,repr(box.TextFrame.TextRange.Text))
+            assert doc.Tables.Count == 1 and doc.Tables(1).Cell(1,1).Range.Text == "Merged fixture\r\x07", (doc.Tables.Count,repr(table.Cell(1,1).Range.Text))
+        doc.Content.Select()
+        subprocess.run([*pane,"16,000자까지"],check=True,timeout=30)
+        verify_large(original,bold_start)
+        for trial in range(3):
+            doc.Range(first,end).Select()
+            subprocess.run([*pane,"Before fixture","-DeleteBlock"],check=True,timeout=90)
+            changed = original.replace("Remove me\r","")
+            verify_large(changed,bold_start-len("Remove me\r"))
+            assert doc.Undo()
+            verify_large(original,bold_start)
+            assert doc.Redo()
+            verify_large(changed,bold_start-len("Remove me\r"))
+            if trial == 2:
+                saved = Path(fixture) / "large-edited.docx"
+                doc.SaveAs2(str(saved),FileFormat=16)
+                copy = saved.with_name("reopen.docx")
+                shutil.copyfile(saved,copy)
+                reopened = word.Documents.Open(str(copy),ReadOnly=True)
+                try:
+                    assert reopened.Content.Text == changed and reopened.Tables.Count == 1 and reopened.Shapes.Count == 13
+                    assert reopened.Tables(1).Cell(1,1).Range.Text == "Merged fixture\r\x07"
+                    assert any(s.Type == 17 and s.TextFrame.TextRange.Text.rstrip("\r")=="Box payload" for s in reopened.Shapes)
+                    found = reopened.Content.Duplicate
+                    assert found.Find.Execute("Kept bold") and reopened.Range(found.Start,found.Start+4).Font.Bold == -1
+                finally:
+                    reopened.Close(0)
+                    doc.Activate()
+            assert doc.Undo()
+            verify_large(original,bold_start)
+        print(f"PASS: {len(original)} characters, three mixed-selection deletion/undo/redo cycles",flush=True)
+        doc.Range(first,end).Select()
+        subprocess.run([*pane,"Before fixture","-PartialDraft"],check=True,timeout=30)
+        neighbor = doc.Range(bold_start,bold_start+4)
+        neighbor.Font.Italic = True
+        doc.Range(first,end).Select()
+        subprocess.run([*pane,"선택한 본문을 적용했습니다.","-PartialApply"],check=True,timeout=30)
+        verify_large(original.replace("Before fixture","Local fixture"),bold_start-1)
+        assert doc.Range(bold_start-1,bold_start+3).Font.Italic == -1
+        assert doc.Undo()
+        verify_large(original,bold_start)
+        assert doc.Range(bold_start,bold_start+4).Font.Italic == -1
+        for item in list(doc.Shapes):
+            item.Delete()
         doc.Content.Text="Twin pictures"
         first_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(0,0))
         second_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon32.png"),False,True,doc.Range(1,1))

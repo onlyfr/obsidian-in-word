@@ -155,6 +155,8 @@ it("maps paragraph insertion and deletion without crossing an object",()=>{
  const blocks=[{kind:null,text:"A"},{kind:null,text:"B"},{kind:"표",text:""}];
  const original="A\n\nB\n\n[표]";
  expect(nativeBlockChanges(blocks,original,"A\n\nNew\n\nB\n\n[표]")).toEqual([{first:0,last:0,text:"A\rNew"}]);
- expect(nativeBlockChanges(blocks,original,"B\n\n[표]")).toEqual([{first:0,last:1,text:"B"}]);
+ expect(nativeBlockChanges(blocks,original,"B\n\n[표]")).toEqual([{first:0,last:0,text:"",remove:true}]);
+ expect(nativeBlockChanges(blocks,original,"[표]")).toEqual([{first:0,last:1,text:"",remove:true}]);
+ expect(nativeBlockChanges(blocks,original,"A\n\n[표]")).toEqual([{first:1,last:1,text:"",remove:true}]);
  expect(()=>nativeBlockChanges(blocks,original,"B")).toThrow();
 });

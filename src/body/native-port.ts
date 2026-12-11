@@ -119,7 +119,7 @@ export function nativeMixedEdit(markdown:string, objects:string[]) {
 
 export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],original:string,draft:string) {
   const previous=original.split("\n\n"), next=draft.split("\n\n");
-  const changes:{first:number;last:number;text:string}[]=[];
+  const changes:{first:number;last:number;text:string;remove?:true}[]=[];
   let first=0, from=0;
   for(let i=0;i<=blocks.length;i++) {
     if(i<blocks.length && !blocks[i].kind) continue;
@@ -131,8 +131,13 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],origi
     while(right<old.length-left && right<fresh.length-left && old[old.length-1-right]===fresh[fresh.length-1-right])right++;
     if(left+right!==old.length || left+right!==fresh.length) {
       if(!old.length)throw new Error("두 원본 개체 사이에 문단을 추가하려면 일반 문단이 필요합니다.");
-      // Reuse an adjacent ordinary paragraph for pure insertion/deletion, keeping object boundaries outside the range.
-      if(left+right===old.length || left+right===fresh.length) {
+      // Delete the paragraph marks with their text, leaving both neighboring runs untouched.
+      if(left+right===fresh.length) {
+        changes.push({first:first+left,last:i-right-1,text:"",remove:true});
+        first=i+1;from=end+1;
+        continue;
+      }
+      if(left+right===old.length) {
         if(left)left--; else if(right)right--;
       }
       const text=fresh.slice(left,fresh.length-right).join("\r");

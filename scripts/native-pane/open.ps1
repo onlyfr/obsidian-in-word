@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$PartialApply,[switch]$PartialDraft)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -41,19 +41,24 @@ function Press-Button($settings) {
 $invoke=$null
 if ($settings.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) { $invoke.Invoke() }
 else {
-    $settings.SetFocus()
-    Start-Sleep -Milliseconds 180
+    $until=[DateTime]::UtcNow.AddSeconds(2)
+    do {
+        $settings.SetFocus()
+        Start-Sleep -Milliseconds 150
+        if ([System.Windows.Automation.Automation]::Compare($settings,[System.Windows.Automation.AutomationElement]::FocusedElement)) {break}
+    } while ([DateTime]::UtcNow -lt $until)
     if (![System.Windows.Automation.Automation]::Compare($settings,[System.Windows.Automation.AutomationElement]::FocusedElement)) {throw 'Settings button lost focus'}
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 }
 }
-$read=Find-Name '선택한 문단 읽기'
+$deadline=[DateTime]::UtcNow.AddSeconds(8)
 do { $read=Find-Name '선택한 문단 읽기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$read.Current.IsEnabled -or $read.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {throw 'Read button unavailable'}
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
 if ($PartialApply) {$read=Find-Name "한 문단만 적용"}
 if ($ApplyOnly) { $read = Find-Name "수정한 셀 적용" }
+$readTimer=[Diagnostics.Stopwatch]::StartNew()
 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do {
@@ -62,13 +67,15 @@ do {
     if ($Expected) {
         if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)}) {
             if ($PartialDraft) {Press-Button (Find-Name "시험 부분 수정");return}
-            if ($EditText -or $Mixed -or $Equation -or $Raster -or $Blocks) {
-                $name=if ($Blocks) {'시험 보존 편집'} elseif ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
+            if ($EditText -or $Mixed -or $Equation -or $Raster -or $Blocks -or $DeleteBlock) {
+                if ($DeleteBlock) {Write-Output ("Read ms: "+$readTimer.ElapsedMilliseconds)}
+                $name=if ($DeleteBlock) {'시험 문단 삭제'} elseif ($Blocks) {'시험 보존 편집'} elseif ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
                 Press-Button (Find-Name $name)
                 $apply=Find-Name '선택한 본문 적용'
+                $applyTimer=[Diagnostics.Stopwatch]::StartNew()
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
                 $until=[DateTime]::UtcNow.AddSeconds(12)
-                do {if (Find-Name '선택한 본문을 적용했습니다.') {return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
+                do {if (Find-Name '선택한 본문을 적용했습니다.') {if ($DeleteBlock) {Write-Output ('Apply ms: '+$applyTimer.ElapsedMilliseconds)};return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
                 throw ('Paragraph apply failed: '+(($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '바뀌|일반 텍스트|변경한 내용|다시 읽|식별할 수|오류|실패|찾지|XML'}) -join ' '))
             }
             if ($Expected -eq '| Alpha') {
@@ -100,6 +107,6 @@ do {
     if ($found -and $blank -and $second) {break}
     Start-Sleep -Milliseconds 200
 } while([DateTime]::UtcNow -lt $deadline)
-if ($Expected) {throw "Table output missing: $Expected"}
+if ($Expected) {throw ("Expected '$Expected'. Visible messages: "+(($nodes | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '읽|선택|문단|영역|오류|불러오기|편집|변경|시험'} | Select-Object -Last 24) -join ' / '))}
 if (!$found -or !$blank -or !$second) { throw 'Expected formatted Markdown was not observed' }
 Write-Output 'PASS: native Word formatted paragraph read'

@@ -174,7 +174,7 @@ if (nativeEditor) {
       if(partial) {
         if(!blocks)throw new Error("일반 문단을 포함하는 영역을 다시 읽으세요.");
         const edits=planBlocks!(blocks,originalSelection.markdown,source);
-        if(edits.length!==1 || edits[0].first!==edits[0].last || /[\r\n]/.test(edits[0].text))
+        if(edits.length!==1 || edits[0].remove || edits[0].first!==edits[0].last || /[\r\n]/.test(edits[0].text))
           throw new Error("일반 문단 하나의 텍스트만 수정하세요.");
         return {partial:edits[0],readId:originalSelection.readId};
       }

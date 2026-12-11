@@ -162,6 +162,11 @@ namespace ObsidianInWord.NativePane
                             {
                                 string replacement=(string)item["text"];
                                 dynamic target=window.Document.Range(blocks[(int)item["first"]].Item1,blocks[(int)item["last"]].Item2);
+                                if(item.ContainsKey("remove"))
+                                {
+                                    target.Delete();
+                                    continue;
+                                }
                                 if(((string)target.Text ?? "").EndsWith("\r")) target.MoveEnd(1,-1);
                                 target.Text=replacement;
                             }
@@ -317,7 +322,10 @@ namespace ObsidianInWord.NativePane
             {
                 dynamic window = OwnerWindow;
                 dynamic range = window.Selection.Range.Duplicate;
-                if (range.Start == range.End || range.End-range.Start > 16000 || range.StoryType != 1)
+                int selectionStart=range.Start, selectionEnd=range.End;
+                if (selectionEnd-selectionStart > 16000)
+                    throw new InvalidOperationException("한 번에 16,000자까지 읽을 수 있습니다. 선택 영역을 줄이세요.");
+                if (selectionStart == selectionEnd || range.StoryType != 1)
                     throw new InvalidOperationException("본문에서 일반 문단의 텍스트를 선택하세요.");
                 bool wholeTable = false;
                 bool blockMode=false;
@@ -334,9 +342,18 @@ namespace ObsidianInWord.NativePane
                         blockMode=true;
                     }
                 }
-                if(!wholeTable && !blockMode)
+                var shapePositions=new System.Collections.Generic.SortedSet<int>();
+                if(!wholeTable)
+                {
                     foreach(dynamic shape in window.Document.Shapes)
-                        if(shape.Anchor.StoryType==1 && shape.Anchor.Start>=range.Start && shape.Anchor.Start<range.End) {blockMode=true;break;}
+                    {
+                        dynamic anchor=shape.Anchor;
+                        int position=anchor.Start;
+                        if(anchor.StoryType==1 && position>=selectionStart && position<selectionEnd)
+                            shapePositions.Add(position);
+                    }
+                    blockMode |= shapePositions.Count>0;
+                }
                 trackedParagraphs=null;
                 paragraphMarkup=null;
                 object[] blockData=null;
@@ -356,9 +373,7 @@ namespace ObsidianInWord.NativePane
                         int end=Math.Min((int)range.End,(int)cursor.Paragraphs[1].Range.End);
                         if(end<=at)throw new InvalidOperationException("문단 경계를 확인할 수 없습니다.");
                         dynamic p=window.Document.Range(at,end);
-                        string kind=null;
-                        foreach(dynamic shape in window.Document.Shapes)
-                            if(shape.Anchor.StoryType==1 && shape.Anchor.Start>=at && shape.Anchor.Start<end) {kind="부동 개체 문단";break;}
+                        string kind=shapePositions.GetViewBetween(at,end-1).Any() ? "부동 개체 문단" : null;
                         if(p.InlineShapes.Count>0 || p.OMaths.Count>0 || p.Fields.Count>0) kind="개체 문단";
                         spans.Add(Tuple.Create(at,end,kind));at=end;
                     }
@@ -423,7 +438,13 @@ namespace ObsidianInWord.NativePane
                 var appearance=new {size=(double)font.Size,color,name=(string)font.Name};
                 result = new {blockData,appearance,kind="selection", text, xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
-            catch (Exception error) { result=new {kind="read-error", message=error.Message}; }
+            catch (Exception error)
+            {
+                originalXml=null;
+                apply.Enabled=false;
+                partial.Visible=false;
+                result=new {kind="read-error", message=error.Message};
+            }
             core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));
         }
         protected override async void OnHandleCreated(EventArgs e)
