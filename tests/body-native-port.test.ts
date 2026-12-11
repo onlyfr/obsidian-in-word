@@ -163,6 +163,21 @@ it("maps visible columns beside horizontal merges to Word cell addresses",()=>{
    expect(readNativeTable(xml.replace('val="2"',`val="${value}"`)).planPlain).toBeUndefined();
 });
 
+it("keeps grid positions in the text copy and edits formatted neighbors across vertical continuations",()=>{
+ const cell=(props:string,text:string)=>`<w:tc><w:tcPr>${props}</w:tcPr><w:p><w:pPr><w:rPr><w:color w:val="112233"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:color w:val="112233"/><w:sz w:val="28"/></w:rPr><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+ const merged='<w:gridSpan w:val="2"/>';
+ const row=(props:string,text:string)=>"<w:tr>"+cell("", "same")+cell(merged+props,text)+cell("", "same")+"</w:tr>";
+ const xml=wrapPackage("<w:tbl>"+row('<w:vMerge w:val="restart"/>',"top")+row("<w:vMerge/>","")+row('<w:vMerge w:val="continue"/>',"")+"</w:tbl>");
+ const {markdown,planPlain,copies}=readNativeTable(xml);
+ expect(markdown.split("\n").slice(1)).toEqual([1,2,3].flatMap(r=>[`[${r}행 1열] same`,`[${r}행 4열] same`]));
+ expect(copies[0].markdown.split("\n").map(line=>line.split("|").slice(1,-1).map(cell=>cell.trim()))).toEqual([
+   ["same","top","","same"],["---","---","---","---"],["same","","","same"],["same","","","same"]]);
+ expect(planPlain!(markdown.replace("[1행 1열] same","[1행 1열] ").replace("[3행 4열] same","[3행 4열] edited"))).toEqual([
+   {row:1,column:1,oldText:"same",text:""},{row:3,column:3,oldText:"same",text:"edited"}]);
+ for(const invalid of [xml.replace("restart","continue"),xml.replace('val="2"','val="1"'),xml.replace("continue","unknown")])
+   expect(readNativeTable(invalid).planPlain).toBeUndefined();
+});
+
 it('plans one inline cell change and rejects edits outside it',()=>{
  const source="<!-- word:table id=abcd1234 -->\n| A | B |\n| --- | --- |\n| C | D |";
  expect(nativeCellChange(source,source.replace("D |","delta |"))).toMatchObject([{row:2,column:2,oldText:"D",text:"delta"}]);

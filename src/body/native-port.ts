@@ -169,31 +169,50 @@ export function readNativeSelection(xml:string, expected:string) {
 
 type PlainCell = {row:number; column:number; gridColumn:number; text:string};
 
-function complexTableDraft(table:Element, grid:Element[][], marker:string) {
-  const cells:PlainCell[]=[];
-  // Word's row/column coordinates are ambiguous across vertical merges or wrapped rows.
-  const regularRows = Array.from(table.children).every(el=>el.namespaceURI===W && ["tblPr","tblGrid","tr"].includes(el.localName));
-  if (regularRows && grid.length<=MAX_ROWS && !["vMerge","tbl","gridBefore","gridAfter"].some(tag=>table.getElementsByTagNameNS(W,tag).length)) {
-    for (const [r,row] of grid.entries()) {
-      if (!row.length || row.length>MAX_COLS || Array.from(row[0].parentElement!.children).some(el=>el.namespaceURI!==W || !["trPr","tblPrEx","tc"].includes(el.localName)) ||
-          row.some(cell=>cell.getElementsByTagNameNS(W,"hMerge").length)) continue;
-      const widths=row.map(cell=>{
-        const span=cell.getElementsByTagNameNS(W,"gridSpan")[0];
-        return span ? Number(span.getAttributeNS(W,"val")) : 1;
-      });
-      if (widths.some(width=>!Number.isSafeInteger(width) || width<1) || widths.reduce((a,b)=>a+b,0)>MAX_COLS) continue;
-      let gridColumn=0;
-      for (const [c,cell] of row.entries()) {
-        // Word indexes cells within each row, while the editor labels the underlying grid column.
-        gridColumn+=widths[c];
-        if (widths[c]>1) continue;
-        const content=Array.from(cell.children).filter(el=>!(el.namespaceURI===W && el.localName==="tcPr"));
-        if (content.length!==1 || content[0].namespaceURI!==W || content[0].localName!=="p") continue;
-        if (Array.from(content[0].querySelectorAll("*")).some(el=>el.namespaceURI!==W ||
-            !["r","t","rPr","b","i","strike","proofErr"].includes(el.localName))) continue;
-        const text=Array.from(content[0].getElementsByTagNameNS(W,"t"),el=>el.textContent).join("");
-        if (text.length<=MAX_CELL && !/[\x00-\x1f]/.test(text)) cells.push({row:r+1,column:c+1,gridColumn,text});
+// Track vertical continuations on the visible grid, independently of Word's per-row cell index.
+function nativeTableLayout(table:Element, grid:Element[][]) {
+  if (grid.length>MAX_ROWS || Array.from(table.children).some(el=>el.namespaceURI!==W || !["tblPr","tblGrid","tr"].includes(el.localName)) ||
+      ["tbl","gridBefore","gridAfter","hMerge"].some(tag=>table.getElementsByTagNameNS(W,tag).length)) return;
+  const rows=[];
+  let previous=new Map<number,number>();
+  for (const row of grid) {
+    if (!row.length || Array.from(row[0].parentElement!.children).some(el=>el.namespaceURI!==W || !["trPr","tblPrEx","tc"].includes(el.localName))) return;
+    const next=new Map<number,number>();
+    const positions=[];
+    let column=1;
+    for (const cell of row) {
+      const props=Array.from(cell.children).find(el=>el.namespaceURI===W && el.localName==="tcPr");
+      const prop=(name:string)=>Array.from(props?.children ?? []).find(el=>el.namespaceURI===W && el.localName===name);
+      const span=prop("gridSpan"), merge=prop("vMerge");
+      const width=span ? Number(span.getAttributeNS(W,"val")) : 1;
+      if (!Number.isSafeInteger(width) || width<1 || column+width-1>MAX_COLS) return;
+      const mode=merge ? merge.getAttributeNS(W,"val") ?? "continue" : undefined;
+      if (mode!==undefined) {
+        if (mode!=="restart" && !(mode==="continue" && previous.get(column)===width)) return;
+        next.set(column,width);
       }
+      positions.push({column,width,merged:width>1 || !!merge,continuation:mode==="continue"});
+      column+=width;
+    }
+    rows.push(positions);
+    previous=next;
+  }
+  return rows;
+}
+
+function complexTableDraft(grid:Element[][], layout:ReturnType<typeof nativeTableLayout>, marker:string) {
+  const cells:PlainCell[]=[];
+  for (const [r,positions] of (layout ?? []).entries()) {
+    for (const [c,position] of positions.entries()) {
+      if (position.merged) continue;
+      const cell=grid[r][c];
+      const content=Array.from(cell.children).filter(el=>!(el.namespaceURI===W && el.localName==="tcPr"));
+      if (content.length!==1 || content[0].namespaceURI!==W || content[0].localName!=="p") continue;
+      if (Array.from(content[0].querySelectorAll("*")).some(el=>el.namespaceURI!==W ||
+          !(["pPr","r","t","rPr","proofErr"].includes(el.localName) ||
+            (el.parentElement?.localName==="rPr" && ["b","i","strike","rFonts","color","sz","szCs","u","lang","highlight"].includes(el.localName))))) continue;
+      const text=Array.from(content[0].getElementsByTagNameNS(W,"t"),el=>el.textContent).join("");
+      if (text.length<=MAX_CELL && !/[\x00-\x1f]/.test(text)) cells.push({row:r+1,column:c+1,gridColumn:position.column,text});
     }
   }
   const prefix=(cell:PlainCell)=>`[${cell.row}행 ${cell.gridColumn}열] `;
@@ -225,10 +244,15 @@ export function readNativeTable(xml:string) {
   const grid = children(table,"tr").map(row => children(row,"tc"));
   const raw = new XMLSerializer().serializeToString(table);
   const id = tableId(raw);
-  const text = grid.map(row => row.map(cell => Array.from(cell.getElementsByTagNameNS(W,"p"),p =>
-    Array.from(p.getElementsByTagNameNS(W,"t"),t => t.textContent ?? "").join("")).join(" ")));
-  const copy = tableTextCopy(text);
-  const opaque = () => ({xml,...complexTableDraft(table,grid,`<!-- word:obj id=${id} kind=table -->`),copies:[{index:1,markdown:copy}]});
+  const opaque = () => {
+    const layout=nativeTableLayout(table,grid);
+    const text = grid.map(row => row.map(cell => Array.from(cell.getElementsByTagNameNS(W,"p"),p =>
+      Array.from(p.getElementsByTagNameNS(W,"t"),t => t.textContent ?? "").join("")).join(" ")));
+    const rows=layout ? layout.map((row,r)=>row.flatMap((pos,c)=>[
+      pos.continuation ? "" : text[r][c], ...Array<string>(pos.width-1).fill("")
+    ])) : text;
+    return {xml,...complexTableDraft(grid,layout,`<!-- word:obj id=${id} kind=table -->`),copies:[{index:1,markdown:tableTextCopy(rows)}]};
+  };
   const width = grid[0]?.length;
   if (!width || width > MAX_COLS || grid.length > MAX_ROWS || grid.some(row => row.length !== width)) return opaque();
   // Whitelist cell content; layout properties are retained in the original table template.

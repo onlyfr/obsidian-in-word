@@ -132,7 +132,7 @@ async function run(label: string, fn: () => Promise<string[] | false | void>) {
   }
 }
 
-function showTableCopies(copies: {index:number; markdown:string}[] = []) {
+function showTableCopies(copies: {index:number; markdown:string}[] = [], editableCells=false) {
   const area = document.getElementById("table-copies")!;
   area.replaceChildren(...copies.map(copy => {
     const button = document.createElement("button");
@@ -147,6 +147,11 @@ function showTableCopies(copies: {index:number; markdown:string}[] = []) {
     };
     return button;
   }));
+  if (editableCells) {
+    const hint=document.createElement("p");
+    hint.textContent="셀 주소 뒤의 텍스트를 수정하세요. 여러 셀을 함께 적용하고 Word에서 한 번에 실행 취소할 수 있습니다.";
+    area.prepend(hint);
+  }
 }
 
 if (nativeEditor) {
@@ -256,7 +261,7 @@ if (nativeEditor) {
       }
       originalSelection = blocks || onlyMath || mixed || planText || (table && (planPlain || !table.copies.length)) ? {readId:data.readId,markdown} : undefined;
       setDoc(originalSelection?.markdown ?? markdown);
-      showTableCopies(table?.copies);
+      showTableCopies(table?.copies,!!planPlain);
     });
   });
 } else Office.onReady((info) => {
