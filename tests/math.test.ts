@@ -67,6 +67,7 @@ const CORPUS: [string, string][] = [
     r`\sum_{k=1}^{n}\left(\frac{x_k}{\sqrt[3]{k}}\right)^{2}`,
     r`\sum_{k=1}^n{\left( \frac{x_k}{\sqrt[3]{k}} \right)^2}`,
   ],
+  [r`\cancel{x}+\bcancel{abc}+\xcancel{\frac{a}{b}}`, r`\cancel{x}+\bcancel{abc}+\xcancel{\frac{a}{b}}`],
   [r`\overbrace{a+b}`, r`\overbrace{a+b}`],
   [r`\underset{a}{b}`, r`\underset{a}{b}`],
 ];
@@ -84,4 +85,11 @@ describe("LaTeX <-> OMML corpus", () => {
       expect(ommlSignature(latexToOmml(back!.latex)!)).toBe(ommlSignature(omml!));
     });
   }
+});
+
+it("preserves Word boxes with extra lines or visible edges", () => {
+  const xml = latexToOmml(String.raw`\cancel{x}`)!;
+  expect(xml).toContain("<m:strikeBLTR/>");
+  expect(ommlToLatex(xml.replace("<m:hideTop/>", ""))).toBeNull();
+  expect(ommlToLatex(xml.replace("<m:hideTop/>", "<m:hideTop/><m:strikeH/>"))).toBeNull();
 });

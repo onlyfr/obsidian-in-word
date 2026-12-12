@@ -303,6 +303,16 @@ function nodeToLatex(el: Element): Piece {
       const name = ACCENT_REV.get(chr) ?? unsupported("accent " + raw);
       return { s: `\\${name}${group(sub(el, "e").s)}`, atomic: true };
     }
+    case "borderBox": {
+      const props = child(el, "borderBoxPr");
+      const hidden = ["hideTop", "hideBot", "hideLeft", "hideRight"];
+      const rising = flag(child(props, "strikeBLTR"));
+      const falling = flag(child(props, "strikeTLBR"));
+      if (!hidden.every(name => flag(child(props, name))) || (!rising && !falling) ||
+          flag(child(props, "strikeH")) || flag(child(props, "strikeV"))) return unsupported("border box");
+      const command = rising && falling ? "xcancel" : rising ? "cancel" : "bcancel";
+      return { s: "\\" + command + group(sub(el, "e").s), atomic: true };
+    }
     case "bar": {
       const pos = valOf(child(child(el, "barPr"), "pos")) ?? "bot";
       return { s: `\\${pos === "top" ? "overline" : "underline"}${group(sub(el, "e").s)}`, atomic: true };
@@ -774,6 +784,15 @@ class Parser {
       return [xnode(`<m:func><m:funcPr>${CTRL}</m:funcPr><m:fName>${fn}</m:fName>${wrapE("e", e)}</m:func>`)];
     }
     switch (name) {
+      case "cancel":
+      case "bcancel":
+      case "xcancel": {
+        const borders = "<m:hideTop/><m:hideBot/><m:hideLeft/><m:hideRight/>";
+        const rising = name === "bcancel" ? "" : "<m:strikeBLTR/>";
+        const falling = name === "cancel" ? "" : "<m:strikeTLBR/>";
+        const props = borders + falling + rising + CTRL;
+        return [xnode(`<m:borderBox><m:borderBoxPr>${props}</m:borderBoxPr>${wrapE("e", this.operand())}</m:borderBox>`)];
+      }
       case "frac":
       case "dfrac":
       case "tfrac": {

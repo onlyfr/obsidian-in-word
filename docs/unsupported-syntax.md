@@ -49,7 +49,7 @@
 
 **텍스트 색 정책**: 검정(#000) 고정 + 투명 배경. 어두운 배경 문서에서는 글자가 안 보일 수 있습니다(추후 문서 글자색을 읽어 반영 가능). 글자 크기는 본문 11pt 기준이며 id에 포함하지 않습니다(다른 크기의 본문이면 상대적으로 작거나 크게 보임).
 
-**OMML 변환 불가 + Temml 가능 수식 (시험 말뭉치, `tests/mathimg.test.ts`)**: `\xrightarrow`, `\boxed`, `\cancel`/`\bcancel`, `\color`/`\textcolor`, `\operatorname*`, `\mathcal`/`\mathfrak`, `\widehat`/`\widetilde`, `\overrightarrow`, `\not`, `\stackrel`, `\substack`, `\cfrac`, `\pmod`, `\phantom`, `\fbox`/`\colorbox`, `\sideset`, `\tag`. 변환되는 것(1단계): `\underbrace`/`\overbrace`, `cases`, `aligned`, `\overset`, `\binom`, `\operatorname`. Temml도 못 그리는 것: 알 수 없는 명령, 없는 환경(`tikzpicture`, `eqnarray`), `\href`(trust 없음), `\enclose`.
+**OMML 변환 불가 + Temml 가능 수식 (시험 말뭉치, `tests/mathimg.test.ts`)**: `\xrightarrow`, `\boxed`, `\color`/`\textcolor`, `\operatorname*`, `\mathcal`/`\mathfrak`, `\widehat`/`\widetilde`, `\overrightarrow`, `\not`, `\stackrel`, `\substack`, `\cfrac`, `\pmod`, `\phantom`, `\fbox`/`\colorbox`, `\sideset`, `\tag`. 변환되는 것(1단계): `\cancel`/`\bcancel`/`\xcancel`, `\underbrace`/`\overbrace`, `cases`, `aligned`, `\overset`, `\binom`, `\operatorname`. Temml도 못 그리는 것: 알 수 없는 명령, 없는 환경(`tikzpicture`, `eqnarray`), `\href`(trust 없음), `\enclose`.
 
 **실제 Word 확인 결과 (데스크톱 Word, 한국어 UI, WebView2 디버그 포트로 작업창 구동, 2026-11-04)**:
 - 삽입: `insertOoxml` + `w:position`이 먹힘(인라인 그림의 `Range.Font.Position` = −5~−14 pt, 독립 수식 0). EMF 렌더링에서 글자 기준선과 수식 기준선이 맞음. 100% 확대에서 선명.

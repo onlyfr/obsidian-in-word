@@ -51,7 +51,7 @@ describe("corpus: what OMML cannot do but Temml can draw", () => {
     // [latex, converts to OMML]
     [String.raw`A \xrightarrow[g]{f+h} B`, false],
     [String.raw`\boxed{E=mc^2}`, false],
-    [String.raw`\cancel{x}+\bcancel{abc}`, false],
+    [String.raw`\cancel{x}+\bcancel{abc}`, true],
     [String.raw`\color{red} x + y`, false],
     [String.raw`\textcolor{blue}{a}+b`, false],
     [String.raw`\operatorname*{argmax}_{x} f(x)`, false],
