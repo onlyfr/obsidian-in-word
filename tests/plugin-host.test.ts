@@ -125,6 +125,21 @@ describe("Editor shim and command running", () => {
     return { view, editor: new ObsidianEditor(view) };
   };
 
+  it("applies plugin edits in original coordinates and selects the resulting lines in one undo step",async()=>{
+    const {history,undo}=await import("@codemirror/commands");
+    const view=new EditorView({doc:"ab",extensions:[history(),EditorState.allowMultipleSelections.of(true)]});
+    const editor=new ObsidianEditor(view);
+    try {
+      editor.transaction({
+        changes:[{from:{line:0,ch:0},text:"first\n"},{from:{line:0,ch:2},text:"!"}],
+        selections:[{anchor:{line:0,ch:0},head:{line:0,ch:5}},{anchor:{line:1,ch:3},head:{line:1,ch:0}}]
+      });
+      expect(editor.getSelections()).toEqual(["first","ab!"]);
+      expect(undo(view)).toBe(true);
+      expect(editor.getValue()).toBe("ab");
+    } finally { view.destroy(); }
+  });
+
   it("implements the common Editor API on a CM6 view", () => {
     const { editor } = makeEditor("hello\nworld");
     expect(editor.getValue()).toBe("hello\nworld");
@@ -194,4 +209,14 @@ describe("Editor shim and command running", () => {
     expect(host.runCommand("p:x")).toBe(false);
     expect(notices).toEqual(["Boom: bad"]);
   });
+});
+
+
+import {snippetSettings} from "../src/plugins/snippets";
+it("imports only snippet settings and rejects invalid array entries",()=>{
+  const items=[{trigger:"(a+)",replacement:"$0",options:"rtA"}];
+  expect(JSON.parse(snippetSettings(JSON.stringify(items)).snippets)).toEqual(items);
+  expect(snippetSettings(JSON.stringify({snippets:"[/* custom */]",other:true}))).toEqual({snippets:"[/* custom */]"});
+  for(const bad of ["[]","{}","[{}]",JSON.stringify([{...items[0],trigger:"("}])])
+    expect(()=>snippetSettings(bad)).toThrow();
 });

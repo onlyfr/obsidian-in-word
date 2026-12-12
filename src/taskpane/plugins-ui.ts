@@ -1,3 +1,4 @@
+import {snippetSettings} from "../plugins/snippets";
 import type { Compartment } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
 import { ObsidianEditor } from "../plugins/editor";
@@ -156,7 +157,58 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
           set.onclick = () => openSettings(p.manifest.id);
           head.prepend(set);
         }
-        row.append(head, renderReport(host.reports.get(p.manifest.id), p.enabled));
+        if (p.manifest.id==="obsidian-latex-suite") {
+          const id=p.manifest.id;
+          const input=el("input");
+          input.type="file";
+          input.accept=".json,application/json";
+          input.hidden=true;
+          const load=el("button","스니펫 JSON 가져오기");
+          load.disabled=changing;
+          load.onclick=()=>input.click();
+          input.onchange=()=>{
+            const file=input.files?.[0];
+            if (!file) return;
+            void runOperation(async()=>{
+              if (file.size>2_000_000) throw new Error("2MB 이하의 스니펫 파일을 선택하세요.");
+              const settings=snippetSettings(await file.text());
+              if (!await askConfirm($("plugins"),"현재 스니펫 전체를 교체합니다. 스니펫에는 실행 코드가 포함될 수 있습니다. 신뢰하는 파일인가요?","교체","취소")) return;
+              const key="oiw:data:"+id;
+              const original=localStorage.getItem(key);
+              const previous=original===null ? {} : JSON.parse(original);
+              const next={...previous,...settings,loadSnippetsFromFile:false};
+              localStorage.setItem(key,JSON.stringify(next));
+              dataStore.refresh(id);
+              if (p.enabled) {
+                const report=await host.load(p.manifest,p.mainJs,p.stylesCss);
+                if (!report.loaded) {
+                  if (original===null) localStorage.removeItem(key);
+                  else localStorage.setItem(key,original);
+                  dataStore.refresh(id);
+                  await host.load(p.manifest,p.mainJs,p.stylesCss);
+                  throw new Error("스니펫을 적용하지 못해 이전 설정을 복원했습니다.");
+                }
+              }
+              setStatus("스니펫을 가져왔습니다.");
+            });
+          };
+          row.append(input,load);
+          const saved=dataStore.get(id) as {snippets?:unknown}|undefined;
+          if (saved?.snippets) {
+            const backup=el("button","스니펫 JSON 저장");
+            backup.disabled=changing;
+            backup.onclick=()=>{
+              const link=el("a");
+              link.href=URL.createObjectURL(new Blob([JSON.stringify({snippets:saved.snippets},null,2)],{type:"application/json"}));
+              link.download="latex-suite-snippets.json";
+              link.click();
+              setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+            };
+            row.append(backup);
+          }
+        }
+        row.prepend(head);
+        row.append(renderReport(host.reports.get(p.manifest.id), p.enabled));
         if(p.source)row.append(el('p',`출처: ${p.source.repo} · ${p.source.tag}`,'option-help'));
         return row;
       }),

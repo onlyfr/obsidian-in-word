@@ -49,6 +49,28 @@ export class ObsidianEditor {
   replaceRange(text: string, from: EditorPosition, to: EditorPosition = from) {
     this.cm.dispatch({ changes: { from: this.posToOffset(from), to: this.posToOffset(to), insert: text } });
   }
+  transaction(spec: {
+    changes?: {from:EditorPosition; to?:EditorPosition; text:string}[];
+    selections?: {anchor:EditorPosition; head?:EditorPosition}[];
+    selection?: {anchor:EditorPosition; head?:EditorPosition};
+  }, origin?:string) {
+    const changes=this.cm.state.changes((spec.changes ?? []).map(({from,to=from,text})=>({
+      from:this.posToOffset(from),to:this.posToOffset(to),insert:text
+    })));
+    const ranges=spec.selections ?? (spec.selection ? [spec.selection] : []);
+    // Plugins specify selections in the resulting document, including newly inserted lines.
+    const doc=changes.apply(this.cm.state.doc);
+    const offset=(pos:EditorPosition)=>{
+      const line=doc.line(Math.max(1,Math.min(doc.lines,pos.line+1)));
+      return line.from+Math.max(0,Math.min(line.length,pos.ch));
+    };
+    const selection=ranges.length ? EditorSelection.create(ranges.map(({anchor,head=anchor})=>
+      EditorSelection.range(offset(anchor),offset(head)))) : undefined;
+    this.cm.dispatch({changes,selection,userEvent:origin});
+  }
+  getSelections() {
+    return this.cm.state.selection.ranges.map(range=>this.cm.state.sliceDoc(range.from,range.to));
+  }
   getSelection() {
     const r = this.cm.state.selection.main;
     return this.cm.state.sliceDoc(r.from, r.to);
