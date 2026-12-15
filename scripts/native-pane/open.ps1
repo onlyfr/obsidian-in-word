@@ -63,7 +63,12 @@ $readTimer=[Diagnostics.Stopwatch]::StartNew()
 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do {
-    $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition)
+    try { $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) }
+    catch [System.Windows.Automation.ElementNotAvailableException] {
+        $root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
+        Start-Sleep -Milliseconds 150
+        continue
+    }
     if ($PartialDraft) { $confirm=Find-Name "불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
     if ($Expected) {
         if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)}) {

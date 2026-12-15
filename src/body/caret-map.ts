@@ -5,7 +5,7 @@ const markdown = parser.configure(Strikethrough);
 interface Piece { from: number; to: number; text: string; }
 
 /** Map rendered UTF-16 positions into a single inline Markdown paragraph. Refuse mismatches instead of guessing. */
-export function sourceCaret(source: string, rendered: string, offset: number): number {
+export function sourceCaret(source: string, rendered: string, offset: number, reverse=false): number {
   const root = markdown.parse(source).topNode;
   if (root.firstChild?.name !== "Paragraph" || root.firstChild.nextSibling || /[\r\n]/.test(source))
     throw new Error("커서 매핑은 일반 문단 한 개만 지원합니다");
@@ -46,8 +46,20 @@ export function sourceCaret(source: string, rendered: string, offset: number): n
   walk(root.firstChild);
   const visible = pieces.map(p => p.text).join("");
   const spaces = (s: string) => s.replace(/\u00a0/g, " ");
-  if (spaces(visible) !== spaces(rendered) || !Number.isInteger(offset) || offset < 0 || offset > rendered.length)
+  if (spaces(visible) !== spaces(rendered) || !Number.isInteger(offset) || offset < 0 || offset > (reverse ? source.length : rendered.length))
     throw new Error("문단 텍스트와 커서 매핑이 일치하지 않아 전환을 중단했습니다");
+  if (reverse) {
+    let count=0;
+    for (const piece of pieces) {
+      if (offset<=piece.from) break;
+      if (offset<piece.to) {
+        if (piece.to-piece.from!==piece.text.length) throw new Error("Invalid entity position");
+        return count+offset-piece.from;
+      }
+      count+=piece.text.length;
+    }
+    return count;
+  }
   if (offset === 0) return 0;
   if (offset === rendered.length) return source.length;
   let at = 0;

@@ -30,3 +30,10 @@ it('joins Word emphasis runs split by Latin/Korean font/language boundaries befo
  expect(source).toBe('Alpha **boㅂㅈㄷ가나다 ld** tail');
  expect(sourceCaret(source,'Alpha boㅂㅈㄷ가나다 ld tail',7)).toBe(9);
 });
+
+it("maps both sides of bold markup and UTF-16 text back to Word",()=>{
+ const text="한글 😀abc 끝",source="한글 😀**abc** 끝";
+ for(const offset of [0,1,3,5,6,7,8,9,10])
+   expect(sourceCaret(source,text,sourceCaret(source,text,offset),true)).toBe(offset);
+ expect(sourceCaret(source,text,6,true)).toBe(5);
+});

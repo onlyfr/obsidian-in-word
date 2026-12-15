@@ -73,7 +73,7 @@ export function releaseManifest(value:unknown,id:string):PluginManifest{
 }
 
 /** Latest stable release assets, never main/master source files. Downloading does not execute JS. */
-export async function downloadCommunityPlugin(item:CommunityPlugin,fetcher:Fetcher=fetch,readAsset?:CommunityAssetReader):Promise<StoredPlugin>{
+export async function inspectRelease(item:CommunityPlugin,fetcher:Fetcher=fetch,readAsset?:CommunityAssetReader){
   if(!repoPattern.test(item.repo) || !idPattern.test(item.id))throw new Error('플러그인 출처가 올바르지 않습니다.');
   const base=`https://api.github.com/repos/${item.repo}/releases`;
   const release:unknown=JSON.parse(await read(`${base}/latest`,1024*1024,fetcher));
@@ -100,8 +100,21 @@ export async function downloadCommunityPlugin(item:CommunityPlugin,fetcher:Fetch
     return decode(bytes);
   };
   const manifest=releaseManifest(JSON.parse((await asset('manifest.json',64*1024,true))!),item.id);
+  return {manifest,tag,notes:typeof release.body==="string" ? release.body.slice(0,1200) : "",asset};
+}
+
+export function newerVersion(candidate:string,installed:string) {
+  const parse=(value:string)=>/^v?(\d+)\.(\d+)\.(\d+)(?:\+[\w.-]+)?$/.exec(value);
+  const a=parse(candidate),b=parse(installed);
+  if (!a || !b) return false;
+  for (let i=1;i<=3;i++) if (+a[i]!==+b[i]) return +a[i]>+b[i];
+  return false;
+}
+
+export async function downloadCommunityPlugin(item:CommunityPlugin,fetcher:Fetcher=fetch,readAsset?:CommunityAssetReader):Promise<StoredPlugin>{
+  const {manifest,tag,asset}=await inspectRelease(item,fetcher,readAsset);
   const [mainJs,stylesCss]=await Promise.all([asset('main.js',20*1024*1024,true),asset('styles.css',2*1024*1024,false)]);
   if(!mainJs?.trim())throw new Error('main.js가 비어 있습니다.');
-  return {manifest,mainJs,stylesCss,enabled:false,source:{repo:item.repo,tag:release.tag_name,
-    releaseUrl:`https://github.com/${item.repo}/releases/tag/${encodeURIComponent(release.tag_name)}`}};
+  return {manifest,mainJs,stylesCss,enabled:false,source:{repo:item.repo,tag,
+    releaseUrl:`https://github.com/${item.repo}/releases/tag/${encodeURIComponent(tag)}`}};
 }

@@ -45,13 +45,26 @@ with ExitStack() as cleanup:
         const version=installed()""").replace("return {browserOnly:true", """
         document.getElementById('open-settings').click();document.getElementById('plugins-tab').click();
         const input=document.getElementById('transfer-file'),files=new DataTransfer();
-        files.items.add(new File([archive],'settings.json',{type:'application/json'}));
+        const older=JSON.parse(archive);
+        older.plugins[0].bundle.manifest.version="0.0.1";
+        files.items.add(new File([JSON.stringify(older)],'settings.json',{type:'application/json'}));
         input.files=files.files;input.dispatchEvent(new Event('change'));
         await wait(()=>document.getElementById('inline-confirm-yes'),'transfer confirmation');
         document.getElementById('inline-confirm-yes').click();
-        await wait(()=>installed() && action('켜기'),'restored disabled plugin');
+        await wait(()=>installed() && action('켜기') && !action('켜기').disabled,'restored disabled plugin');
+        const stored=localStorage.getItem('oiw:data:'+id);
+        must(stored,'settings saved before update');
+        document.getElementById('check-updates').click();
+        await wait(()=>document.querySelector('#plugin-updates button') && !action('켜기').disabled,'update available');
+        document.querySelector('#plugin-updates button').click();
+        await wait(()=>document.getElementById('inline-confirm-yes'),'update confirmation');
+        document.getElementById('inline-confirm-yes').click();
+        await wait(()=>installed().textContent.includes(version) && !action('켜기').disabled,'updated bundle');
+        must(localStorage.getItem('oiw:data:'+id)===stored,'settings preserved after update');
         document.getElementById('close-settings').click();
         return {browserOnly:true""")
+        transform=(repo/"scripts/word-host/cases/community-text-transform.js").read_text(encoding="utf8")
+        transform=transform.replace("EditorView.findFromDOM(el('editor'))","document.querySelector('#editor .cm-content').cmTile.root.view")
         script = """const must=(v,m)=>{if(!v)throw Error(m)};
         try { const end=Date.now()+15000;
         while(document.querySelector('#plugin-files').disabled && Date.now()<end)await new Promise(r=>setTimeout(r,50));
@@ -101,12 +114,17 @@ with ExitStack() as cleanup:
         await waitFor(()=>document.getElementById("inline-confirm-yes"));
         document.getElementById("inline-confirm-yes").click();
         await waitFor(()=>view.state.doc.toString()==="original" && document.getElementById("status").textContent.includes("완료"));
+        document.getElementById("open-drafts").click();
+        const fields=document.querySelectorAll("#draft-list textarea");
+        must(fields.length===2 && fields[0].value==="original" && fields[1].value==="draft A","compare other document draft");
+        document.getElementById("draft-dialog").close();
         readDraft("test-a");
         await waitFor(()=>document.getElementById("inline-confirm-yes"));
         document.getElementById("inline-confirm-yes").click();
         await waitFor(()=>view.state.doc.toString()==="draft A" && view.state.selection.main.head===3);
         const result=await (async()=>{""" + case + """})();
-        document.querySelector('#status').textContent='Native plugin PASS '+result.version;
+        const extra=await (async()=>{""" + transform + """})();
+        document.querySelector('#status').textContent='Native plugin PASS '+result.version+' / '+extra.version;
         } catch(e) {document.querySelector('dialog[open]')?.close();document.querySelector('#status').textContent='Native plugin FAIL '+e.message;}"""
         (editor/"acceptance.mjs").write_text(script,encoding="utf-8")
         html=editor/"index.html"
@@ -126,9 +144,10 @@ with ExitStack() as cleanup:
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
-            const text=old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            const text=old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('[1행 3열] Plain','[1행 3열] Revised').replace('[3행 3열] Plain','[3행 3열] Changed').replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
-            v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
+            if(old.startsWith("한글") && v.state.selection.main.head!==7) throw Error("caret read");
+            v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
     register = ["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(dll.parent / "register.ps1")]
@@ -210,6 +229,13 @@ with ExitStack() as cleanup:
         assert doc.Range(7,14).Font.Bold == -1
         assert word.Selection.Range.Text=="revised",repr(word.Selection.Range.Text)
         assert doc.Undo() and doc.Content.Text == before[0]
+        doc.Content.Text="한글 😀abc 끝"
+        doc.Range(5,8).Font.Bold=True
+        doc.Range(5,5).Select()
+        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                        str(doc.ActiveWindow.Hwnd),"한글 😀**abc** 끝","-EditText"],check=True,timeout=30)
+        assert word.Selection.Start==word.Selection.End==6 and doc.Content.Text=="한글 😀abc 수정\r"
+        print("PASS: Korean and emoji caret through bold Markdown")
         doc.Content.Text="Roundtrip bold\r\rTail"
         doc.Range(10,14).Font.Bold=True
         doc.Content.Select()
@@ -277,7 +303,7 @@ with ExitStack() as cleanup:
                 second.Close(0)
                 # Alternate accepted reads with refusals so stale status cannot pass a case.
                 for case,selection,message in (
-                    ("caret",doc.Range(0,0),"본문에서 일반 문단의 텍스트를 선택하세요."),
+                    ("caret",doc.Range(0,0),"Roundtrip **bold**"),
                     ("partial cell",doc.Range(start,start+2),"표 안을 읽으려면 표 전체를 선택하세요."),
                     ("whole cell",table.Cell(2,1).Range,"표 안을 읽으려면 표 전체를 선택하세요."),
                     ("body and table",doc.Range(0,table.Range.End),"[Word 원본 표"),

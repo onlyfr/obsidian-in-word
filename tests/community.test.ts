@@ -90,3 +90,9 @@ it('keeps the native deadline active until the asset body finishes',async()=>{
    await vi.advanceTimersByTimeAsync(30000);await outcome;
  }finally{vi.useRealTimers();}
 });
+
+import {newerVersion} from "../src/plugins/community";
+it("offers only newer stable versions",()=>{
+ expect(newerVersion("1.10.0","1.9.9")).toBe(true);
+ for(const version of ["1.9.9","1.9.8","2.0.0-beta","unknown"]) expect(newerVersion(version,"1.9.9")).toBe(false);
+});

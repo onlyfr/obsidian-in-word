@@ -1,4 +1,4 @@
-import {downloadCommunityPlugin,fetchCommunityCatalog,searchCommunityPlugins,type CommunityPlugin,type CommunityAssetReader} from '../plugins/community';
+import {inspectRelease,newerVersion,downloadCommunityPlugin,fetchCommunityCatalog,searchCommunityPlugins,type CommunityPlugin,type CommunityAssetReader} from '../plugins/community';
 import {connectWindowsHost} from '../plugins/community-connection';
 import type {StoredPlugin} from '../plugins/storage';
 
@@ -23,7 +23,46 @@ export function initCommunityBrowser(options:{
   let lastCatalog:CommunityPlugin[]|undefined;
   let lastQuery="";
   let filtered:CommunityPlugin[]=[];
+  const check=get<HTMLButtonElement>("check-updates");
+  const updates=get("plugin-updates");
+  if (check) check.onclick=()=>options.runOperation(async()=>{
+    const en=document.documentElement.lang==="en";
+    updates.replaceChildren();
+    status.textContent=en?"Checking releases…":"릴리스 확인 중…";
+    const official=await fetchCommunityCatalog();
+    for (const plugin of options.installed()) {
+      const item=official.find(entry=>entry.id===plugin.manifest.id);
+      const row=node("details"),title=node("summary",plugin.manifest.name);
+      row.append(title);
+      updates.append(row);
+      if (!item || (plugin.source && plugin.source.repo!==item.repo)) {
+        title.textContent+=en?" · Check source":" · 출처 확인 필요";
+        continue;
+      }
+      try {
+        const {manifest,notes,tag}=await inspectRelease(item,fetch,readAsset);
+        const old=plugin.manifest.version ?? "?";
+        title.textContent+=" · "+old+" → "+manifest.version;
+        row.append(node("p",notes));
+        if (!manifest.version || !newerVersion(manifest.version,old)) continue;
+        row.open=true;
+        const install=node("button",en?"Update":"업데이트");
+        install.onclick=()=>options.runOperation(async()=>{
+          if (!options.installed().includes(plugin)) throw new Error("설치 목록이 변경되었습니다. 다시 확인하세요.");
+          const bundle=await downloadCommunityPlugin(item,fetch,readAsset);
+          if (bundle.manifest.version!==manifest.version || bundle.source?.tag!==tag) throw new Error("릴리스가 변경되었습니다. 다시 확인하세요.");
+          if (await options.install(bundle)) {
+            row.remove();
+            status.textContent=en?"Updated. Enable the plugin below.":"업데이트 완료. 설치 목록에서 켜세요.";
+          }
+        });
+        row.append(install);
+      } catch { title.textContent+=en?" · Check failed":" · 확인 실패"; }
+    }
+    status.textContent=en?"Release check complete.":"업데이트 확인 완료";
+  });
   const render=()=>{
+    if (check) check.disabled=busy || fetching;
     load.disabled=fetching || busy;load.textContent=hasCatalog?'목록 새로고침':'공식 목록 불러오기';
     reconnect.disabled=busy;
     search.disabled=!hasCatalog;

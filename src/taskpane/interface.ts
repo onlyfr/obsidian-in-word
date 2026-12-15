@@ -1,4 +1,7 @@
 const english:Record<string,string> = {
+  "초안":"Drafts",
+  "저장된 초안":"Saved drafts",
+  "업데이트 확인":"Check updates",
   "명령":"Commands",
   "수식 미리보기":"Equation preview",
   "커서 위치의 수식 미리보기":"Preview equation at cursor",

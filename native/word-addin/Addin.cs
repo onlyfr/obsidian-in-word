@@ -57,6 +57,7 @@ namespace ObsidianInWord.NativePane
         private readonly Button apply = new Button {Text="수정한 셀 적용", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
         private string originalXml;
         private int originalStart, originalEnd;
+        private int caretPosition=-1;
         private readonly Button partial = new Button {Text="한 문단만 적용",Dock=DockStyle.Top,AutoSize=true,Visible=false};
         private object[] trackedParagraphs;
         private string[] paragraphMarkup;
@@ -158,6 +159,13 @@ namespace ObsidianInWord.NativePane
                 if (change.ContainsKey("error")) throw new InvalidOperationException((string)change["error"]);
                 dynamic window = OwnerWindow;
                 dynamic range = window.Selection.Range.Duplicate;
+                if (caretPosition>=0 && textSelection)
+                {
+                    if (range.Start!=caretPosition || range.End!=caretPosition || range.StoryType!=1 || range.Tables.Count>0)
+                        throw new InvalidOperationException("Word 커서가 이동했습니다. 문단을 다시 읽으세요.");
+                    range=range.Paragraphs[1].Range.Duplicate;
+                    if (((string)range.Text ?? "").EndsWith("\r")) range.MoveEnd(1,-1);
+                }
                 int selectedStart=range.Start;
                 int selectedEnd=range.End;
                 int documentEnd=window.Document.Content.End;
@@ -167,7 +175,9 @@ namespace ObsidianInWord.NativePane
                     {
                         int end=window.Document.Content.End;
                         int newEnd=Math.Min(end,selectedEnd+(end-documentEnd));
-                        window.Selection.SetRange(selectedStart,Math.Max(selectedStart,newEnd));
+                        if (caretPosition>=0 && change.TryGetValue("caret",out var value) && value is int offset && offset>=0 && offset<=newEnd-selectedStart)
+                            window.Selection.SetRange(selectedStart+offset,selectedStart+offset);
+                        else window.Selection.SetRange(selectedStart,Math.Max(selectedStart,newEnd));
                     }
                     catch (COMException) { /* The edit succeeded even if Word moved the selection. */ }
                 }
@@ -437,6 +447,15 @@ namespace ObsidianInWord.NativePane
             {
                 dynamic window = OwnerWindow;
                 dynamic range = window.Selection.Range.Duplicate;
+                int caret=-1;
+                if (range.Start==range.End && range.StoryType==1 && range.Tables.Count==0)
+                {
+                    caret=range.Start;
+                    range=range.Paragraphs[1].Range.Duplicate;
+                    if (range.InlineShapes.Count>0 || range.OMaths.Count>0 || range.Fields.Count>0)
+                        throw new InvalidOperationException("개체가 있는 문단은 범위를 선택하세요.");
+                    if (((string)range.Text ?? "").EndsWith("\r")) range.MoveEnd(1,-1);
+                }
                 int selectionStart=range.Start, selectionEnd=range.End;
                 if (selectionEnd-selectionStart > 16000)
                     throw new InvalidOperationException("한 번에 16,000자까지 읽을 수 있습니다. 선택 영역을 줄이세요.");
@@ -562,6 +581,7 @@ namespace ObsidianInWord.NativePane
                     return right>=left ? (string)window.Document.Range(left,right).Text ?? "" : "";
                 }).ToArray();
                 textSelection = !wholeTable && (pictureAlt==null || pictureAlt.StartsWith("owb:math:"));
+                caretPosition=caret;
                 originalEnd = range.End;
                 originalXml = wholeTable || textSelection ? SelectionMarkup(xml) : null;
                 readId = Guid.NewGuid().ToString();
@@ -574,7 +594,7 @@ namespace ObsidianInWord.NativePane
                 string color=rgb==-16777216 ? "#000000" : rgb>=0 && rgb<=0xffffff && rgb!=9999999 ?
                     string.Format("#{0:x2}{1:x2}{2:x2}",rgb&255,(rgb>>8)&255,(rgb>>16)&255) : null;
                 var appearance=new {size=(double)font.Size,color,name=(string)font.Name};
-                result = new {draftKey=DraftKey(window.Document),blockData,appearance,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                result = new {documentName=(string)window.Document.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(window.Document),blockData,appearance,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error)
             {

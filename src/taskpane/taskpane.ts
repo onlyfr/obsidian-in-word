@@ -168,6 +168,7 @@ if (nativeEditor) {
   let originalSelection: {readId:string;markdown:string} | undefined;
   const nativeWindow = window as unknown as Window & {planCellChange?:(partial?:boolean)=>unknown; chrome:{webview:EventTarget}};
   let planBlocks:typeof import("../body/native-port").nativeBlockChanges | undefined;
+  let mapCaret:typeof import("../body/caret-map").sourceCaret|undefined;
   let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
   let mixed: ((md:string)=>(string|null)[]) | undefined;
   let richResult:unknown;
@@ -212,7 +213,15 @@ if (nativeEditor) {
         return {pending:true};
       }
       if (mixed) return {pieces:mixed(submitted.toString()),readId:originalSelection.readId};
-      if (planText) return {paragraphs:planText(submitted.toString()),readId:originalSelection.readId};
+      if (planText) {
+        const paragraphs=planText(source);
+        let caret:number|undefined;
+        if (mapCaret && paragraphs.length===1 && view.state.selection.main.empty) {
+          try { caret=mapCaret(source,paragraphs[0].map(run=>run.text).join(""),view.state.selection.main.head,true); }
+          catch { /* Keep the full range for ambiguous markup. */ }
+        }
+        return {paragraphs,caret,readId:originalSelection.readId};
+      }
       if (planPlain) return {cells:planPlain(source),readId:originalSelection.readId};
       return {cells:planCell(originalSelection.markdown,source),readId:originalSelection.readId};
     } catch (error) { return {error:(error as Error).message}; }
@@ -248,7 +257,9 @@ if (nativeEditor) {
           return label;
         }
       }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
+      const mapping=data.caretOffset>=0 ? (await import("../body/caret-map")).sourceCaret : undefined;
       if (!view.state.doc.eq(draft)) return false;
+      mapCaret=mapping;
       blocks=newBlocks;
       selectedFont=data.appearance;
       preservedMath=preserved;
@@ -271,7 +282,11 @@ if (nativeEditor) {
       originalSelection = blocks || onlyMath || mixed || planText || (table && (planPlain || !table.copies.length)) ? {readId:data.readId,markdown} : undefined;
       drafts.save();
       setDoc(originalSelection?.markdown ?? markdown);
-      await drafts.bind(data.draftKey,data.start,markdown);
+      if (mapping && planText) {
+        try { view.dispatch({selection:{anchor:mapping(markdown,data.text,data.caretOffset)},scrollIntoView:true}); }
+        catch { /* Fall back to the full paragraph on apply. */ mapCaret=undefined; }
+      }
+      await drafts.bind(data.draftKey,data.start,markdown,data.documentName);
       showTableCopies(table?.copies,!!planPlain,table?.nestedCells);
     });
   });
