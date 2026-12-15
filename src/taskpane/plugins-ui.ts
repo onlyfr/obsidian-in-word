@@ -1,4 +1,4 @@
-import {snippetSettings} from "../plugins/snippets";
+import {appendSnippets,snippetSettings} from "../plugins/snippets";
 import type { Compartment } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
 import { ObsidianEditor } from "../plugins/editor";
@@ -30,6 +30,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
   const select = $<HTMLSelectElement>("plugin-commands");
   let plugins: StoredPlugin[] = [];
   let changing=false;
+  let previousSnippets:string|undefined;
   let browser:ReturnType<typeof initCommunityBrowser>|undefined;
   const runOperation=async(action:()=>Promise<void>)=>{
     if(changing)return;
@@ -144,6 +145,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
         del.disabled=changing;
         del.onclick = () => runOperation(async () => {
           await library.remove(p.manifest.id);
+          if (p.manifest.id==="obsidian-latex-suite") previousSnippets=undefined;
           if (open?.id === p.manifest.id) closeSettings();
           host.unload(p.manifest.id);
           plugins = plugins.filter((x) => x !== p);
@@ -159,47 +161,71 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
         }
         if (p.manifest.id==="obsidian-latex-suite") {
           const id=p.manifest.id;
+          const saved=dataStore.get(id) as {snippets?:string;loadSnippetsFromFile?:boolean}|undefined;
+          const current=host.latexSnippetSource() ?? saved?.snippets;
+          const applySnippets=async(snippets:string)=>{
+            const key="oiw:data:"+id;
+            const original=localStorage.getItem(key);
+            const previous=original===null ? {} : JSON.parse(original);
+            localStorage.setItem(key,JSON.stringify({...previous,snippets,loadSnippetsFromFile:false}));
+            dataStore.refresh(id);
+            if (p.enabled) {
+              const report=await host.load(p.manifest,p.mainJs,p.stylesCss);
+              if (!report.loaded) {
+                if (original===null) localStorage.removeItem(key);
+                else localStorage.setItem(key,original);
+                dataStore.refresh(id);
+                await host.load(p.manifest,p.mainJs,p.stylesCss);
+                throw new Error("스니펫을 적용하지 못해 이전 설정을 복원했습니다.");
+              }
+            }
+            previousSnippets=current;
+            setStatus("스니펫 목록을 변경했습니다.");
+          };
           const input=el("input");
           input.type="file";
           input.accept=".json,application/json";
           input.hidden=true;
+          let merge=false;
           const load=el("button","스니펫 JSON 가져오기");
           load.disabled=changing;
-          load.onclick=()=>input.click();
+          load.onclick=()=>{merge=false;input.click();};
           input.onchange=()=>{
             const file=input.files?.[0];
             if (!file) return;
             void runOperation(async()=>{
               if (file.size>2_000_000) throw new Error("2MB 이하의 스니펫 파일을 선택하세요.");
-              const settings=snippetSettings(await file.text());
-              if (!await askConfirm($("plugins"),"현재 스니펫 전체를 교체합니다. 스니펫에는 실행 코드가 포함될 수 있습니다. 신뢰하는 파일인가요?","교체","취소")) return;
-              const key="oiw:data:"+id;
-              const original=localStorage.getItem(key);
-              const previous=original===null ? {} : JSON.parse(original);
-              const next={...previous,...settings,loadSnippetsFromFile:false};
-              localStorage.setItem(key,JSON.stringify(next));
-              dataStore.refresh(id);
-              if (p.enabled) {
-                const report=await host.load(p.manifest,p.mainJs,p.stylesCss);
-                if (!report.loaded) {
-                  if (original===null) localStorage.removeItem(key);
-                  else localStorage.setItem(key,original);
-                  dataStore.refresh(id);
-                  await host.load(p.manifest,p.mainJs,p.stylesCss);
-                  throw new Error("스니펫을 적용하지 못해 이전 설정을 복원했습니다.");
-                }
-              }
-              setStatus("스니펫을 가져왔습니다.");
+              const {snippets,items}=snippetSettings(await file.text());
+              if (merge && (!items || !current)) throw new Error("추가하려면 JSON 배열을 선택하세요.");
+              const next=merge ? appendSnippets(current!,items!) : snippets;
+              const preview=items ? `${items.length}개 · ${items.slice(0,5).map(item=>item.trigger.slice(0,32)).join(", ")}` : "LaTeX Suite 설정 코드";
+              const mode=merge ? "추가" : "전체 교체";
+              if (await askConfirm($("plugins"),`${file.name} (${preview}) · ${mode}. 실행 코드가 포함될 수 있습니다. 신뢰하는 파일인가요?`,mode,"취소"))
+                await applySnippets(next);
             });
           };
           row.append(input,load);
-          const saved=dataStore.get(id) as {snippets?:unknown}|undefined;
-          if (saved?.snippets) {
+          if (current && !saved?.loadSnippetsFromFile) {
+            const add=el("button","스니펫 추가");
+            add.disabled=changing;
+            add.onclick=()=>{merge=true;input.click();};
+            row.append(add);
+          }
+          if (previousSnippets) {
+            const restore=el("button","직전 목록 복원");
+            restore.disabled=changing;
+            restore.onclick=()=>runOperation(async()=>{
+              if (previousSnippets && await askConfirm($("plugins"),"직전 스니펫 목록으로 돌아갈까요?","복원","취소"))
+                await applySnippets(previousSnippets);
+            });
+            row.append(restore);
+          }
+          if (current) {
             const backup=el("button","스니펫 JSON 저장");
             backup.disabled=changing;
             backup.onclick=()=>{
               const link=el("a");
-              link.href=URL.createObjectURL(new Blob([JSON.stringify({snippets:saved.snippets},null,2)],{type:"application/json"}));
+              link.href=URL.createObjectURL(new Blob([JSON.stringify({snippets:current},null,2)],{type:"application/json"}));
               link.download="latex-suite-snippets.json";
               link.click();
               setTimeout(()=>URL.revokeObjectURL(link.href),1000);

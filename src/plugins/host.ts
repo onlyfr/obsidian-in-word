@@ -515,6 +515,12 @@ export class PluginHost {
     return report;
   }
 
+  latexSnippetSource(): string | undefined {
+    const plugin=this.instances.get("obsidian-latex-suite") as {settings?:{snippets?:unknown}} | undefined;
+    const source=plugin?.settings?.snippets;
+    return typeof source==="string" ? source : undefined;
+  }
+
   unload(id: string): void {
     try { this.instances.get(id)?.unload(); }
     catch (error) { console.warn("Plugin cleanup failed",id,error); }

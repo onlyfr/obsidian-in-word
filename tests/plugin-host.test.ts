@@ -212,11 +212,28 @@ describe("Editor shim and command running", () => {
 });
 
 
-import {snippetSettings} from "../src/plugins/snippets";
+import {appendSnippets,snippetSettings} from "../src/plugins/snippets";
 it("imports only snippet settings and rejects invalid array entries",()=>{
   const items=[{trigger:"(a+)",replacement:"$0",options:"rtA"}];
   expect(JSON.parse(snippetSettings(JSON.stringify(items)).snippets)).toEqual(items);
   expect(snippetSettings(JSON.stringify({snippets:"[/* custom */]",other:true}))).toEqual({snippets:"[/* custom */]"});
   for(const bad of ["[]","{}","[{}]",JSON.stringify([{...items[0],trigger:"("}])])
     expect(()=>snippetSettings(bad)).toThrow();
+});
+
+it("adds snippets without evaluating the plugin's default JavaScript",()=>{
+  const source="export default [ // defaults\n {trigger:'mk',replacement:()=>foo()} ]";
+  const items=[{trigger:"zzq",replacement:"$0",options:"tA"}];
+  const result=appendSnippets(source,items);
+  expect(result).toContain(source.slice(source.indexOf("//")));
+  expect(()=>appendSnippets(result,items)).toThrow(/이미/);
+  expect(()=>appendSnippets("makeSnippets()",items)).toThrow();
+});
+
+it("merges arrays, allows the same trigger in different modes and rejects duplicate definitions",()=>{
+  const item={trigger:"mk",replacement:"$0",options:"tA"};
+  const merged=appendSnippets(JSON.stringify([item]),[{...item,options:"mA"}] as typeof item[]);
+  expect(JSON.parse(merged)).toHaveLength(2);
+  expect(()=>snippetSettings(JSON.stringify([item,item]))).toThrow(/중복/);
+  expect(()=>snippetSettings(JSON.stringify({snippets:JSON.stringify([item,item])}))).toThrow(/중복/);
 });
