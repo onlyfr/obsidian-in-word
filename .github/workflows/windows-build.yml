@@ -39,6 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-native
+          retention-days: 7
           path: obsidian-in-word-native.zip
   legacy-companion:
     if: github.event_name == 'workflow_dispatch' && inputs.legacy
@@ -70,4 +71,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-app
+          retention-days: 7
           path: obsidian-in-word-windows.zip
