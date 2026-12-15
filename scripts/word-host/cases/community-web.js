@@ -36,6 +36,22 @@ const type=async text=>{
   await new Promise(resolve=>setTimeout(resolve,35));
  }
 };
+resetEditor('$x^2$',3);
+const preview=document.getElementById('live-equation');
+await wait(()=>!preview.hidden && preview.querySelector('math'),'live MathML');
+check('$x^2$','preview preserves source');
+content.dispatchEvent(new KeyboardEvent('keydown',{key:'p',ctrlKey:true,bubbles:true,cancelable:true}));
+const filter=document.getElementById('command-filter');
+must(document.getElementById('command-dialog').open,'palette shortcut');
+filter.value=id;filter.dispatchEvent(new Event('input'));
+must(document.querySelectorAll('#command-results button').length===commands.length,'palette plugin search');
+filter.value='미리보기';filter.dispatchEvent(new Event('input'));
+filter.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+must(preview.hidden && !document.getElementById('preview-enabled').checked,'palette toggles preview');
+document.getElementById('preview-enabled').click();
+resetEditor('`$x$`',3);
+await new Promise(resolve=>setTimeout(resolve,200));
+must(preview.hidden,'code span has no equation preview');
 resetEditor();
 await type('mk');check('${}{}$','inline math');
 must(view.state.selection.main.head===3,'mk places cursor between spacing groups');

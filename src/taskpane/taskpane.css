@@ -128,3 +128,13 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #transfer-file, #plugin-files, .cmd-row select { min-width: 0; max-width: 100%; }
 #table-copies:not(:empty) { padding: 8px 12px; font-size: 12px; }
 #table-copies p { margin: 0 0 6px; }
+
+#live-equation { flex: none; max-height: 28vh; overflow: auto; padding: 12px; background: var(--paper); border-bottom: 1px solid var(--border); text-align: center; font-size: 1.2em; }
+#live-equation .math { display: inline-block; min-width: max-content; }
+#command-dialog { width: min(90%, 460px); box-sizing: border-box; padding: 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--ink); background: var(--paper); }
+#command-dialog::backdrop { background: #10192d66; }
+#command-filter { width: 100%; }
+#command-results { max-height: 50vh; overflow: auto; margin-block: 8px; }
+#command-results button { display: block; width: 100%; text-align: left; border: 0; overflow-wrap: anywhere; }
+#command-results .current { background: var(--active); color: var(--accent); }
+#open-commands { flex: none; }

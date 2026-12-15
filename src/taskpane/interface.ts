@@ -1,4 +1,9 @@
 const english:Record<string,string> = {
+  "명령":"Commands",
+  "수식 미리보기":"Equation preview",
+  "커서 위치의 수식 미리보기":"Preview equation at cursor",
+  "명령 검색":"Search commands",
+  "명령 팔레트":"Command palette",
   "꺼짐":"Disabled",
   "최신 릴리스로 다시 다운로드":"Download latest release",
   "검색 결과가 없습니다.":"No results.",
@@ -180,7 +185,7 @@ export function initInterface() {
       else if (node instanceof Text && !node.parentElement?.closest("#plugin-settings,textarea,#plugin-commands")) translate(node);
     }
   });
-  for (const child of document.body.children) if (child.id!=="editor" && child.tagName!=="SCRIPT")
+  for (const child of document.body.children) if (!["editor","live-equation"].includes(child.id) && child.tagName!=="SCRIPT")
     observer.observe(child,{childList:true,subtree:true});
   language.onchange=theme.onchange=()=>{
     apply();

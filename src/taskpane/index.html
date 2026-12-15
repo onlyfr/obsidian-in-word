@@ -12,6 +12,7 @@
       <button id="load">선택 영역 → 마크다운</button>
       <button id="partial" title="불러온 영역에서 수정한 일반 텍스트 문단 한 곳만 적용">한 문단만 적용</button>
       <button id="apply">Word에 적용</button>
+      <button id="open-commands" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+p" title="Ctrl+P">명령</button>
       <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" aria-expanded="false">설정</button>
     </header>
     <section id="body-controls" class="body-controls" aria-label="본문 편집 준비" hidden>
@@ -20,6 +21,12 @@
     </section>
     <div id="table-copies"></div>
     <div id="editor"></div>
+    <section id="live-equation" hidden aria-label="수식 미리보기"></section>
+    <dialog id="command-dialog" aria-label="명령 팔레트">
+      <input type="search" id="command-filter" placeholder="명령 검색" aria-label="명령 검색" autocomplete="off">
+      <div id="command-results"></div>
+      <button id="close-commands" type="button">닫기</button>
+    </dialog>
     <p id="status" role="status"></p>
     <dialog id="settings-dialog" aria-labelledby="settings-title">
       <div class="settings-header">
@@ -61,6 +68,7 @@
           <fieldset class="option-group">
             <legend>작업창 에디터</legend>
             <p class="option-help">아래 옵션은 작업창의 마크다운 에디터에 적용됩니다.</p>
+            <label class="option-check"><input id="preview-enabled" type="checkbox" checked> 커서 위치의 수식 미리보기</label>
             <label class="option-check"><input id="editor-line-numbers" type="checkbox" checked /> 줄 번호 표시</label>
             <label class="option-check"><input id="editor-wrap" type="checkbox" checked /> 긴 줄 자동 줄바꿈</label>
             <label class="option-row" for="editor-font-size">글자 크기

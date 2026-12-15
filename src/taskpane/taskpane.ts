@@ -1,3 +1,4 @@
+import {initEditorTools} from "./editor-tools";
 import {initInterface} from "./interface";
 import {selectionMathAppearance,documentFontName} from "../convert/math-appearance";
 import {wordObjectLabels} from "./object-labels";
@@ -65,6 +66,7 @@ const view = new EditorView({
   state: EditorState.create({ doc: "", extensions }),
   parent: document.getElementById("editor")!,
 });
+initEditorTools(view,()=>settings.open("options"));
 const numbers=document.getElementById("editor-line-numbers") as HTMLInputElement;
 const wrap=document.getElementById("editor-wrap") as HTMLInputElement;
 const fontSize=document.getElementById("editor-font-size") as HTMLSelectElement;
