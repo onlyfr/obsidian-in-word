@@ -1,3 +1,5 @@
+import {askConfirm} from "./confirm";
+import {trackDrafts} from "./drafts";
 import {initEditorTools} from "./editor-tools";
 import {initInterface} from "./interface";
 import {selectionMathAppearance,documentFontName} from "../convert/math-appearance";
@@ -160,6 +162,7 @@ function showTableCopies(copies: {index:number; markdown:string}[] = [], editabl
 }
 
 if (nativeEditor) {
+  const drafts=trackDrafts(view,()=>syncedDoc,setStatus);
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요.");
   let originalSelection: {readId:string;markdown:string} | undefined;
@@ -192,7 +195,9 @@ if (nativeEditor) {
       if(blocks) {
         return {blocks:planBlocks!(blocks,originalSelection.markdown,source),readId:originalSelection.readId};
       }
-      if ((onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && /[\n$#>\[\]|`]|^[-*+] |^\d+\. /m.test(source))) {
+      const inlineOnly=source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
+        !/[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
+      if ((onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && !inlineOnly)) {
         const token=++generation;
         const readId=originalSelection.readId;
         richResult=null;
@@ -216,14 +221,13 @@ if (nativeEditor) {
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
-    if (data?.kind === "text-applied") { originalSelection=undefined; syncedDoc=submitted; setStatus("선택한 본문을 적용했습니다."); return; }
-    if (data?.kind === "cell-applied") { originalSelection = undefined; syncedDoc = submitted; setStatus("수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
+    if (data?.kind === "text-applied") { originalSelection=undefined; syncedDoc=submitted; drafts.save(); setStatus("선택한 본문을 적용했습니다."); return; }
+    if (data?.kind === "cell-applied") { originalSelection = undefined; syncedDoc = submitted; drafts.save(); setStatus("수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
     if (data?.kind === "read-error") { setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
     await run("불러오기", async () => {
       const draft = view.state.doc;
       if (!draft.eq(syncedDoc)) {
-        const {askConfirm} = await import("./confirm");
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","불러오기","편집 계속")) return false;
       }
       const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit,nativeBlockChanges} = await import("../body/native-port");
@@ -265,7 +269,9 @@ if (nativeEditor) {
         });
       }
       originalSelection = blocks || onlyMath || mixed || planText || (table && (planPlain || !table.copies.length)) ? {readId:data.readId,markdown} : undefined;
+      drafts.save();
       setDoc(originalSelection?.markdown ?? markdown);
+      await drafts.bind(data.draftKey,data.start,markdown);
       showTableCopies(table?.copies,!!planPlain,table?.nestedCells);
     });
   });
@@ -279,7 +285,6 @@ if (nativeEditor) {
     run("불러오기", async () => {
       const draft = view.state.doc;
       if (!draft.eq(syncedDoc)) {
-        const {askConfirm} = await import("./confirm");
         const agreed = await askConfirm(document.body, "아직 Word에 적용하지 않은 편집이 있습니다. 선택 영역을 불러와 작업창 내용을 바꿀까요?", "불러오기", "편집 계속");
         if (!agreed || !view.state.doc.eq(draft)) return false;
       }
@@ -301,7 +306,6 @@ if (nativeEditor) {
   document.getElementById("apply")!.onclick = () =>
     run("적용", async () => {
       const { replaceSelectionWithMarkdown } = await loadWord();
-      const { askConfirm } = await import("./confirm");
       const submitted = view.state.doc;
       const { missing, notes } = await replaceSelectionWithMarkdown(submitted.toString(), (msg) =>
         askConfirm(document.body, msg, "바꾸기", "취소"),

@@ -1,9 +1,19 @@
+import {openSearchPanel,search,searchKeymap} from "@codemirror/search";
+import {keymap} from "@codemirror/view";
 import { StateEffect, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import type { MathSpan } from "../convert/equations";
 
 export function initEditorTools(view:EditorView, openSettings:()=>void) {
+  function find(replace=false) {
+    openSearchPanel(view);
+    if (replace) view.dom.querySelector<HTMLInputElement>(".cm-search input[name=replace]")?.focus();
+    return true;
+  }
+  view.dispatch({effects:StateEffect.appendConfig.of([
+    search({top:true}),keymap.of([{key:"Mod-h",run:()=>find(true)},...searchKeymap])
+  ])});
   const preview=document.getElementById("live-equation")!;
   const enabled=document.getElementById("preview-enabled") as HTMLInputElement;
   const key="oiw:live-equation";
@@ -63,6 +73,8 @@ export function initEditorTools(view:EditorView, openSettings:()=>void) {
   function render() {
     const en=document.documentElement.lang==="en";
     const actions=[
+      {name:en?"Find":"찾기",run:()=>find()},
+      {name:en?"Replace":"바꾸기",run:()=>find(true)},
       {name:en?"Undo":"실행 취소",run:()=>undo(view)},
       {name:en?"Redo":"다시 실행",run:()=>redo(view)},
       {name:en?"Settings":"설정",run:openSettings},

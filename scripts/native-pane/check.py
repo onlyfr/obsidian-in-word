@@ -71,6 +71,40 @@ with ExitStack() as cleanup:
         selectOption("ui-theme","light");
         must(document.getElementById("open-settings").textContent==="설정" && getComputedStyle(document.querySelector(".cm-editor")).backgroundColor==="rgb(255, 255, 255)","light theme");
         view.dispatch({changes:{from:0,to:view.state.doc.length,insert:""}});
+        view.dispatch({changes:{from:0,insert:"cat cat"}});
+        view.contentDOM.dispatchEvent(new KeyboardEvent("keydown",{key:"h",ctrlKey:true,bubbles:true,cancelable:true}));
+        const search=document.querySelector(".cm-search");
+        must(search && document.activeElement.name==="replace","Ctrl+H focus");
+        for (const [name,value] of [["search","cat"],["replace","dog"]]) {
+          const field=search.querySelector("input[name="+name+"]");
+          field.value=value;field.dispatchEvent(new Event("change"));
+        }
+        search.querySelector("button[name=replaceAll]").click();
+        must(view.state.doc.toString()==="dog dog","replace all");
+        search.querySelector("button[name=close]").click();
+        view.dispatch({changes:{from:0,to:view.state.doc.length,insert:""}});
+        const waitFor=async test=>{
+          const deadline=Date.now()+4000;
+          while(!test() && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,30));
+          must(test(),"draft restore prompt");
+        };
+        const readDraft=id=>window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:{
+          kind:"selection",draftKey:id,start:5,readId:id,text:"original",
+          xml:'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>original</w:t></w:r></w:p></w:body></w:document>'
+        }}));
+        view.dispatch({changes:{from:0,to:view.state.doc.length,insert:""}});
+        readDraft("test-a");
+        await waitFor(()=>view.state.doc.toString()==="original" && document.getElementById("status").textContent.includes("완료"));
+        view.dispatch({changes:{from:0,to:8,insert:"draft A"},selection:{anchor:3}});
+        await waitFor(()=>Object.keys(localStorage).some(k=>k.startsWith("oiw:draft:test-a:")));
+        readDraft("test-b");
+        await waitFor(()=>document.getElementById("inline-confirm-yes"));
+        document.getElementById("inline-confirm-yes").click();
+        await waitFor(()=>view.state.doc.toString()==="original" && document.getElementById("status").textContent.includes("완료"));
+        readDraft("test-a");
+        await waitFor(()=>document.getElementById("inline-confirm-yes"));
+        document.getElementById("inline-confirm-yes").click();
+        await waitFor(()=>view.state.doc.toString()==="draft A" && view.state.selection.main.head===3);
         const result=await (async()=>{""" + case + """})();
         document.querySelector('#status').textContent='Native plugin PASS '+result.version;
         } catch(e) {document.querySelector('dialog[open]')?.close();document.querySelector('#status').textContent='Native plugin FAIL '+e.message;}"""
@@ -92,7 +126,7 @@ with ExitStack() as cleanup:
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
-            const text=old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            const text=old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('[1행 3열] Plain','[1행 3열] Revised').replace('[3행 3열] Plain','[3행 3열] Changed').replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},userEvent:'input.type'});
           };
@@ -174,7 +208,18 @@ with ExitStack() as cleanup:
                         str(doc.ActiveWindow.Hwnd),"normal **bold** end","-EditText"],check=True,timeout=30)
         assert doc.Content.Text == "Before revised after\r"
         assert doc.Range(7,14).Font.Bold == -1
+        assert word.Selection.Range.Text=="revised",repr(word.Selection.Range.Text)
         assert doc.Undo() and doc.Content.Text == before[0]
+        doc.Content.Text="Roundtrip bold\r\rTail"
+        doc.Range(10,14).Font.Bold=True
+        doc.Content.Select()
+        pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+        subprocess.run([*pane,"Roundtrip **bold**","-EditText"],check=True,timeout=30)
+        assert doc.Content.Text=="Edited bold\r\rTail\r" and doc.Range(7,11).Font.Bold==-1,repr(doc.Content.Text)
+        assert word.Selection.Range.Text==doc.Content.Text
+        subprocess.run([*pane,"Edited **bold**"],check=True,timeout=30)
+        assert doc.Undo() and doc.Content.Text=="Roundtrip bold\r\rTail\r"
+        print("PASS: retained selection and blank paragraph through formatted Markdown round trip")
         table = doc.Tables.Add(doc.Range(doc.Content.End-1,doc.Content.End-1),2,2)
         table.Cell(1,1).Range.InsertBefore("Alpha")
         for row,col,text in [(1,2,"Bold"),(2,1,"Italic"),(2,2,"Plain")]:

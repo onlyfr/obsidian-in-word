@@ -123,6 +123,14 @@ namespace ObsidianInWord.NativePane
                 throw new InvalidOperationException("Word 텍스트 경계를 확인할 수 없습니다. 선택 영역을 다시 읽으세요.");
             target.Text=replacement.Substring(prefix,replacement.Length-prefix-suffix);
         }
+        private readonly string unsavedKey=Guid.NewGuid().ToString("N");
+        private string DraftKey(dynamic document)
+        {
+            if (string.IsNullOrEmpty((string)document.Path)) return "session-"+unsavedKey;
+            using (var hash=System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes((string)document.FullName)));
+        }
+
         private bool applying;
         public EditorControl() { Controls.Add(partial); Controls.Add(apply); Controls.Add(read); }
         private async void ApplyCell(CoreWebView2 core,bool partialOnly=false)
@@ -149,6 +157,19 @@ namespace ObsidianInWord.NativePane
                 if (change.ContainsKey("error")) throw new InvalidOperationException((string)change["error"]);
                 dynamic window = OwnerWindow;
                 dynamic range = window.Selection.Range.Duplicate;
+                int selectedStart=range.Start;
+                int selectedEnd=range.End;
+                int documentEnd=window.Document.Content.End;
+                void KeepSelection()
+                {
+                    try
+                    {
+                        int end=window.Document.Content.End;
+                        int newEnd=Math.Min(end,selectedEnd+(end-documentEnd));
+                        window.Selection.SetRange(selectedStart,Math.Max(selectedStart,newEnd));
+                    }
+                    catch (COMException) { /* The edit succeeded even if Word moved the selection. */ }
+                }
                 if (partialOnly)
                 {
                     var edit=(System.Collections.Generic.Dictionary<string,object>)change["partial"];
@@ -163,6 +184,7 @@ namespace ObsidianInWord.NativePane
                     ReplaceChangedText(target,(string)edit["text"]);
                     originalXml=null;
                     partial.Visible=false;
+                    KeepSelection();
                     core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                     return;
                 }
@@ -201,6 +223,7 @@ namespace ObsidianInWord.NativePane
                             }
                         }
                         finally {recordBlocks.EndCustomRecord();originalXml=null;}
+                        KeepSelection();
                         core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                         return;
                     }
@@ -208,6 +231,7 @@ namespace ObsidianInWord.NativePane
                     {
                         ApplyRich(window,range,change);
                         originalXml=null;
+                        KeepSelection();
                         core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                         return;
                     }
@@ -229,6 +253,7 @@ namespace ObsidianInWord.NativePane
                         undoObject.StartCustomRecord("개체 주변 텍스트 수정");
                         try { foreach(var edit in mixedEdits.AsEnumerable().Reverse()) ReplaceChangedText(window.Document.Range(edit.Item1,edit.Item2),edit.Item3); }
                         finally { undoObject.EndCustomRecord(); originalXml=null; }
+                        KeepSelection();
                         core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                         return;
                     }
@@ -261,6 +286,7 @@ namespace ObsidianInWord.NativePane
                         }
                     }
                     finally { record.EndCustomRecord(); originalXml=null; }
+                    KeepSelection();
                     core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                     return;
                 }
@@ -308,6 +334,7 @@ namespace ObsidianInWord.NativePane
                 }
                 finally { undo.EndCustomRecord(); }
                 originalXml = null;
+                KeepSelection();
                 core.PostWebMessageAsJson("{\"kind\":\"cell-applied\"}");
             }
             catch (Exception error) { core.PostWebMessageAsJson(json.Serialize(new {kind="read-error",message=error.Message})); }
@@ -546,7 +573,7 @@ namespace ObsidianInWord.NativePane
                 string color=rgb==-16777216 ? "#000000" : rgb>=0 && rgb<=0xffffff && rgb!=9999999 ?
                     string.Format("#{0:x2}{1:x2}{2:x2}",rgb&255,(rgb>>8)&255,(rgb>>16)&255) : null;
                 var appearance=new {size=(double)font.Size,color,name=(string)font.Name};
-                result = new {blockData,appearance,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                result = new {draftKey=DraftKey(window.Document),blockData,appearance,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error)
             {
