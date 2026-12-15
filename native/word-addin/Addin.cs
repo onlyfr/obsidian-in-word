@@ -60,6 +60,24 @@ namespace ObsidianInWord.NativePane
         private readonly Button partial = new Button {Text="한 문단만 적용",Dock=DockStyle.Top,AutoSize=true,Visible=false};
         private object[] trackedParagraphs;
         private string[] paragraphMarkup;
+        private bool english;
+        private void UpdateButtons(bool dark)
+        {
+            read.Text = english ? "Read selection" : "선택한 문단 읽기";
+            partial.Text = english ? "Apply one paragraph" : "한 문단만 적용";
+            apply.Text = textSelection ? (english ? "Apply selection" : "선택한 본문 적용")
+                                       : (english ? "Apply edited cells" : "수정한 셀 적용");
+            foreach (var button in new[] { read, apply, partial })
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.FlatAppearance.BorderSize = 0;
+                button.BackColor = button == read ? System.Drawing.Color.FromArgb(50,92,197)
+                    : dark ? System.Drawing.Color.FromArgb(40,47,61) : System.Drawing.Color.FromArgb(245,247,251);
+                button.ForeColor = button == read || dark ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(32,42,59);
+                button.Padding = new Padding(4);
+            }
+        }
+        private bool darkTheme;
         private bool textSelection;
         private Tuple<int,int,string>[] blocks;
         private Tuple<int,int>[] anchors;
@@ -520,7 +538,7 @@ namespace ObsidianInWord.NativePane
                 originalXml = wholeTable || textSelection ? SelectionMarkup(xml) : null;
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
-                apply.Text = textSelection ? "선택한 본문 적용" : "수정한 셀 적용";
+                UpdateButtons(darkTheme);
                 partial.Visible=blocks!=null;
                 apply.Enabled = originalXml != null;
                 dynamic font=range.Font;
@@ -555,6 +573,16 @@ namespace ObsidianInWord.NativePane
                 var core = web.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed=false;
                 core.Settings.IsWebMessageEnabled=true;
+                core.WebMessageReceived += (_,args) => {
+                    if (args.Source!="https://editor.oiw.invalid/index.html") return;
+                    string message;
+                    try { message=args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+                    if (message!="interface:en:dark" && message!="interface:en:light" &&
+                        message!="interface:ko:dark" && message!="interface:ko:light") return;
+                    english=message.StartsWith("interface:en:");
+                    darkTheme=message.EndsWith(":dark");
+                    UpdateButtons(darkTheme);
+                };
                 partial.BringToFront();
                 partial.Click += (_,args)=>ApplyCell(core,true);
                 apply.BringToFront();

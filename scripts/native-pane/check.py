@@ -55,6 +55,22 @@ with ExitStack() as cleanup:
         script = """const must=(v,m)=>{if(!v)throw Error(m)};
         try { const end=Date.now()+15000;
         while(document.querySelector('#plugin-files').disabled && Date.now()<end)await new Promise(r=>setTimeout(r,50));
+        const selectOption=(id,value)=>{
+          const el=document.getElementById(id);
+          el.value=value;
+          el.dispatchEvent(new Event("change"));
+        };
+        const view=document.querySelector(".cm-content").cmTile.root.view;
+        view.dispatch({changes:{from:0,insert:"설정 test"}});
+        selectOption("ui-language","en");
+        selectOption("ui-theme","dark");
+        must(document.documentElement.lang==="en" && document.getElementById("open-settings").textContent==="Settings","English labels");
+        must(getComputedStyle(document.querySelector(".cm-editor")).backgroundColor==="rgb(32, 37, 48)","dark theme");
+        must(view.state.doc.toString()==="설정 test","draft preserved");
+        selectOption("ui-language","ko");
+        selectOption("ui-theme","light");
+        must(document.getElementById("open-settings").textContent==="설정" && getComputedStyle(document.querySelector(".cm-editor")).backgroundColor==="rgb(255, 255, 255)","light theme");
+        view.dispatch({changes:{from:0,to:view.state.doc.length,insert:""}});
         const result=await (async()=>{""" + case + """})();
         document.querySelector('#status').textContent='Native plugin PASS '+result.version;
         } catch(e) {document.querySelector('dialog[open]')?.close();document.querySelector('#status').textContent='Native plugin FAIL '+e.message;}"""

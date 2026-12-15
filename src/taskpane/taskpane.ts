@@ -1,3 +1,4 @@
+import {initInterface} from "./interface";
 import {selectionMathAppearance,documentFontName} from "../convert/math-appearance";
 import {wordObjectLabels} from "./object-labels";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -19,6 +20,7 @@ const loadWord = () => import("./word");
 const status = document.getElementById("status")!;
 const setStatus = (msg: string) => (status.textContent = msg);
 const settings=initSettingsDialog();
+initInterface();
 const mathOutput = document.getElementById("math-output") as HTMLSelectElement;
 mathOutput.value = loadMathOutput();
 const mathSize=document.getElementById('math-image-size') as HTMLInputElement;
