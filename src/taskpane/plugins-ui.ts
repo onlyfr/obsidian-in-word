@@ -30,13 +30,20 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
   const select = $<HTMLSelectElement>("plugin-commands");
   let plugins: StoredPlugin[] = [];
   let changing=false;
+  let initializing=true;
+  let needsConfiguration=false;
   let previousSnippets:string|undefined;
   let browser:ReturnType<typeof initCommunityBrowser>|undefined;
   const runOperation=async(action:()=>Promise<void>)=>{
     if(changing)return;
     changing=true;render();browser?.setBusy(true);
     try{await action();}catch(error){setStatus(`플러그인 작업 실패: ${(error as Error).message}`);}
-    finally{changing=false;render();browser?.setBusy(false);}
+    finally {
+      changing=false;
+      if (needsConfiguration) reconfigure();
+      browser?.setBusy(false);
+      render();
+    }
   };
 
   // --- settings panel (PluginSettingTab) -------------------------------------------------------------------------
@@ -107,6 +114,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
   };
 
   const reconfigure = () => {
+    needsConfiguration=false;
     const bindings = host.hotkeys().map((h) => ({ key: h.key, run: () => host.runCommand(h.commandId) }));
     view.dispatch({ effects: compartment.reconfigure([...host.stateFields(), ...host.extensions(), keymap.of(bindings)]) });
   };
@@ -139,7 +147,6 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
           plugins=plugins.map(item=>item===p?next:item);
           if (open?.id === p.manifest.id) closeSettings();
           next.enabled ? await host.load(next.manifest, next.mainJs, next.stylesCss) : host.unload(p.manifest.id);
-          render();
         });
         const del = el("button", "삭제");
         del.disabled=changing;
@@ -149,7 +156,6 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
           if (open?.id === p.manifest.id) closeSettings();
           host.unload(p.manifest.id);
           plugins = plugins.filter((x) => x !== p);
-          render();
         });
         head.append(toggle, del);
         if (p.enabled && host.settingTabs(p.manifest.id).length) {
@@ -244,7 +250,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     select.replaceChildren(...commands.map((c) => Object.assign(document.createElement("option"), { value: c.id, textContent: c.name })));
     select.disabled=changing || commands.length===0;$<HTMLButtonElement>("plugin-run").disabled=changing || commands.length===0;
     $<HTMLInputElement>('plugin-files').disabled=changing;
-    browser?.refresh();
+
     document.getElementById('transfer-export')?.toggleAttribute('disabled',changing);
     document.getElementById('transfer-file')?.toggleAttribute('disabled',changing);
     document.getElementById('transfer-preferences')?.toggleAttribute('disabled',changing);
@@ -252,6 +258,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
 
   host.onChange = () => {
     if (open && !host.settingTabs(open.id).includes(open.tab)) closeSettings();
+    if (changing || initializing) { needsConfiguration=true; return; }
     reconfigure();
     render();
   };
@@ -286,7 +293,6 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
       await library.save(stored);
       plugins = [...plugins.filter((p) => p.manifest.id !== manifest.id), stored];
       await host.load(manifest, mainJs, stored.stylesCss);
-      render();
     } catch (e) {
       setStatus(`플러그인 불러오기 실패: ${(e as Error).message}`);
     } finally {
@@ -297,6 +303,8 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
 
   plugins = await library.list();
   for (const p of plugins.filter((x) => x.enabled)) await host.load(p.manifest, p.mainJs, p.stylesCss);
+  initializing=false;
+  if (needsConfiguration) reconfigure();
   browser=initCommunityBrowser({installed:()=>plugins,runOperation,install:async stored=>{
     const old=plugins.find(p=>p.manifest.id===stored.manifest.id);
     if(old && !(await askConfirm($("plugins"),`${stored.manifest.name}: 설치된 ${old.manifest.version??'버전 미상'}을 ${stored.manifest.version} (${stored.source?.tag})로 교체할까요? 교체 후에는 꺼짐 상태입니다.`, '교체','취소')))return false;
@@ -305,11 +313,10 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     if(open?.id===stored.manifest.id)closeSettings();
     host.unload(stored.manifest.id);
     plugins=[...plugins.filter(p=>p.manifest.id!==stored.manifest.id),stored];
-    render();
     return true;
   }});
   if(transferOptions)initTransferUi({library,dataStore,installed:()=>plugins,runOperation,
-    changed:async()=>{plugins=await library.list();render();},...transferOptions});
+    changed:async()=>{plugins=await library.list();},...transferOptions});
   render();
   $("plugin-loading").hidden=true;
   return host;

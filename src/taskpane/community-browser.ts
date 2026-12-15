@@ -20,11 +20,18 @@ export function initCommunityBrowser(options:{
   const reconnect=get<HTMLButtonElement>('community-reconnect');
   let readAsset:CommunityAssetReader|undefined;
   let catalog:CommunityPlugin[]=[],hasCatalog=false,fetching=false,busy=false,page=0;
+  let lastCatalog:CommunityPlugin[]|undefined;
+  let lastQuery="";
+  let filtered:CommunityPlugin[]=[];
   const render=()=>{
     load.disabled=fetching || busy;load.textContent=hasCatalog?'목록 새로고침':'공식 목록 불러오기';
     reconnect.disabled=busy;
     search.disabled=!hasCatalog;
-    const filtered=searchCommunityPlugins(catalog,search.value);
+    if (catalog!==lastCatalog || search.value!==lastQuery) {
+      lastCatalog=catalog;
+      lastQuery=search.value;
+      filtered=lastQuery.trim() ? searchCommunityPlugins(catalog,lastQuery) : catalog;
+    }
     const totalPages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));page=Math.min(page,totalPages-1);
     results.replaceChildren();
     if(hasCatalog){

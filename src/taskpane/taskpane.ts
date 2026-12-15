@@ -17,7 +17,7 @@ document.getElementById('app-build')!.textContent='앱 빌드 '+(typeof __APP_BU
 
 // Heavy parts are separate chunks loaded after the first paint: the markdown language support (pulls in the
 // HTML/JS/CSS parsers), the converters + Word glue (`./word`) and the plugin subsystem (`./plugins-ui`).
-const nativeEditor = !!document.querySelector('meta[name="oiw-native-pane"]');
+const nativeEditor = import.meta.env.MODE === "word-native";
 const loadWord = () => import("./word");
 
 const status = document.getElementById("status")!;
@@ -214,7 +214,7 @@ if (nativeEditor) {
       if (mixed) return {pieces:mixed(submitted.toString()),readId:originalSelection.readId};
       if (planText) return {paragraphs:planText(submitted.toString()),readId:originalSelection.readId};
       if (planPlain) return {cells:planPlain(source),readId:originalSelection.readId};
-      return {cells:planCell(originalSelection.markdown,view.state.doc.toString()),readId:originalSelection.readId};
+      return {cells:planCell(originalSelection.markdown,source),readId:originalSelection.readId};
     } catch (error) { return {error:(error as Error).message}; }
   };
   Object.assign(window,{nativeRichResult:()=>richResult});

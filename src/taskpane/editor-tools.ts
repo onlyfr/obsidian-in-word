@@ -1,7 +1,6 @@
 import {openSearchPanel,search,searchKeymap} from "@codemirror/search";
-import {keymap} from "@codemirror/view";
 import { StateEffect, type Text } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import type { MathSpan } from "../convert/equations";
 
@@ -34,13 +33,21 @@ export function initEditorTools(view:EditorView, openSettings:()=>void) {
       } else spans=[];
       scanned=doc;
     }
-    const span=spans.find(item=>item.start<=selection.main.head && selection.main.head<=item.end);
+    // Spans are ordered and disjoint. Cursor moves reuse the last document scan.
+    const head=selection.main.head;
+    let low=0,high=spans.length;
+    while (low<high) {
+      const mid=(low+high)>>>1;
+      if (spans[mid].end<head) low=mid+1;
+      else high=mid;
+    }
+    const span=spans[low]?.start<=head ? spans[low] : undefined;
     if (!span?.latex || span.latex.length>8000) {
       preview.hidden=true;
       shown=undefined;
       return;
     }
-    if (shown===span) return;
+    if (shown?.latex===span.latex && shown.display===span.display) return;
     const {mathRenderer}=await import("../plugins/math");
     await mathRenderer.load();
     if (token!==revision) return;
@@ -54,7 +61,7 @@ export function initEditorTools(view:EditorView, openSettings:()=>void) {
     if (!enabled.checked) { preview.hidden=true; shown=undefined; return; }
     timer=window.setTimeout(()=>update(token).catch(()=>{
       if (token===revision) { preview.hidden=true; shown=undefined; }
-    }),100);
+    }),view.state.doc===scanned ? 0 : 100);
   }
   enabled.onchange=()=>{
     try { localStorage.setItem(key,enabled.checked?"on":"off"); } catch { /* session only */ }

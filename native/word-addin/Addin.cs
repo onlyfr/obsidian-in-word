@@ -91,18 +91,19 @@ namespace ObsidianInWord.NativePane
             body.DescendantsAndSelf().Attributes().Where(a => a.Name.LocalName == "paraId" || a.Name.LocalName == "textId" || a.Name.LocalName.StartsWith("rsid")).Remove();
             // Word may change a hyperlink target while retaining its relationship ID.
             XNamespace pkg = "http://schemas.microsoft.com/office/2006/xmlPackage";
-            var links = package.Descendants(pkg+"part").SingleOrDefault(p => (string)p.Attribute(pkg+"name")=="/word/_rels/document.xml.rels");
+            var parts = package.Descendants(pkg+"part").ToDictionary(p => (string)p.Attribute(pkg+"name"));
+            parts.TryGetValue("/word/_rels/document.xml.rels",out var links);
+            var targets = links?.Descendants().Where(el=>el.Attribute("Id")!=null)
+                .ToDictionary(el=>(string)el.Attribute("Id"),el=>(string)el.Attribute("Target"));
             XNamespace wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
             body.Descendants().Attributes().Where(a=>a.Name==XName.Get("anchorId","http://schemas.microsoft.com/office/word/2010/wordml") || a.Name==wp14+"anchorId" || a.Name==wp14+"editId").Remove();
             // Resolve package-local IDs: Word can renumber relationships on each export.
             XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
             foreach (var attr in body.DescendantsAndSelf().Attributes().Where(a=>a.Name.Namespace==r))
             {
-                var rel=links?.Descendants().FirstOrDefault(el=>(string)el.Attribute("Id")==attr.Value);
-                if (rel==null) continue;
-                var target=(string)rel.Attribute("Target");
+                if (targets==null || !targets.TryGetValue(attr.Value,out var target)) continue;
                 var uri=new Uri(new Uri("https://package.invalid/word/document.xml"),target);
-                var part=package.Descendants(pkg+"part").FirstOrDefault(p=>(string)p.Attribute(pkg+"name")==uri.AbsolutePath);
+                parts.TryGetValue(uri.AbsolutePath,out var part);
                 attr.Value=part?.Element(pkg+"binaryData")?.Value ?? target;
             }
             return body.ToString(SaveOptions.DisableFormatting);

@@ -23,6 +23,7 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
       }
       const {anchor,head}=view.state.selection.main;
       const value=JSON.stringify({baseline,text:view.state.doc.toString(),anchor,head});
+      if (value===saved) return;
       storage.setItem(key,value);
       saved=value;
     } catch {
@@ -38,14 +39,14 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
   document.addEventListener("visibilitychange",()=>{if (document.hidden) save();});
   async function bind(id:string,start:number,source:string) {
     clearTimeout(timer);
-    key=id ? "oiw:draft:"+id+":"+start : "";
+    key="";
     baseline=source;
     saved=null;
-    if (!key) return;
+    if (!id) return;
     try {
       storage=id.startsWith("session-") ? sessionStorage : localStorage;
       const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(source));
-      key+=":"+Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
+      key="oiw:draft:"+id+":"+start+":"+Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
       saved=storage.getItem(key);
       if (!saved) return;
       const draft=JSON.parse(saved);
