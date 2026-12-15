@@ -1,6 +1,6 @@
 # Word 시험 기록
 
-각 기록의 지원 범위, 빌드, 측정값은 해당 시험 날짜를 기준으로 한다. 현재 설치·사용법은 [README](../../README.md), 네이티브 작업창의 최신 검증 범위는 [전환 계획](../native-word-transition.md), 재현 명령은 [Word 시험 안내](../../scripts/word-host/README.md)에서 확인할 수 있다. 기록에 나오는 `test-docs/`는 시험할 때 로컬에 생성되는 결과 폴더다.
+각 시험 당시의 환경과 측정값을 보관합니다. 현재 사용법은 [README](../../README.md), 최신 검사 명령은 [네이티브 빌드와 검증](../native-word-transition.md)을 참고하세요.
 
 ## 2026-11-24
 
