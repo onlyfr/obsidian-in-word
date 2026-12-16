@@ -37,7 +37,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   return {html,objects,sidecar:Array.from(sidecar.entries()).length ? sidecarToXml(sidecar) : ""};
 }
 
-const defaultFonts={block:"Consolas",inline:"Consolas"};
+const defaultFonts={body:"",code:"Consolas"};
 const callouts=[
   ["note","✎","#275DB0","#EAF2FF"],
   ["abstract summary tldr","≡","#126881","#E3F6FA"],
@@ -57,12 +57,11 @@ const callouts=[
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
 export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string,fonts=defaultFonts) {
   const html=markdownToHtml(source,undefined,true);
-  if (!html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) return html;
+  if (!fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) return html;
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
   for (const code of doc.querySelectorAll("code")) {
     const pre=code.closest("pre");
-    const family=pre ? fonts.block : fonts.inline;
-    code.style.fontFamily=JSON.stringify(family);
+    code.style.fontFamily=JSON.stringify(fonts.code);
     if (pre) pre.style.fontFamily=code.style.fontFamily;
   }
   for (const quote of doc.querySelectorAll("blockquote")) {
@@ -91,6 +90,11 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     for (const paragraph of quote.children) {
       if (paragraph.tagName==="BLOCKQUOTE") continue;
       paragraph.setAttribute("style",`border-left:3pt solid ${color};background:${background};padding:6pt 10pt;margin:0 0 4pt`);
+    }
+  }
+  if (fonts.body) {
+    for (const block of doc.querySelectorAll<HTMLElement>("p,li,td,th,h1,h2,h3,h4,h5,h6")) {
+      block.style.fontFamily=JSON.stringify(fonts.body);
     }
   }
   const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);

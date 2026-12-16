@@ -166,9 +166,9 @@ if (nativeEditor) {
   status.classList.add("native-status");
   document.getElementById("attachments")!.hidden=false;
   const bridge=(window as any).chrome.webview;
-  const blockFont=document.getElementById("block-font") as HTMLSelectElement;
-  const inlineFont=document.getElementById("inline-font") as HTMLSelectElement;
-  const codeFonts=()=>({block:blockFont.value || "Consolas",inline:inlineFont.value || "Consolas"});
+  const bodyFont=document.getElementById("body-font") as HTMLSelectElement;
+  const codeFont=document.getElementById("code-font") as HTMLSelectElement;
+  const wordFonts=()=>({body:bodyFont.value,code:codeFont.value || "Consolas"});
   const pickFolder=document.getElementById("pick-folder")!;
   const clearFolder=document.getElementById("clear-folder")!;
   const folderError=document.getElementById("folder-error")!;
@@ -237,7 +237,7 @@ if (nativeEditor) {
           appearance=selectionMathAppearance(selectedFont ?? {});
           if(mathSource.value==="document") appearance.fontFamily=documentFontName(selectedFont?.name);
         }
-        import("../body/native-rich").then(m=>m.renderNativeRich(source,mathOutput.value==="images"?"images":"hybrid",appearance,codeFonts()))
+        import("../body/native-rich").then(m=>m.renderNativeRich(source,mathOutput.value==="images"?"images":"hybrid",appearance,wordFonts()))
           .then(r=>{if(token===generation)richResult={...r,readId,unchanged:submitted.eq(syncedDoc)};})
           .catch(e=>{if(token===generation)richResult={error:String(e)};});
         return {pending:true};
@@ -250,11 +250,11 @@ if (nativeEditor) {
           try { caret=mapCaret(source,paragraphs[0].map(run=>run.text).join(""),view.state.selection.main.head,true); }
           catch { /* Keep the full range for ambiguous markup. */ }
         }
-        return {paragraphs,caret,inlineFont:codeFonts().inline,unchanged:submitted.eq(syncedDoc),readId:original.readId};
+        return {paragraphs,caret,...wordFonts(),unchanged:submitted.eq(syncedDoc),readId:original.readId};
       }
       if (planPlain) return {cells:planPlain(source),readId:original.readId};
       const cells=planCell!(original.markdown,source);
-      const font=codeFonts().inline.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;");
+      const font=wordFonts().code.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;");
       for (const cell of cells) cell.xml=cell.xml.replaceAll('="Consolas"',()=>`="${font}"`);
       return {cells,readId:original.readId};
     } catch (error) { return {error:(error as Error).message}; }
@@ -265,11 +265,19 @@ if (nativeEditor) {
     const data = (event as MessageEvent).data;
     if (data?.kind==="fonts") {
       document.getElementById("code-fonts")!.hidden=false;
-      for (const select of [blockFont,inlineFont]) {
+      for (const select of [bodyFont,codeFont]) {
         const key="oiw:"+select.id;
         const names=new Set<string>(["Consolas",...data.names]);
         select.replaceChildren(...Array.from(names,name=>new Option(name,name)));
-        try { const saved=localStorage.getItem(key); if (saved && names.has(saved)) select.value=saved; } catch { /* session only */ }
+        if (select===bodyFont) {
+          select.prepend(new Option("문서 기본값",""));
+          select.value="";
+        }
+        try {
+          const keys=select===codeFont ? [key,"oiw:inline-font","oiw:block-font"] : [key];
+          const saved=keys.map(id=>localStorage.getItem(id)).find(name=>name && names.has(name));
+          if (saved) select.value=saved;
+        } catch { /* session only */ }
         select.onchange=()=>{try {localStorage.setItem(key,select.value);} catch { /* session only */ }};
       }
       return;

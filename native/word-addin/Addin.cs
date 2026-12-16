@@ -364,7 +364,8 @@ namespace ObsidianInWord.NativePane
                                 span.Font.Bold=(bool)r["bold"] ? -1 : 0;
                                 span.Font.Italic=(bool)r["italic"] ? -1 : 0;
                                 span.Font.StrikeThrough=(bool)r["strike"] ? -1 : 0;
-                                if ((bool)r["code"]) span.Font.Name=(string)change["inlineFont"];
+                                string family=(string)change[(bool)r["code"] ? "code" : "body"];
+                                if (!string.IsNullOrEmpty(family)) span.Font.Name=family;
                                 pos+=value.Length;
                             }
                             pos++;

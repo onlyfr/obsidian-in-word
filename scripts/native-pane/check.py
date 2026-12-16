@@ -153,7 +153,7 @@ with ExitStack() as cleanup:
         if "--styles" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const timer=setInterval(()=>{
-              const inline=document.getElementById("inline-font"),block=document.getElementById("block-font");
+              const inline=document.getElementById("code-font"),block=document.getElementById("body-font");
               if(!inline.options.length)return;
               clearInterval(timer);
               inline.value="Courier New";block.value="Arial";
@@ -258,11 +258,12 @@ with ExitStack() as cleanup:
                 return target
             print(ascii(doc.Content.Text),locate_style("InlineCode").Font.Name,locate_style("BlockCode").Font.Name)
             assert locate_style("InlineCode").Font.Name=="Courier New"
-            assert locate_style("BlockCode").Font.Name=="Arial"
+            assert locate_style("BlockCode").Font.Name=="Courier New"
+            assert locate_style("Text").Font.Name=="Arial"
             assert locate_style("Check").Font.Color!=locate_style("Warning").Font.Color
             assert "Confirmed" in doc.Content.Text and "Careful" in doc.Content.Text and "[!" not in doc.Content.Text
             assert doc.Undo() and doc.Content.Text=="\r"
-            print("PASS: separate code fonts and styled callouts")
+            print("PASS: body and shared code fonts and styled callouts")
             raise SystemExit(0)
         if "--actions" in sys.argv:
             import time
