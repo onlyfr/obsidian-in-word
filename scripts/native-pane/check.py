@@ -150,6 +150,21 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--notes" in sys.argv:
+            images=fixture/"images"
+            images.mkdir()
+            shutil.copyfile(repo/"native/windows-host/ribbon/icon32.png",images/"sample.png")
+            config=Path(os.environ["LOCALAPPDATA"])/"ObsidianInWord"/"attachments.txt"
+            config.parent.mkdir(exist_ok=True)
+            if config.exists(): cleanup.callback(config.write_bytes,config.read_bytes())
+            else: cleanup.callback(config.unlink,missing_ok=True)
+            config.write_text(str(images),encoding="utf8")
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            const source='<u>Under</u> <font color="#245bdb">Blue</font> <mark style="background:#b1ffff">Mark</mark><br>Tail\n\n![[sample.png|center|80]]\n\n| A | B |\n| --- | --- |\n| ![[sample.png\\|40]] | ok |\n\nMath $x^2$ end';
+            view.dispatch({changes:{from:0,insert:source}});
+            document.getElementById('status').textContent='Long input ready';
+            """,encoding="utf8")
         if "--long" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -212,6 +227,36 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--notes" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=125)
+            assert "OWBNATIVE" not in doc.Content.Text,ascii(doc.Content.Text)
+            assert doc.InlineShapes.Count==2 and doc.Tables(1).Cell(2,1).Range.InlineShapes.Count==1
+            assert doc.OMaths.Count==1 and doc.Range(0,5).Font.Underline
+            assert doc.Range(6,10).Font.Color==0xdb5b24
+            assert doc.Range(11,15).Shading.BackgroundPatternColor==0xffffb1
+            assert "Mark\vTail" in doc.Content.Text
+            assert abs(doc.InlineShapes(1).Width-60)<1 and abs(doc.InlineShapes(2).Width-30)<1
+            assert doc.InlineShapes(1).Range.Paragraphs(1).Alignment==1
+            doc.Paragraphs(1).Range.Select()
+            for expected in ["<u>Under</u>",'color="#245BDB"', "background:#B1FFFF","<br>"]:
+                subprocess.run([*pane,expected],check=True,timeout=30)
+            doc.InlineShapes(1).Range.Select()
+            subprocess.run([*pane,"![[sample.png|center|80]]"],check=True,timeout=30)
+            assert doc.Undo() and doc.Content.Text=="\r"
+            assert doc.Redo() and doc.InlineShapes.Count==2
+            saved=fixture/"embedded.docx"
+            doc.SaveAs2(str(saved),FileFormat=16)
+            (images/"sample.png").unlink()
+            snapshot=fixture/"check-embedded.docx"
+            shutil.copyfile(saved,snapshot)
+            reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+            try:
+                assert reopened.InlineShapes.Count==2 and reopened.Tables(1).Cell(2,1).Range.InlineShapes.Count==1
+                assert reopened.InlineShapes(1).AlternativeText.endswith("![[sample.png|center|80]]")
+            finally: reopened.Close(0)
+            print("PASS: embedded table and centered images, dimensions, native math, note styles, Undo/Redo")
+            raise SystemExit(0)
         if "--long" in sys.argv:
             subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                             str(doc.ActiveWindow.Hwnd),"Long input ready","-Open","-LongInput"],check=True,timeout=130)

@@ -1,4 +1,8 @@
 const english:Record<string,string> = {
+  "첨부파일":"Attachments",
+  "폴더 선택":"Choose folder",
+  "경로 해제":"Clear folder",
+  "지정한 폴더 없음":"No folder selected",
   "초안":"Drafts",
   "저장된 초안":"Saved drafts",
   "업데이트 확인":"Check updates",

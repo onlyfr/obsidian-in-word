@@ -167,9 +167,9 @@ namespace ObsidianInWord.NativePane
                     if (range.StoryType!=1 || range.Start!=0 || range.End!=0 || doc.Content.End!=1 ||
                         doc.Shapes.Count!=0 || doc.Tables.Count!=0 || (string)doc.Content.Text!="\r")
                         throw new InvalidOperationException("빈 문서에만 바로 적용할 수 있습니다. 기존 본문은 먼저 읽으세요.");
-                    ApplyRich(window,range,change);
+                    int missing=InsertRich(window,range,change);
                     readId=Guid.NewGuid().ToString();
-                    core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
+                    core.PostWebMessageAsJson(json.Serialize(new {kind="text-applied",missing}));
                     return;
                 }
                 if (caretPosition>=0 && textSelection)
@@ -253,10 +253,10 @@ namespace ObsidianInWord.NativePane
                     }
                     if(change.ContainsKey("html"))
                     {
-                        ApplyRich(window,range,change);
+                        int missing=InsertRich(window,range,change);
                         originalXml=null;
                         KeepSelection();
-                        core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
+                        core.PostWebMessageAsJson(json.Serialize(new {kind="text-applied",missing}));
                         return;
                     }
                     if (anchors.Length>0)
@@ -429,8 +429,48 @@ namespace ObsidianInWord.NativePane
                 foreach(dynamic part in parts)part.Delete();
             };
         }
-        private static void ApplyRich(dynamic window,dynamic range,System.Collections.Generic.Dictionary<string,object> change)
+        private static readonly string AttachmentConfig=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObsidianInWord","attachments.txt");
+        private static string AttachmentFolder() => File.Exists(AttachmentConfig) ? File.ReadAllText(AttachmentConfig) : "";
+
+        private static bool InsertPicture(dynamic doc,dynamic target,string folder,Dictionary<string,object> item)
         {
+            string name=(string)item["file"];
+            if (folder.Length==0 || name.Length==0 || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+                !System.Text.RegularExpressions.Regex.IsMatch(name,@"\.(png|jpe?g|gif|bmp|tiff?)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
+            var path=Path.Combine(folder,name);
+            if (!File.Exists(path) || (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0) return false;
+            bool standalone=((string)target.Paragraphs[1].Range.Text).Trim(' ','\r','\a','\t')==(string)item["marker"];
+            dynamic anchor=target.Duplicate;
+            dynamic picture;
+            try { picture=doc.InlineShapes.AddPicture(path,false,true,anchor); }
+            catch (COMException) { return false; }
+
+            dynamic remaining=picture.Range.Paragraphs[1].Range.Duplicate;
+            remaining.Find.ClearFormatting();
+            if ((bool)remaining.Find.Execute((string)item["marker"],true,false,false,false,false,true,0))
+                remaining.Text="";
+            picture.AlternativeText="owb:attachment:"+(string)item["source"];
+            dynamic paragraph=picture.Range.Paragraphs[1];
+            float available=(float)picture.Range.PageSetup.PageWidth-(float)picture.Range.PageSetup.LeftMargin-(float)picture.Range.PageSetup.RightMargin;
+            if (picture.Range.Tables.Count>0 && !(bool)picture.Range.Tables[1].AllowAutoFit) available=Math.Min(available,(float)picture.Range.Cells[1].Width-12);
+            int width=(int)item["width"],height=(int)item["height"];
+            float requested=width>0 ? width*0.75f : (float)picture.Width;
+            picture.LockAspectRatio=-1;
+            picture.Width=Math.Max(1f,Math.Min(available,requested));
+            if (width>0 && height>0) {
+                picture.LockAspectRatio=0;
+                picture.Height=Math.Min(1584f,(float)picture.Width*height/width);
+            }
+            string align=(string)item["align"];
+            if (align!="" && standalone)
+                paragraph.Alignment=align=="center" ? 1 : align=="right" ? 2 : 0;
+            return true;
+        }
+
+        private static int InsertRich(dynamic window,dynamic range,System.Collections.Generic.Dictionary<string,object> change)
+        {
+            int missing=0;
+            string folder=AttachmentFolder();
             string file=Path.Combine(Path.GetTempPath(),"oiw-"+Guid.NewGuid().ToString("N")+".html");
             try
             {
@@ -444,22 +484,31 @@ namespace ObsidianInWord.NativePane
                 {
                     range.InsertFile(file);
                     int nextMarker=start;
-                    var locations=new List<Tuple<int,int,string>>();
+                    var locations=new List<Tuple<int,int,Dictionary<string,object>>>();
                     foreach (var item in ((System.Collections.IEnumerable)change["objects"]).Cast<System.Collections.Generic.Dictionary<string,object>>())
                     {
                         dynamic search=doc.Range(nextMarker,doc.Content.End-tail);
                         search.Find.ClearFormatting();
                         if (!(bool)search.Find.Execute((string)item["marker"],true,false,false,false,false,true,0))
                             throw new InvalidOperationException("삽입한 수식 위치를 찾지 못했습니다.");
-                        locations.Add(Tuple.Create((int)search.Start,(int)search.End,(string)item["xml"]));
+                        locations.Add(Tuple.Create((int)search.Start,(int)search.End,item));
                         nextMarker=search.End;
                     }
                     foreach (var location in locations.AsEnumerable().Reverse())
                     {
                         int at=location.Item1,oldLength=doc.Content.End,count=location.Item2-at;
+                        var item=location.Item3;
+                        if (item.ContainsKey("file")) {
+                            dynamic target=doc.Range(at,location.Item2);
+                            if (!InsertPicture(doc,target,folder,item)) {
+                                target.Text=(string)item["source"];
+                                missing++;
+                            }
+                            continue;
+                        }
                         bool standalone=(at==0 || (string)doc.Range(at-1,at).Text=="\r") &&
                             (string)doc.Range(location.Item2,location.Item2+1).Text=="\r";
-                        doc.Range(at,location.Item2).InsertXML(location.Item3);
+                        doc.Range(at,location.Item2).InsertXML((string)item["xml"]);
                         int end=at+doc.Content.End-oldLength+count;
                         // Word requires the paragraph mark immediately before a table.
                         if (!standalone && end>at && (string)doc.Range(end-1,end).Text=="\r" &&
@@ -471,6 +520,7 @@ namespace ObsidianInWord.NativePane
                 finally { undo.EndCustomRecord(); }
             }
             finally { if(File.Exists(file))File.Delete(file); }
+            return missing;
         }
         private void ReadSelection(CoreWebView2 core)
         {
@@ -661,6 +711,21 @@ namespace ObsidianInWord.NativePane
                     if (args.Source!="https://editor.oiw.invalid/index.html") return;
                     string message;
                     try { message=args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+                    if (message=="attachments:get" || message=="attachments:pick" || message=="attachments:clear") {
+                        try {
+                            if (message=="attachments:pick") {
+                                using (var picker=new FolderBrowserDialog {SelectedPath=AttachmentFolder(),ShowNewFolderButton=false}) {
+                                    if (picker.ShowDialog(this)!=DialogResult.OK) return;
+                                    Directory.CreateDirectory(Path.GetDirectoryName(AttachmentConfig));
+                                    File.WriteAllText(AttachmentConfig,picker.SelectedPath);
+                                }
+                            } else if (message=="attachments:clear") File.Delete(AttachmentConfig);
+                            core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="attachment-path",path=AttachmentFolder()}));
+                        } catch (Exception ex) {
+                            core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="read-error",message=ex.Message}));
+                        }
+                        return;
+                    }
                     if (message!="interface:en:dark" && message!="interface:en:light" &&
                         message!="interface:ko:dark" && message!="interface:ko:light") return;
                     english=message.StartsWith("interface:en:");

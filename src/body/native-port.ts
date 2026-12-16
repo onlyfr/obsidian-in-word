@@ -55,7 +55,8 @@ interface NativeObject {start:number;end:number;math?:boolean;alt?:string}
 export function readNativeObjects(data:{xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[];sidecars:string[]}, preserved?: string[]) {
   const sidecar = new MemorySidecar();
   for (const xml of data.sidecars) sidecarFromXml(xml,sidecar);
-  if (typeof data.pictureAlt === "string") return readNativePicture(data.pictureAlt,sidecar);
+  const attachment=(alt:string)=>/^owb:attachment:(!\[\[[^\]\r\n]+\]\])$/.exec(alt)?.[1];
+  if (typeof data.pictureAlt === "string") return attachment(data.pictureAlt) ?? readNativePicture(data.pictureAlt,sidecar);
   const doc = new DOMParser().parseFromString(data.xml,"application/xml");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
   const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
@@ -83,7 +84,7 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
       const run = doc.createElementNS(W,"w:r");run.append(token);node.replaceWith(run);
     } else {
       // This pane reads mixed paragraphs without a write path. Keep ordinary pictures in Word.
-      replacements[i] = parseMathImgAlt(obj.alt ?? "") ? readNativePicture(obj.alt ?? "",sidecar) : "[그림 · Word 원본 유지]";
+      replacements[i] = attachment(obj.alt ?? "") ?? (parseMathImgAlt(obj.alt ?? "") ? readNativePicture(obj.alt ?? "",sidecar) : "[그림 · Word 원본 유지]");
       node.replaceWith(token);
     }
     text = text.slice(0,from)+marker+text.slice(to);
@@ -161,7 +162,7 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],origi
 }
 
 export function readNativeSelection(xml:string, expected:string) {
-  const {paragraphs} = parseNativeParagraphs(xml,"rendered");
+  const {paragraphs} = parseNativeParagraphs(xml,"rendered",true);
   const visible = paragraphs.map(p => p.visible).join("\r");
   if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
   return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
@@ -332,7 +333,7 @@ export function nativeCellChange(original:string,draft:string) {
   return changes;
 }
 
-function parseNativeParagraphs(xml:string, mode:"source"|"rendered") {
+function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false) {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("본문 OOXML을 읽을 수 없습니다");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
@@ -368,12 +369,13 @@ function parseNativeParagraphs(xml:string, mode:"source"|"rendered") {
       if (["pPr","proofErr"].includes(runNode.localName)) continue;
       if (runNode.localName !== "r") throw new Error("필드·책갈피·객체가 있는 문단은 아직 편집하지 않습니다");
       const own = child(runNode,"rPr");
-      if (mode !== "source" && own && Array.from(own.children).some(p => ["u","vertAlign","dstrike","highlight","shd","vanish"].includes(p.localName)))
+      if (mode !== "source" && own && Array.from(own.children).some(p => (note ? ["vertAlign","dstrike","highlight","vanish"] : ["u","vertAlign","dstrike","highlight","shd","vanish"]).includes(p.localName)))
         throw new Error("이 run의 서식은 네이티브 편집 실험에서 아직 보존하지 못합니다");
       const props = [...paragraphProperties,...styleProperties(child(own,"rStyle")?.getAttributeNS(W,"val") ?? ""),...(own ? [own] : [])];
       let text = "";
       for (const part of Array.from(runNode.children)) {
         if (part.localName === "rPr") continue;
+        if (note && part.namespaceURI===W && part.localName==="br" && (!part.hasAttributeNS(W,"type") || part.getAttributeNS(W,"type")==="textWrapping")) {text+="\v";continue;}
         if (mode === "source" && part.namespaceURI === W && ["tab","br"].includes(part.localName)) {text += part.localName === "tab" ? "\t" : "\v"; continue;}
         if (part.namespaceURI !== W || part.localName !== "t") throw new Error("여러 줄·특수 run은 아직 편집하지 않습니다");
         text += part.textContent ?? "";
@@ -385,6 +387,14 @@ function parseNativeParagraphs(xml:string, mode:"source"|"rendered") {
       if (on(props,"strike")) run = `<s>${run}</s>`;
       if (on(props,"i")) run = `<em>${run}</em>`;
       if (on(props,"b")) run = `<strong>${run}</strong>`;
+      if (note) {
+        run=run.replaceAll("\v","<oiw-note data-note-break='1'>BR</oiw-note>");
+        const color=child(own,"color")?.getAttributeNS(W,"val");
+        const fill=child(own,"shd")?.getAttributeNS(W,"fill");
+        if(on(props,"u") && child(own,"u")?.getAttributeNS(W,"val")!=="none") run=`<oiw-note data-note="u">${run}</oiw-note>`;
+        if(color && /^[a-f0-9]{6}$/i.test(color)) run=`<oiw-note data-note="font" data-color="${color}">${run}</oiw-note>`;
+        if(fill && /^[a-f0-9]{6}$/i.test(fill)) run=`<oiw-note data-note="mark" data-color="${fill}">${run}</oiw-note>`;
+      }
       html += run;
     }
     return {visible,html};

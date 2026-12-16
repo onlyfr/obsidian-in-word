@@ -121,6 +121,18 @@ export function markdownToHtml(src: string,images?:StyleEnv['images']): string {
 }
 
 const td = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced" });
+td.addRule("nativeNoteStyle", {
+  filter: node => node.nodeName==="OIW-NOTE" && (node.hasAttribute("data-note") || node.hasAttribute("data-note-break")),
+  replacement: (content,node)=>{
+    const span=node as HTMLElement;
+    if (span.hasAttribute("data-note-break")) return "<br>";
+    const kind=span.dataset.note,color=span.dataset.color;
+    if (kind==="u") return `<u>${content}</u>`;
+    if (!color || !/^[0-9a-f]{6}$/i.test(color)) return content;
+    if (kind==="font") return `<font color="#${color}">${content}</font>`;
+    return kind==="mark" ? `<mark style="background:#${color}">${content}</mark>` : content;
+  }
+});
 td.addRule("wordStrike", {filter: node => node.nodeName === "S" || node.nodeName === "STRIKE", replacement: content => content ? `~~${content}~~` : ""});
 // Escape literal tildes as text, before semantic strike delimiters are added by replacement rules.
 const escapeText = td.escape.bind(td);

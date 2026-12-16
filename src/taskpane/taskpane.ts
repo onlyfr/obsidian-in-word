@@ -164,6 +164,10 @@ function showTableCopies(copies: {index:number; markdown:string}[] = [], editabl
 if (nativeEditor) {
   document.body.insertBefore(status,document.querySelector("header"));
   status.classList.add("native-status");
+  document.getElementById("attachments")!.hidden=false;
+  const bridge=(window as any).chrome.webview;
+  document.getElementById("pick-folder")!.onclick=()=>bridge.postMessage("attachments:pick");
+  document.getElementById("clear-folder")!.onclick=()=>bridge.postMessage("attachments:clear");
   const drafts=trackDrafts(view,()=>syncedDoc,setStatus);
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("빈 문서에는 마크다운을 바로 입력하세요. 기존 본문은 선택한 문단 읽기를 누르세요.");
@@ -238,7 +242,11 @@ if (nativeEditor) {
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
-    if (data?.kind === "text-applied") { initial=false; originalSelection=undefined; syncedDoc=submitted; drafts.save(); setStatus("선택한 본문을 적용했습니다."); return; }
+    if (data?.kind==="attachment-path") {
+      document.getElementById("attachment-path")!.textContent=data.path || (document.documentElement.lang==="en"?"No folder selected":"지정한 폴더 없음");
+      return;
+    }
+    if (data?.kind === "text-applied") { initial=false; originalSelection=undefined; syncedDoc=submitted; drafts.save(); setStatus(data.missing ? (document.documentElement.lang==="en" ? "Images kept as text: "+data.missing : "적용 완료 · 이미지 "+data.missing+"개는 원문으로 유지했습니다.") : "선택한 본문을 적용했습니다."); return; }
     if (data?.kind === "cell-applied") { originalSelection = undefined; syncedDoc = submitted; drafts.save(); setStatus("수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요."); return; }
     if (data?.kind === "read-error") { setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
@@ -299,6 +307,7 @@ if (nativeEditor) {
       showTableCopies(table?.copies,!!planPlain,table?.nestedCells);
     });
   });
+  bridge.postMessage("attachments:get");
 } else Office.onReady((info) => {
   if (info.host !== Office.HostType.Word) {
     setStatus("Word에서만 동작합니다.");
