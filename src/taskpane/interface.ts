@@ -1,7 +1,12 @@
 const english:Record<string,string> = {
   "첨부파일":"Attachments",
   "폴더 선택":"Choose folder",
-  "경로 해제":"Clear folder",
+  "첨부파일 폴더":"Attachment folder",
+  "폴더 변경":"Change folder",
+  "전체 경로":"Full path",
+  "연결 해제":"Disconnect",
+  "이 폴더에서 이미지를 찾습니다.":"Images are loaded from this folder.",
+  "Obsidian 이미지가 저장된 폴더를 선택하세요.":"Choose the folder containing your Obsidian images.",
   "지정한 폴더 없음":"No folder selected",
   "초안":"Drafts",
   "저장된 초안":"Saved drafts",

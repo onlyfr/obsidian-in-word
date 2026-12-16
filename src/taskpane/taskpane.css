@@ -151,3 +151,19 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #draft-list textarea { display: block; box-sizing: border-box; width: 100%; min-height: 7em; margin-block: 6px; }
 
 #status.native-status { flex: none; max-height: 16vh; overflow: auto; background: var(--active); color: var(--ink); }
+
+.folder-summary { display: flex; align-items: center; gap: 12px; padding: 6px 0 10px; }
+.folder-icon { position: relative; flex: none; width: 40px; height: 40px; background: var(--active); border-radius: 12px; }
+.folder-icon::before, .folder-icon::after { content: ""; position: absolute; left: 9px; width: 22px; background: var(--accent); border-radius: 3px; }
+.folder-icon::before { top: 11px; height: 17px; opacity: .55; clip-path: polygon(0 0,40% 0,54% 17%,100% 17%,100% 100%,0 100%); }
+.folder-icon::after { top: 16px; height: 13px; transform: skewX(-7deg); }
+.folder-info { min-width: 0; }
+#folder-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#folder-description, #folder-details { font-size: 12px; color: var(--muted); line-height: 1.55; }
+#folder-details summary { cursor: pointer; width: fit-content; }
+#attachment-path { padding: 8px; margin: 6px 0; background: var(--panel); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+.folder-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+#pick-folder { background: var(--accent); color: var(--paper); border-color: transparent; font-weight: 600; }
+#pick-folder:hover { filter: brightness(.92); }
+#clear-folder { flex: none; color: var(--muted); }
+#folder-error { overflow-wrap: anywhere; color: var(--ink); }

@@ -78,6 +78,7 @@ namespace ObsidianInWord.NativePane
                 button.Padding = new Padding(4);
             }
         }
+        private bool pickingFolder;
         private bool darkTheme;
         private bool textSelection=true;
         private Tuple<int,int,string>[] blocks;
@@ -712,18 +713,33 @@ namespace ObsidianInWord.NativePane
                     string message;
                     try { message=args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
                     if (message=="attachments:get" || message=="attachments:pick" || message=="attachments:clear") {
-                        try {
-                            if (message=="attachments:pick") {
-                                using (var picker=new FolderBrowserDialog {SelectedPath=AttachmentFolder(),ShowNewFolderButton=false}) {
-                                    if (picker.ShowDialog(this)!=DialogResult.OK) return;
-                                    Directory.CreateDirectory(Path.GetDirectoryName(AttachmentConfig));
-                                    File.WriteAllText(AttachmentConfig,picker.SelectedPath);
-                                }
-                            } else if (message=="attachments:clear") File.Delete(AttachmentConfig);
-                            core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="attachment-path",path=AttachmentFolder()}));
-                        } catch (Exception ex) {
-                            core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="read-error",message=ex.Message}));
-                        }
+                        // Return from the WebView2 callback before opening the modal Office dialog.
+                        BeginInvoke(new Action(() => {
+                            if (IsDisposed || web.IsDisposed) return;
+                            try {
+                                if (message=="attachments:pick") {
+                                    if (pickingFolder) return;
+                                    dynamic window=OwnerWindow;
+                                    dynamic picker=window.Application.FileDialog(4); // msoFileDialogFolderPicker
+                                    pickingFolder=true;
+                                    try {
+                                        picker.Title=english ? "Choose attachment folder" : "첨부파일 폴더 선택";
+                                        picker.ButtonName=english ? "Select folder" : "폴더 선택";
+                                        string current=AttachmentFolder();
+                                        picker.InitialFileName=Directory.Exists(current) && current.Length<255
+                                            ? current.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar : "";
+                                        if (picker.Show()!=-1) return;
+                                        string selected=picker.SelectedItems[1];
+                                        if (!Directory.Exists(selected)) throw new DirectoryNotFoundException(selected);
+                                        Directory.CreateDirectory(Path.GetDirectoryName(AttachmentConfig));
+                                        File.WriteAllText(AttachmentConfig,selected);
+                                    } finally { pickingFolder=false; Marshal.ReleaseComObject(picker); }
+                                } else if (message=="attachments:clear") File.Delete(AttachmentConfig);
+                                core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="attachment-path",path=AttachmentFolder()}));
+                            } catch (Exception ex) {
+                                core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="attachment-error",message=ex.Message}));
+                            }
+                        }));
                         return;
                     }
                     if (message!="interface:en:dark" && message!="interface:en:light" &&

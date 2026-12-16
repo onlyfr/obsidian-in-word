@@ -166,8 +166,19 @@ if (nativeEditor) {
   status.classList.add("native-status");
   document.getElementById("attachments")!.hidden=false;
   const bridge=(window as any).chrome.webview;
-  document.getElementById("pick-folder")!.onclick=()=>bridge.postMessage("attachments:pick");
-  document.getElementById("clear-folder")!.onclick=()=>bridge.postMessage("attachments:clear");
+  const pickFolder=document.getElementById("pick-folder")!;
+  const clearFolder=document.getElementById("clear-folder")!;
+  const folderError=document.getElementById("folder-error")!;
+  pickFolder.onclick=()=>{
+    folderError.hidden=true;
+    bridge.postMessage("attachments:pick");
+  };
+  clearFolder.onclick=async()=>{
+    const en=document.documentElement.lang==="en";
+    if (await askConfirm(document.getElementById("attachments")!,
+      en?"Disconnect this folder? Files will stay on disk.":"폴더 연결을 해제할까요? 파일은 그대로 유지됩니다.",
+      en?"Disconnect":"연결 해제",en?"Cancel":"취소")) bridge.postMessage("attachments:clear");
+  };
   const drafts=trackDrafts(view,()=>syncedDoc,setStatus);
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("빈 문서에는 마크다운을 바로 입력하세요. 기존 본문은 선택한 문단 읽기를 누르세요.");
@@ -242,8 +253,21 @@ if (nativeEditor) {
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
+    if (data?.kind==="attachment-error") {
+      folderError.textContent=data.message;
+      folderError.hidden=false;
+      return;
+    }
     if (data?.kind==="attachment-path") {
-      document.getElementById("attachment-path")!.textContent=data.path || (document.documentElement.lang==="en"?"No folder selected":"지정한 폴더 없음");
+      const path=String(data.path || "");
+      const details=document.getElementById("folder-details") as HTMLDetailsElement;
+      details.open=false;
+      details.hidden=clearFolder.hidden=!path;
+      folderError.hidden=true;
+      document.getElementById("folder-name")!.textContent=path.split(/[\\/]/).filter(Boolean).pop() || "첨부파일 폴더";
+      document.getElementById("folder-description")!.textContent=path ? "이 폴더에서 이미지를 찾습니다." : "Obsidian 이미지가 저장된 폴더를 선택하세요.";
+      document.getElementById("attachment-path")!.textContent=path;
+      pickFolder.textContent=path ? "폴더 변경" : "폴더 선택";
       return;
     }
     if (data?.kind === "text-applied") { initial=false; originalSelection=undefined; syncedDoc=submitted; drafts.save(); setStatus(data.missing ? (document.documentElement.lang==="en" ? "Images kept as text: "+data.missing : "적용 완료 · 이미지 "+data.missing+"개는 원문으로 유지했습니다.") : "선택한 본문을 적용했습니다."); return; }
