@@ -55,6 +55,9 @@ namespace ObsidianInWord.NativePane
         private bool started;
         private readonly Button read = new Button {Text="선택한 문단 읽기", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
         private readonly Button apply = new Button {Text="수정한 셀 적용", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
+        private readonly Button insert = new Button {Text="새로 삽입",Dock=DockStyle.Top,AutoSize=true,Enabled=false};
+        private string appliedXml;
+        private int appliedStart,appliedEnd;
         private string originalXml;
         private int originalStart, originalEnd;
         private int caretPosition=-1;
@@ -64,11 +67,11 @@ namespace ObsidianInWord.NativePane
         private bool english;
         private void UpdateButtons(bool dark)
         {
-            read.Text = english ? "Read selection" : "선택한 문단 읽기";
+            read.Text = english ? "Load" : "불러오기";
+            insert.Text = english ? "Insert" : "새로 삽입";
             partial.Text = english ? "Apply one paragraph" : "한 문단만 적용";
-            apply.Text = textSelection ? (english ? "Apply selection" : "선택한 본문 적용")
-                                       : (english ? "Apply edited cells" : "수정한 셀 적용");
-            foreach (var button in new[] { read, apply, partial })
+            apply.Text = english ? "Apply" : "적용";
+            foreach (var button in new[] { read, apply, insert, partial })
             {
                 button.FlatStyle = FlatStyle.Flat;
                 button.FlatAppearance.BorderSize = 0;
@@ -135,18 +138,36 @@ namespace ObsidianInWord.NativePane
         }
 
         private bool applying;
-        public EditorControl() { Controls.Add(partial); Controls.Add(apply); Controls.Add(read); }
-        private async void ApplyCell(CoreWebView2 core,bool partialOnly=false)
+        public EditorControl() { Controls.Add(partial); Controls.Add(insert); Controls.Add(apply); Controls.Add(read); }
+        private async void ApplyCell(CoreWebView2 core,bool partialOnly=false,bool insertOnly=false)
         {
-            if (applying || (originalXml == null && readId!=null) || core.Source != "https://editor.oiw.invalid/index.html") return;
+            if (applying || core.Source != "https://editor.oiw.invalid/index.html") return;
             applying = true;
             // Keep the active button focusable. Disabling it transfers focus into WebView2.
             read.Enabled = false;
-            apply.Text = english ? "Applying…" : "적용 중…";
+            var active=insertOnly ? insert : apply;
+            active.Text=english ? "Working…" : "처리 중…";
             var json = new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=16000000};
             try
             {
-                var reply = await core.ExecuteScriptAsync(partialOnly ? "window.planCellChange?.(true)" : "window.planCellChange?.()");
+                dynamic window=OwnerWindow;
+                dynamic doc=window.Document;
+                dynamic range=window.Selection.Range.Duplicate;
+                if (range.StoryType!=1) throw new InvalidOperationException("Word 본문에 커서를 놓으세요.");
+                bool empty=(int)doc.Content.End==1 && (int)doc.Shapes.Count==0 && (int)doc.Tables.Count==0;
+                bool direct=insertOnly || empty || readId==null;
+                if (insertOnly) {
+                    range.Collapse(0);
+                    if (range.Start==doc.Content.End) range=doc.Range(range.Start-1,range.Start-1);
+                }
+                if (empty) range=doc.Range(0,0);
+                if (direct && range.Tables.Count>0) throw new InvalidOperationException("표 밖의 본문에 커서를 놓으세요.");
+                if (direct && !insertOnly && !empty && range.Start==range.End)
+                    throw new InvalidOperationException("바꿀 범위를 선택하거나 새로 삽입을 누르세요.");
+                int clickedStart=window.Selection.Start,clickedEnd=window.Selection.End;
+                int directStart=range.Start,directEnd=range.End;
+                string directXml=direct ? SelectionMarkup((string)range.WordOpenXML) : null;
+                var reply = await core.ExecuteScriptAsync(direct ? "window.planCellChange(false,true)" : partialOnly ? "window.planCellChange?.(true)" : "window.planCellChange?.()");
                 var change = json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(reply);
                 if(change!=null && change.ContainsKey("pending"))
                 {
@@ -160,20 +181,46 @@ namespace ObsidianInWord.NativePane
                 }
                 if (change == null) throw new InvalidOperationException("편집기를 다시 여세요.");
                 if (change.ContainsKey("error")) throw new InvalidOperationException((string)change["error"]);
-                dynamic window = OwnerWindow;
-                dynamic range = window.Selection.Range.Duplicate;
-                if (readId==null && change.ContainsKey("html") && (string)change["readId"]=="")
+                if (window.Selection.Start!=clickedStart || window.Selection.End!=clickedEnd || window.Selection.Range.StoryType!=1)
+                    throw new InvalidOperationException("선택 영역이 이동했습니다. 다시 적용하세요.");
+                bool ConfirmReplacement()
                 {
-                    dynamic doc=window.Document;
-                    if (range.StoryType!=1 || range.Start!=0 || range.End!=0 || doc.Content.End!=1 ||
-                        doc.Shapes.Count!=0 || doc.Tables.Count!=0 || (string)doc.Content.Text!="\r")
-                        throw new InvalidOperationException("빈 문서에만 바로 적용할 수 있습니다. 기존 본문은 먼저 읽으세요.");
+                    string message=english ? "Replace the current Word selection with the editor contents?" : "현재 Word 선택 영역을 작업창 내용으로 덮어쓸까요?";
+                    return MessageBox.Show(this,message+" ("+(range.End-range.Start)+")","Obsidian in Word",
+                        MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                }
+                if (direct)
+                {
+                    if (!change.ContainsKey("html") || range.Start!=directStart || range.End!=directEnd ||
+                        SelectionMarkup((string)range.WordOpenXML)!=directXml)
+                        throw new InvalidOperationException("Word 원문이 변경되었습니다. 다시 적용하세요.");
+                    if (!insertOnly && !empty && (range.InlineShapes.Count>0 || range.Fields.Count>0 || range.ShapeRange.Count>0))
+                        throw new InvalidOperationException("개체가 포함된 범위는 먼저 불러오세요.");
+                    if (!insertOnly && !empty && !ConfirmReplacement()) throw new InvalidOperationException("적용을 취소했습니다.");
+                    if (range.Start!=directStart || range.End!=directEnd || SelectionMarkup((string)range.WordOpenXML)!=directXml)
+                        throw new InvalidOperationException("원문이 바뀌었습니다. 다시 시도하세요.");
+                    int oldEnd=doc.Content.End;
                     int missing=InsertRich(window,range,change);
+                    originalStart=directStart;
+                    originalEnd=directEnd;
+                    originalXml=directXml;
+                    caretPosition=-1;
+                    textSelection=true;
+                    partial.Visible=false;
                     readId=Guid.NewGuid().ToString();
-                    core.PostWebMessageAsJson(json.Serialize(new {kind="text-applied",missing}));
+                    appliedStart=directStart;
+                    appliedEnd=directEnd+(int)doc.Content.End-oldEnd;
+                    appliedXml=SelectionMarkup((string)doc.Range(appliedStart,appliedEnd).WordOpenXML);
+                    window.Selection.SetRange(appliedStart,appliedEnd);
+                    core.PostWebMessageAsJson(json.Serialize(new {kind="text-applied",missing,direct=true,readId}));
                     return;
                 }
-                if (caretPosition>=0 && textSelection)
+                range=window.Selection.Range.Duplicate;
+                bool plain=change.ContainsKey("paragraphs") || change.ContainsKey("html");
+                if (!partialOnly && plain && appliedXml!=null && range.Start==range.End && range.Start>=appliedStart && range.Start<=appliedEnd &&
+                    appliedEnd<=doc.Content.End && SelectionMarkup((string)doc.Range(appliedStart,appliedEnd).WordOpenXML)==appliedXml)
+                    range=doc.Range(appliedStart,appliedEnd);
+                if (caretPosition>=0 && textSelection && range.Start==range.End)
                 {
                     if (range.Start!=caretPosition || range.End!=caretPosition || range.StoryType!=1 || range.Tables.Count>0)
                         throw new InvalidOperationException("Word 커서가 이동했습니다. 문단을 다시 읽으세요.");
@@ -189,6 +236,11 @@ namespace ObsidianInWord.NativePane
                     {
                         int end=window.Document.Content.End;
                         int newEnd=Math.Min(end,selectedEnd+(end-documentEnd));
+                        if (plain && !partialOnly) {
+                            appliedStart=selectedStart;
+                            appliedEnd=newEnd;
+                            appliedXml=SelectionMarkup((string)doc.Range(selectedStart,newEnd).WordOpenXML);
+                        }
                         if (caretPosition>=0 && change.TryGetValue("caret",out var value) && value is int offset && offset>=0 && offset<=newEnd-selectedStart)
                             window.Selection.SetRange(selectedStart+offset,selectedStart+offset);
                         else window.Selection.SetRange(selectedStart,Math.Max(selectedStart,newEnd));
@@ -207,7 +259,6 @@ namespace ObsidianInWord.NativePane
                         throw new InvalidOperationException("Word 대상 문단이 바뀌었습니다. 다시 읽으세요.");
                     if(((string)target.Text ?? "").EndsWith("\r"))target.MoveEnd(1,-1);
                     ReplaceChangedText(target,(string)edit["text"]);
-                    originalXml=null;
                     partial.Visible=false;
                     KeepSelection();
                     core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
@@ -215,9 +266,19 @@ namespace ObsidianInWord.NativePane
                 }
                 if (textSelection)
                 {
-                    if (range.StoryType != 1 || range.Start != originalStart || range.End != originalEnd ||
-                        (string)change["readId"] != readId || SelectionMarkup((string)range.WordOpenXML) != originalXml)
-                        throw new InvalidOperationException("선택 영역이나 원문이 바뀌었습니다. 다시 읽으세요.");
+                    if ((string)change["readId"] != readId) throw new InvalidOperationException("다시 불러오세요.");
+                    string current=SelectionMarkup((string)range.WordOpenXML);
+                    bool matchesOriginal=range.Start==originalStart && range.End==originalEnd && current==originalXml;
+                    bool matchesApplied=range.Start==appliedStart && range.End==appliedEnd && current==appliedXml;
+                    if (!matchesOriginal && !matchesApplied) {
+                        if (!plain || range.Start==range.End || range.Tables.Count>0 || range.InlineShapes.Count>0 ||
+                            range.Fields.Count>0 || range.OMaths.Count>0 || range.ShapeRange.Count>0)
+                            throw new InvalidOperationException("선택 영역이나 원문이 바뀌었습니다. 다시 읽으세요.");
+                        if (!ConfirmReplacement()) throw new InvalidOperationException("적용을 취소했습니다.");
+                        if (SelectionMarkup((string)range.WordOpenXML)!=current) throw new InvalidOperationException("원문이 바뀌었습니다.");
+                    }
+                    if (matchesApplied && change.ContainsKey("unchanged") && (bool)change["unchanged"])
+                        throw new InvalidOperationException("변경한 내용이 없습니다.");
                     if(change.ContainsKey("blocks"))
                     {
                         var replacements=((System.Collections.IEnumerable)change["blocks"]).Cast<System.Collections.Generic.Dictionary<string,object>>().ToArray();
@@ -247,7 +308,7 @@ namespace ObsidianInWord.NativePane
                                 ReplaceChangedText(target,replacement);
                             }
                         }
-                        finally {recordBlocks.EndCustomRecord();originalXml=null;}
+                        finally {recordBlocks.EndCustomRecord();}
                         KeepSelection();
                         core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                         return;
@@ -255,7 +316,6 @@ namespace ObsidianInWord.NativePane
                     if(change.ContainsKey("html"))
                     {
                         int missing=InsertRich(window,range,change);
-                        originalXml=null;
                         KeepSelection();
                         core.PostWebMessageAsJson(json.Serialize(new {kind="text-applied",missing}));
                         return;
@@ -277,7 +337,7 @@ namespace ObsidianInWord.NativePane
                         dynamic undoObject = window.Application.UndoRecord;
                         undoObject.StartCustomRecord("개체 주변 텍스트 수정");
                         try { foreach(var edit in mixedEdits.AsEnumerable().Reverse()) ReplaceChangedText(window.Document.Range(edit.Item1,edit.Item2),edit.Item3); }
-                        finally { undoObject.EndCustomRecord(); originalXml=null; }
+                        finally { undoObject.EndCustomRecord(); }
                         KeepSelection();
                         core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                         return;
@@ -310,7 +370,7 @@ namespace ObsidianInWord.NativePane
                             pos++;
                         }
                     }
-                    finally { record.EndCustomRecord(); originalXml=null; }
+                    finally { record.EndCustomRecord(); }
                     KeepSelection();
                     core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
                     return;
@@ -358,7 +418,6 @@ namespace ObsidianInWord.NativePane
                     throw new InvalidOperationException("표 적용이 중단됐습니다. 변경된 내용은 Word 실행 취소로 복구하세요. "+error.Message);
                 }
                 finally { undo.EndCustomRecord(); }
-                originalXml = null;
                 KeepSelection();
                 core.PostWebMessageAsJson("{\"kind\":\"cell-applied\"}");
             }
@@ -369,7 +428,7 @@ namespace ObsidianInWord.NativePane
                 read.Enabled=true;
                 UpdateButtons(darkTheme);
                 if (originalXml==null && (apply.Focused || partial.Focused)) read.Focus();
-                apply.Enabled=originalXml!=null || readId==null;
+                apply.Enabled=true;
                 partial.Enabled=originalXml!=null;
             }
         }
@@ -673,7 +732,8 @@ namespace ObsidianInWord.NativePane
                 UpdateButtons(darkTheme);
                 partial.Enabled=true;
                 partial.Visible=blocks!=null;
-                apply.Enabled = originalXml != null;
+                apply.Enabled=true;
+                appliedXml=null;
                 dynamic font=range.Font;
                 int rgb=(int)font.Color;
                 string color=rgb==-16777216 ? "#000000" : rgb>=0 && rgb<=0xffffff && rgb!=9999999 ?
@@ -684,7 +744,7 @@ namespace ObsidianInWord.NativePane
             catch (Exception error)
             {
                 originalXml=null;
-                apply.Enabled=readId==null;
+                apply.Enabled=true;
                 partial.Visible=false;
                 result=new {kind="read-error", message=error.Message};
             }
@@ -749,8 +809,9 @@ namespace ObsidianInWord.NativePane
                     UpdateButtons(darkTheme);
                 };
                 partial.Click += (_,args)=>ApplyCell(core,true);
+                insert.Click += (_,args)=>ApplyCell(core,false,true);
                 apply.Click += (_,args) => ApplyCell(core);
-                core.NavigationCompleted += (_,args) => read.Enabled=apply.Enabled=args.IsSuccess;
+                core.NavigationCompleted += (_,args) => read.Enabled=apply.Enabled=insert.Enabled=args.IsSuccess;
                 read.Click += (_,args) => ReadSelection(core);
                 core.SetVirtualHostNameToFolderMapping("editor.oiw.invalid",folder,CoreWebView2HostResourceAccessKind.DenyCors);
                 core.NavigationStarting += (_,args) => { if (!Uri.TryCreate(args.Uri,UriKind.Absolute,out var uri) || uri.GetLeftPart(UriPartial.Authority)!="https://editor.oiw.invalid") args.Cancel=true; };

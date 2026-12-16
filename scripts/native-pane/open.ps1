@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft,[switch]$LongInput)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft,[switch]$LongInput,[switch]$InsertOnly,[switch]$Revise)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -32,7 +32,7 @@ if ($Existing) {
 $deadline = [DateTime]::UtcNow.AddSeconds(20)
 do {
     $settings = Find-Name '설정'
-    $ready = Find-Name "선택한 문단 읽기"
+    $ready = Find-Name "불러오기"
     if ($settings -and $ready -and $ready.Current.IsEnabled) { break }
     Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $deadline)
@@ -54,12 +54,12 @@ else {
 }
 }
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
-do { $read=Find-Name '선택한 문단 읽기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
+do { $read=Find-Name '불러오기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$read.Current.IsEnabled -or $read.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {throw 'Read button unavailable'}
-$toolbar = Find-Name '초안'
+$toolbar = Find-Name '명령'
 if (!$toolbar) {throw 'Web editor toolbar unavailable'}
 $bottom = $read.Current.BoundingRectangle.Bottom
-foreach ($caption in @('선택한 본문 적용','수정한 셀 적용','한 문단만 적용')) {
+foreach ($caption in @('적용','새로 삽입','한 문단만 적용')) {
     $control = Find-Name $caption
     if ($control -and $control.Current.ClassName -like 'WindowsForms10.BUTTON*') {
         $bounds = $control.Current.BoundingRectangle
@@ -73,11 +73,13 @@ if ($LongInput) {
     $until=[DateTime]::UtcNow.AddSeconds(15)
     while (!(Find-Name $Expected) -and [DateTime]::UtcNow -lt $until) {Start-Sleep -Milliseconds 100}
     if (!(Find-Name $Expected)) {throw 'Long input unavailable'}
-    $read=Find-Name '선택한 본문 적용'
+    $read=Find-Name '적용'
     $Expected='선택한 본문을 적용했습니다.'
 }
 if ($PartialApply) {$read=Find-Name "한 문단만 적용"}
-if ($ApplyOnly) { $read = Find-Name "수정한 셀 적용" }
+if ($Revise) {Press-Button (Find-Name "시험 연속 수정")}
+if ($InsertOnly) { $read=Find-Name "새로 삽입" }
+if ($ApplyOnly) { $read = Find-Name "적용" }
 $readTimer=[Diagnostics.Stopwatch]::StartNew()
 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
 $deadline=[DateTime]::UtcNow.AddSeconds($(if ($LongInput) {95} else {8}))
@@ -88,8 +90,9 @@ do {
         Start-Sleep -Milliseconds 150
         continue
     }
+    if ($LongInput -and (Find-Name "바꿀 범위를 선택하거나 새로 삽입을 누르세요.")) {throw "Expected empty document"}
     if ($LongInput -and (Find-Name "범위를 편집할 수 없습니다.")) {throw "Word rejected equation range"}
-    if ($PartialDraft) { $confirm=Find-Name "불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
+    if ($PartialDraft) { $confirm=Find-Name "바꿔서 불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
     if ($Expected) {
         if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)}) {
             if ($PartialDraft) {Press-Button (Find-Name "시험 부분 수정");return}
@@ -97,7 +100,7 @@ do {
                 if ($DeleteBlock) {Write-Output ("Read ms: "+$readTimer.ElapsedMilliseconds)}
                 $name=if ($DeleteBlock) {'시험 문단 삭제'} elseif ($Blocks) {'시험 보존 편집'} elseif ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
                 Press-Button (Find-Name $name)
-                $apply=Find-Name '선택한 본문 적용'
+                $apply=Find-Name '적용'
                 $applyTimer=[Diagnostics.Stopwatch]::StartNew()
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
                 $until=[DateTime]::UtcNow.AddSeconds(12)
@@ -107,11 +110,11 @@ do {
             if ($Expected -in @('| Alpha','[1행 3열] Plain','[1행 1열] PlainAlpha')) {
                 Press-Button (Find-Name '시험 표 수정')
                 if ($DraftOnly) {return}
-                $apply=Find-Name '수정한 셀 적용'
+                $apply=Find-Name '적용'
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
                 $until=[DateTime]::UtcNow.AddSeconds(12)
                 do {
-                    if (Find-Name '수정한 셀을 적용했습니다. 다음 수정은 표를 다시 읽은 뒤 진행하세요.') {return}
+                    if (Find-Name '수정한 셀을 적용했습니다.') {return}
                     Start-Sleep -Milliseconds 100
                 } while ([DateTime]::UtcNow -lt $until)
                 throw (($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match "셀|표 원본|Alpha|Beta|불러오기|원문|다시 읽|변경|런타임|오류|인덱스|개체|지원하지|되었습니다"}) -join '; ')

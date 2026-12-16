@@ -150,6 +150,16 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--actions" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text("""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            view.dispatch({changes:{from:0,insert:"**ActionCheck**"}});
+            const edit=document.createElement("button");
+            edit.textContent="시험 연속 수정";
+            edit.onclick=()=>view.dispatch({changes:{from:2,to:13,insert:"RevisedCheck"}});
+            document.body.prepend(edit);
+            document.getElementById("status").textContent="Long input ready";
+            """,encoding="utf8")
         if "--notes" in sys.argv:
             images=fixture/"images"
             images.mkdir()
@@ -227,6 +237,34 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--actions" in sys.argv:
+            import time
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=45)
+            assert "ActionCheck" in doc.Content.Text and doc.Undo() and doc.Content.Text=="\r"
+            for flag,count in [("-ApplyOnly",1),("-Revise",1),("-InsertOnly",2)]:
+                expected="ActionCheck" if flag=="-ApplyOnly" else "RevisedCheck"
+                subprocess.run([*pane,"선택한 본문을 적용했습니다.",flag,*(["-ApplyOnly"] if flag=="-Revise" else [])],check=True,timeout=30)
+                for attempt in range(40):
+                    if doc.Content.Text.count(expected)==count: break
+                    time.sleep(.1)
+                assert doc.Content.Text.count(expected)==count,repr(doc.Content.Text)
+            assert doc.Undo() and doc.Content.Text.count(expected)==1
+            import win32gui,win32con
+            doc.Content.Text="External change"
+            doc.Range(0,15).Select()
+            for choice in (win32con.IDNO,win32con.IDYES):
+                process=subprocess.Popen([*pane,"적용을 취소했습니다." if choice==win32con.IDNO else "선택한 본문을 적용했습니다.","-ApplyOnly"])
+                for attempt in range(100):
+                    dialog=win32gui.FindWindow("#32770","Obsidian in Word")
+                    if dialog and win32process.GetWindowThreadProcessId(dialog)[1]==pid: break
+                    time.sleep(.1)
+                else: raise AssertionError("Overwrite dialog missing")
+                win32gui.PostMessage(dialog,win32con.WM_COMMAND,choice,0)
+                assert process.wait(timeout=20)==0
+                assert ("External change" if choice==win32con.IDNO else "RevisedCheck") in doc.Content.Text
+            print("PASS: Undo, reapply, edit again, insert, overwrite cancel and confirm")
+            raise SystemExit(0)
         if "--notes" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=125)
