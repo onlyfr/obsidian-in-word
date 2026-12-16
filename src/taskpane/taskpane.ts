@@ -162,6 +162,8 @@ function showTableCopies(copies: {index:number; markdown:string}[] = [], editabl
 }
 
 if (nativeEditor) {
+  document.body.insertBefore(status,document.querySelector("header"));
+  status.classList.add("native-status");
   const drafts=trackDrafts(view,()=>syncedDoc,setStatus);
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("본문에서 문단을 선택하고 ‘선택한 문단 읽기’를 누르세요.");
@@ -183,7 +185,10 @@ if (nativeEditor) {
     try {
       if (busy || !originalSelection || !planCell) throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
       submitted = view.state.doc;
-      if (submitted.eq(syncedDoc)) throw new Error("변경한 내용이 없습니다.");
+      if (submitted.eq(syncedDoc)) throw new Error(document.documentElement.lang==="en"
+        ? "No changes. Edit the text in the pane before applying."
+        : "변경한 내용이 없습니다. 작업창에서 내용을 수정한 뒤 적용하세요.");
+      setStatus(document.documentElement.lang==="en" ? "Applying to Word…" : "Word에 적용 중…");
       const source=submitted.toString();
       if(source.length>16000) throw new Error("선택 영역이 너무 큽니다.");
       if(partial) {

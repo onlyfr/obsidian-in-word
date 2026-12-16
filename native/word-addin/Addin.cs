@@ -139,7 +139,9 @@ namespace ObsidianInWord.NativePane
         {
             if (applying || originalXml == null || core.Source != "https://editor.oiw.invalid/index.html") return;
             applying = true;
-            read.Enabled = apply.Enabled = false;
+            // Keep the active button focusable. Disabling it transfers focus into WebView2.
+            read.Enabled = false;
+            apply.Text = english ? "Applying…" : "적용 중…";
             var json = new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=16000000};
             try
             {
@@ -349,7 +351,15 @@ namespace ObsidianInWord.NativePane
                 core.PostWebMessageAsJson("{\"kind\":\"cell-applied\"}");
             }
             catch (Exception error) { core.PostWebMessageAsJson(json.Serialize(new {kind="read-error",message=error.Message})); }
-            finally { applying=false; read.Enabled=true; apply.Enabled=originalXml!=null; }
+            finally
+            {
+                applying=false;
+                read.Enabled=true;
+                UpdateButtons(darkTheme);
+                if (originalXml==null && (apply.Focused || partial.Focused)) read.Focus();
+                apply.Enabled=originalXml!=null;
+                partial.Enabled=originalXml!=null;
+            }
         }
         private const string SidecarNamespace="urn:obsidian-in-word:sidecar:v1";
         private static Dictionary<string,object> ReadEntries(string xml)
@@ -587,6 +597,7 @@ namespace ObsidianInWord.NativePane
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
                 UpdateButtons(darkTheme);
+                partial.Enabled=true;
                 partial.Visible=blocks!=null;
                 apply.Enabled = originalXml != null;
                 dynamic font=range.Font;

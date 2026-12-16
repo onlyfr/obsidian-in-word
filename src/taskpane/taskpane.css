@@ -149,3 +149,5 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #draft-list details { padding: 10px 0; border-bottom: 1px solid var(--border); }
 #draft-list summary { cursor: pointer; }
 #draft-list textarea { display: block; box-sizing: border-box; width: 100%; min-height: 7em; margin-block: 6px; }
+
+#status.native-status { flex: none; max-height: 16vh; overflow: auto; background: var(--active); color: var(--ink); }
