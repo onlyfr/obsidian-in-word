@@ -137,7 +137,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #command-results { max-height: 50vh; overflow: auto; margin-block: 8px; }
 #command-results button { display: block; width: 100%; text-align: left; border: 0; overflow-wrap: anywhere; }
 #command-results .current { background: var(--active); color: var(--accent); }
-#open-commands { flex: none; }
+#open-commands, #open-drafts { flex: none; }
 
 #editor .cm-panels { background: var(--panel); color: var(--ink); border-color: var(--border); }
 #editor .cm-search { padding: 8px 22px 8px 6px; max-height: 40vh; overflow: auto; }

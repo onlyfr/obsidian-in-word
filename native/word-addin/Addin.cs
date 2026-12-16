@@ -616,6 +616,8 @@ namespace ObsidianInWord.NativePane
                 var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObsidianInWord","NativeWebView2");
                 var web = new WebView2 {Dock=DockStyle.Fill,CreationProperties=new CoreWebView2CreationProperties {UserDataFolder=profile}};
                 Controls.Add(web);
+                // WinForms docks in reverse z-order. Reserve every visible top button before filling the remainder.
+                web.BringToFront();
                 await web.EnsureCoreWebView2Async();
                 if (IsDisposed || web.IsDisposed) return;
                 var core = web.CoreWebView2;
@@ -631,10 +633,7 @@ namespace ObsidianInWord.NativePane
                     darkTheme=message.EndsWith(":dark");
                     UpdateButtons(darkTheme);
                 };
-                partial.BringToFront();
                 partial.Click += (_,args)=>ApplyCell(core,true);
-                apply.BringToFront();
-                read.BringToFront();
                 apply.Click += (_,args) => ApplyCell(core);
                 core.NavigationCompleted += (_,args) => read.Enabled=args.IsSuccess;
                 read.Click += (_,args) => ReadSelection(core);

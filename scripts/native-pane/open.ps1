@@ -56,6 +56,18 @@ else {
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do { $read=Find-Name '선택한 문단 읽기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$read.Current.IsEnabled -or $read.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {throw 'Read button unavailable'}
+$toolbar = Find-Name '초안'
+if (!$toolbar) {throw 'Web editor toolbar unavailable'}
+$bottom = $read.Current.BoundingRectangle.Bottom
+foreach ($caption in @('선택한 본문 적용','수정한 셀 적용','한 문단만 적용')) {
+    $control = Find-Name $caption
+    if ($control -and $control.Current.ClassName -like 'WindowsForms10.BUTTON*') {
+        $bounds = $control.Current.BoundingRectangle
+        if ($bounds.Top -lt $bottom) {throw "Overlapping native control: $caption"}
+        $bottom = $bounds.Bottom
+    }
+}
+if ($toolbar.Current.BoundingRectangle.Top -lt $bottom) {throw 'Editor toolbar overlaps native controls'}
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
 if ($PartialApply) {$read=Find-Name "한 문단만 적용"}
 if ($ApplyOnly) { $read = Find-Name "수정한 셀 적용" }
