@@ -150,6 +150,18 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--styles" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const timer=setInterval(()=>{
+              const inline=document.getElementById("inline-font"),block=document.getElementById("block-font");
+              if(!inline.options.length)return;
+              clearInterval(timer);
+              inline.value="Courier New";block.value="Arial";
+              const view=document.querySelector('.cm-content').cmTile.root.view;
+              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful"}});
+              document.getElementById("status").textContent="Long input ready";
+            },50);
+            """,encoding="utf8")
         if "--actions" in sys.argv:
             (editor/"fixture-edit.mjs").write_text("""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -237,6 +249,21 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--styles" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=60)
+            def locate_style(text):
+                target=doc.Content.Duplicate
+                assert target.Find.Execute(text,MatchWildcards=False)
+                return target
+            print(ascii(doc.Content.Text),locate_style("InlineCode").Font.Name,locate_style("BlockCode").Font.Name)
+            assert locate_style("InlineCode").Font.Name=="Courier New"
+            assert locate_style("BlockCode").Font.Name=="Arial"
+            assert locate_style("Check").Font.Color!=locate_style("Warning").Font.Color
+            assert "Confirmed" in doc.Content.Text and "Careful" in doc.Content.Text and "[!" not in doc.Content.Text
+            assert doc.Undo() and doc.Content.Text=="\r"
+            print("PASS: separate code fonts and styled callouts")
+            raise SystemExit(0)
         if "--actions" in sys.argv:
             import time
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]

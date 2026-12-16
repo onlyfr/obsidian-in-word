@@ -364,7 +364,7 @@ namespace ObsidianInWord.NativePane
                                 span.Font.Bold=(bool)r["bold"] ? -1 : 0;
                                 span.Font.Italic=(bool)r["italic"] ? -1 : 0;
                                 span.Font.StrikeThrough=(bool)r["strike"] ? -1 : 0;
-                                if ((bool)r["code"]) span.Font.Name="Consolas";
+                                if ((bool)r["code"]) span.Font.Name=(string)change["inlineFont"];
                                 pos+=value.Length;
                             }
                             pos++;
@@ -772,6 +772,13 @@ namespace ObsidianInWord.NativePane
                     if (args.Source!="https://editor.oiw.invalid/index.html") return;
                     string message;
                     try { message=args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+                    if (message=="fonts:get") {
+                        using (var fonts=new System.Drawing.Text.InstalledFontCollection()) {
+                            var names=fonts.Families.Select(f=>f.Name).Distinct().OrderBy(n=>n).ToArray();
+                            core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="fonts",names}));
+                        }
+                        return;
+                    }
                     if (message=="attachments:get" || message=="attachments:pick" || message=="attachments:clear") {
                         // Return from the WebView2 callback before opening the modal Office dialog.
                         BeginInvoke(new Action(() => {

@@ -107,9 +107,9 @@ md.core.ruler.after("block", "word_style_apply", (state) => {
 const escapeCss = (v: string) => v.replace(/["\\\n]/g, "");
 
 /** Obsidian-flavored markdown -> HTML suitable for Word's insertHtml. */
-export function markdownToHtml(src: string,images?:StyleEnv['images']): string {
+export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeCallouts=false): string {
   const env: Record<PropertyKey,unknown> = {images};
-  const body = md.render(preprocessCallouts(src), env);
+  const body = md.render(nativeCallouts ? src : preprocessCallouts(src), env);
   const used = (env as StyleEnv).styles;
   if (!used?.size) return body;
   // Without a real name (name === class) a style block would just create a junk style called e.g. "MsoQuote".

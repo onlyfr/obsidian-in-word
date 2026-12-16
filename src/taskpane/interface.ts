@@ -1,4 +1,7 @@
 const english:Record<string,string> = {
+  "Word 코드 글꼴":"Word code fonts",
+  "코드 블록":"Code blocks",
+  "인라인 코드":"Inline code",
   "첨부파일":"Attachments",
   "폴더 선택":"Choose folder",
   "첨부파일 폴더":"Attachment folder",

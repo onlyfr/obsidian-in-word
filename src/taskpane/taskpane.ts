@@ -166,6 +166,9 @@ if (nativeEditor) {
   status.classList.add("native-status");
   document.getElementById("attachments")!.hidden=false;
   const bridge=(window as any).chrome.webview;
+  const blockFont=document.getElementById("block-font") as HTMLSelectElement;
+  const inlineFont=document.getElementById("inline-font") as HTMLSelectElement;
+  const codeFonts=()=>({block:blockFont.value || "Consolas",inline:inlineFont.value || "Consolas"});
   const pickFolder=document.getElementById("pick-folder")!;
   const clearFolder=document.getElementById("clear-folder")!;
   const folderError=document.getElementById("folder-error")!;
@@ -234,7 +237,7 @@ if (nativeEditor) {
           appearance=selectionMathAppearance(selectedFont ?? {});
           if(mathSource.value==="document") appearance.fontFamily=documentFontName(selectedFont?.name);
         }
-        import("../body/native-rich").then(m=>m.renderNativeRich(source,mathOutput.value==="images"?"images":"hybrid",appearance))
+        import("../body/native-rich").then(m=>m.renderNativeRich(source,mathOutput.value==="images"?"images":"hybrid",appearance,codeFonts()))
           .then(r=>{if(token===generation)richResult={...r,readId,unchanged:submitted.eq(syncedDoc)};})
           .catch(e=>{if(token===generation)richResult={error:String(e)};});
         return {pending:true};
@@ -247,16 +250,30 @@ if (nativeEditor) {
           try { caret=mapCaret(source,paragraphs[0].map(run=>run.text).join(""),view.state.selection.main.head,true); }
           catch { /* Keep the full range for ambiguous markup. */ }
         }
-        return {paragraphs,caret,unchanged:submitted.eq(syncedDoc),readId:original.readId};
+        return {paragraphs,caret,inlineFont:codeFonts().inline,unchanged:submitted.eq(syncedDoc),readId:original.readId};
       }
       if (planPlain) return {cells:planPlain(source),readId:original.readId};
-      return {cells:planCell!(original.markdown,source),readId:original.readId};
+      const cells=planCell!(original.markdown,source);
+      const font=codeFonts().inline.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;");
+      for (const cell of cells) cell.xml=cell.xml.replaceAll('="Consolas"',()=>`="${font}"`);
+      return {cells,readId:original.readId};
     } catch (error) { return {error:(error as Error).message}; }
   };
   Object.assign(window,{nativeRichResult:()=>richResult});
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
+    if (data?.kind==="fonts") {
+      document.getElementById("code-fonts")!.hidden=false;
+      for (const select of [blockFont,inlineFont]) {
+        const key="oiw:"+select.id;
+        const names=new Set<string>(["Consolas",...data.names]);
+        select.replaceChildren(...Array.from(names,name=>new Option(name,name)));
+        try { const saved=localStorage.getItem(key); if (saved && names.has(saved)) select.value=saved; } catch { /* session only */ }
+        select.onchange=()=>{try {localStorage.setItem(key,select.value);} catch { /* session only */ }};
+      }
+      return;
+    }
     if (data?.kind==="attachment-error") {
       folderError.textContent=data.message;
       folderError.hidden=false;
@@ -344,6 +361,7 @@ if (nativeEditor) {
     });
   });
   bridge.postMessage("attachments:get");
+  bridge.postMessage("fonts:get");
 } else Office.onReady((info) => {
   if (info.host !== Office.HostType.Word) {
     setStatus("Word에서만 동작합니다.");

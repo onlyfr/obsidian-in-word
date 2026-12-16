@@ -19,3 +19,23 @@ it("reads Word underline, foreground, shading and soft breaks",()=>{
  const xml=wrapPackage('<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>abc</w:t></w:r><w:r><w:br/></w:r><w:r><w:rPr><w:color w:val="123456"/><w:shd w:fill="abcdef"/></w:rPr><w:t>blue</w:t></w:r></w:p>');
  expect(readNativeSelection(xml,"abc\vblue")).toBe('<u>abc</u><br><mark style="background:#abcdef"><font color="#123456">blue</font></mark>');
 });
+
+it("styles every default callout and alias while leaving fenced examples literal",async()=>{
+ const groups=["note","abstract summary tldr","info","todo","tip hint important","success check done","question help faq","warning caution attention","failure fail missing","danger error","bug","example","quote cite"];
+ for(const group of groups) {
+   const colors=new Set<string>();
+   for(const name of group.split(" ")) {
+     const {html}=await renderNativeRich(`> [!${name.toUpperCase()}]- Title\n> Body`,"hybrid",{sizePt:11,color:"#000000"});
+     const doc=new DOMParser().parseFromString(html,"text/html");
+     const title=doc.querySelector("strong")!;
+     expect(title.style.color).toBeTruthy();
+     colors.add(title.style.color);
+     expect(doc.querySelector("blockquote br")).toBeTruthy();
+     expect(doc.body.textContent).toContain("Body");
+   }
+   expect(colors.size).toBe(1);
+ }
+ const {html}=await renderNativeRich("~~~\n> [!check] literal\n~~~","hybrid",{sizePt:11,color:"#000000"});
+ expect(html).toContain("[!check] literal");
+ expect(html).not.toContain("<strong>");
+});

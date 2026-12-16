@@ -5,7 +5,7 @@ import {MemorySidecar,sidecarToXml} from "../convert/sidecar";
 import {resolveMathImages,mathRasterizerFor,mathImagePackageParts,type MathOutputMode} from "../convert/mathimg";
 import {mathAppearanceKey,normalizeMathAppearance,type MathAppearance} from "../convert/math-appearance";
 
-export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance) {
+export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance,fonts=defaultFonts) {
   if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
   const sidecar=new MemorySidecar();
   const objects:{marker:string;xml:string}[]=[];
@@ -33,15 +33,66 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     markdown+=source.slice(start,span.start)+marker;
     start=span.end;objects.push({marker,xml});
   }
-  const html=renderNoteHtml(markdown+source.slice(start),objects,prefix);
+  const html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts);
   return {html,objects,sidecar:Array.from(sidecar.entries()).length ? sidecarToXml(sidecar) : ""};
 }
 
+const defaultFonts={block:"Consolas",inline:"Consolas"};
+const callouts=[
+  ["note","✎","#275DB0","#EAF2FF"],
+  ["abstract summary tldr","≡","#126881","#E3F6FA"],
+  ["info","ⓘ","#2267AB","#E8F5FF"],
+  ["todo","☐","#2454AA","#E9F0FF"],
+  ["tip hint important","✦","#08736C","#E2F7F3"],
+  ["success check done","✓","#187344","#E5F6EC"],
+  ["question help faq","?","#865D05","#FFF6D9"],
+  ["warning caution attention","⚠","#A44E08","#FFF1DF"],
+  ["failure fail missing","✕","#AB303B","#FDECEE"],
+  ["danger error","!","#B31D2A","#FFE7E7"],
+  ["bug","◆","#A52B59","#FCEAF2"],
+  ["example","◇","#6843AB","#F1EBFF"],
+  ["quote cite","❝","#515A6A","#EEF1F5"],
+];
+
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
-export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string) {
-  const html=markdownToHtml(source);
-  if (!html.includes("![[") && !html.includes("&lt;")) return html;
+export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string,fonts=defaultFonts) {
+  const html=markdownToHtml(source,undefined,true);
+  if (!html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) return html;
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
+  for (const code of doc.querySelectorAll("code")) {
+    const pre=code.closest("pre");
+    const family=pre ? fonts.block : fonts.inline;
+    code.style.fontFamily=JSON.stringify(family);
+    if (pre) pre.style.fontFamily=code.style.fontFamily;
+  }
+  for (const quote of doc.querySelectorAll("blockquote")) {
+    const first=quote.firstElementChild;
+    const text=first?.firstChild;
+    if (!first || first.tagName!=="P" || !(text instanceof Text)) continue;
+    const match=/^\[!([\w-]+)\][+-]?[ \t]*/i.exec(text.data);
+    if (!match) continue;
+    const type=match[1].toLowerCase();
+    const [,icon,color,background]=callouts.find(([types])=>types.split(" ").includes(type)) ?? callouts[0];
+    text.deleteData(0,match[0].length);
+    const title=doc.createElement("strong");
+    title.style.color=color;
+    title.textContent=icon+" "+type[0].toUpperCase()+type.slice(1);
+    if (!text.data.startsWith("\n") && (text.length || text.nextSibling)) title.append(" · ");
+    for (const part of first.childNodes) {
+      if (!(part instanceof Text)) continue;
+      const boundary=part.data.indexOf("\n");
+      if (boundary<0) continue;
+      const body=part.splitText(boundary);
+      body.deleteData(0,1);
+      body.before(doc.createElement("br"));
+      break;
+    }
+    first.prepend(title);
+    for (const paragraph of quote.children) {
+      if (paragraph.tagName==="BLOCKQUOTE") continue;
+      paragraph.setAttribute("style",`border-left:3pt solid ${color};background:${background};padding:6pt 10pt;margin:0 0 4pt`);
+    }
+  }
   const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
   const nodes:Text[]=[];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
