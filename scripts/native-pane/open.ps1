@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft,[switch]$LongInput)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -69,11 +69,18 @@ foreach ($caption in @('선택한 본문 적용','수정한 셀 적용','한 문
 }
 if ($toolbar.Current.BoundingRectangle.Top -lt $bottom) {throw 'Editor toolbar overlaps native controls'}
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
+if ($LongInput) {
+    $until=[DateTime]::UtcNow.AddSeconds(15)
+    while (!(Find-Name $Expected) -and [DateTime]::UtcNow -lt $until) {Start-Sleep -Milliseconds 100}
+    if (!(Find-Name $Expected)) {throw 'Long input unavailable'}
+    $read=Find-Name '선택한 본문 적용'
+    $Expected='선택한 본문을 적용했습니다.'
+}
 if ($PartialApply) {$read=Find-Name "한 문단만 적용"}
 if ($ApplyOnly) { $read = Find-Name "수정한 셀 적용" }
 $readTimer=[Diagnostics.Stopwatch]::StartNew()
 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
-$deadline=[DateTime]::UtcNow.AddSeconds(8)
+$deadline=[DateTime]::UtcNow.AddSeconds($(if ($LongInput) {95} else {8}))
 do {
     try { $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) }
     catch [System.Windows.Automation.ElementNotAvailableException] {
@@ -81,6 +88,7 @@ do {
         Start-Sleep -Milliseconds 150
         continue
     }
+    if ($LongInput -and (Find-Name "범위를 편집할 수 없습니다.")) {throw "Word rejected equation range"}
     if ($PartialDraft) { $confirm=Find-Name "불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
     if ($Expected) {
         if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)}) {

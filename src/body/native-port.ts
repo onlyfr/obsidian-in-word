@@ -220,7 +220,7 @@ function complexTableDraft(grid:Element[][], layout:ReturnType<typeof nativeTabl
   }
   const prefix=(cell:PlainCell)=>`[${cell.row}행 ${cell.gridColumn}열] `;
   const markdown=[marker,...cells.map(cell=>prefix(cell)+cell.text)].join("\n");
-  if (!cells.length || markdown.length>16000) return {markdown:marker};
+  if (!cells.length || markdown.length>200_000) return {markdown:marker};
   return {markdown,planPlain:(draft:string)=>{
     const [head,...lines]=draft.split("\n");
     if (head!==marker || lines.length!==cells.length) throw new Error("표 원본 표식과 셀 목록을 유지하세요.");
@@ -409,7 +409,7 @@ export function nativeParagraph(markdown: string): string {
 }
 /** Render an edited selection of ordinary paragraphs, keeping paragraph boundaries explicit. */
 export function nativeTextEdit(markdown:string) {
-  if (markdown.length > 16000) throw new Error("선택 영역이 너무 큽니다.");
+  if (markdown.length > 200_000) throw new Error("선택 영역이 너무 큽니다.");
   return markdown.split(/\n\n/).map(line => {
     if (!line || line === "<!-- word:blank -->") return [];
     const xml = new DOMParser().parseFromString(nativeParagraph(line),"application/xml");

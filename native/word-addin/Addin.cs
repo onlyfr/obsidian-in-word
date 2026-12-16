@@ -79,7 +79,7 @@ namespace ObsidianInWord.NativePane
             }
         }
         private bool darkTheme;
-        private bool textSelection;
+        private bool textSelection=true;
         private Tuple<int,int,string>[] blocks;
         private Tuple<int,int>[] anchors;
         private string[] plainPieces;
@@ -137,7 +137,7 @@ namespace ObsidianInWord.NativePane
         public EditorControl() { Controls.Add(partial); Controls.Add(apply); Controls.Add(read); }
         private async void ApplyCell(CoreWebView2 core,bool partialOnly=false)
         {
-            if (applying || originalXml == null || core.Source != "https://editor.oiw.invalid/index.html") return;
+            if (applying || (originalXml == null && readId!=null) || core.Source != "https://editor.oiw.invalid/index.html") return;
             applying = true;
             // Keep the active button focusable. Disabling it transfers focus into WebView2.
             read.Enabled = false;
@@ -161,6 +161,17 @@ namespace ObsidianInWord.NativePane
                 if (change.ContainsKey("error")) throw new InvalidOperationException((string)change["error"]);
                 dynamic window = OwnerWindow;
                 dynamic range = window.Selection.Range.Duplicate;
+                if (readId==null && change.ContainsKey("html") && (string)change["readId"]=="")
+                {
+                    dynamic doc=window.Document;
+                    if (range.StoryType!=1 || range.Start!=0 || range.End!=0 || doc.Content.End!=1 ||
+                        doc.Shapes.Count!=0 || doc.Tables.Count!=0 || (string)doc.Content.Text!="\r")
+                        throw new InvalidOperationException("빈 문서에만 바로 적용할 수 있습니다. 기존 본문은 먼저 읽으세요.");
+                    ApplyRich(window,range,change);
+                    readId=Guid.NewGuid().ToString();
+                    core.PostWebMessageAsJson("{\"kind\":\"text-applied\"}");
+                    return;
+                }
                 if (caretPosition>=0 && textSelection)
                 {
                     if (range.Start!=caretPosition || range.End!=caretPosition || range.StoryType!=1 || range.Tables.Count>0)
@@ -251,7 +262,7 @@ namespace ObsidianInWord.NativePane
                     if (anchors.Length>0)
                     {
                         var pieces=((System.Collections.IEnumerable)change["pieces"]).Cast<string>().ToArray();
-                        if (pieces.Length!=anchors.Length+1 || pieces.Any(p=>p!=null && (p.Any(char.IsControl) || p.Length>16000)))
+                        if (pieces.Length!=anchors.Length+1 || pieces.Any(p=>p!=null && (p.Any(char.IsControl) || p.Length>200000)))
                             throw new InvalidOperationException("개체가 있는 문단은 같은 줄의 일반 텍스트만 수정할 수 있습니다.");
                         var mixedEdits = new System.Collections.Generic.List<Tuple<int,int,string>>();
                         for(int j=0;j<pieces.Length;j++)
@@ -273,7 +284,7 @@ namespace ObsidianInWord.NativePane
                     var paragraphs = ((System.Collections.IEnumerable)change["paragraphs"]).Cast<System.Collections.IEnumerable>()
                         .Select(p => p.Cast<System.Collections.Generic.Dictionary<string,object>>().ToArray()).ToArray();
                     string text = string.Join("\r", paragraphs.Select(p => string.Concat(p.Select(r => (string)r["text"]))));
-                    if (text.Length>16000) throw new InvalidOperationException("본문이 너무 깁니다.");
+                    if (text.Length>200000) throw new InvalidOperationException("본문이 너무 깁니다.");
                     if (((string)range.Text).EndsWith("\r")) range.MoveEnd(1,-1);
                     dynamic document = range.Document;
                     int pos = range.Start;
@@ -357,7 +368,7 @@ namespace ObsidianInWord.NativePane
                 read.Enabled=true;
                 UpdateButtons(darkTheme);
                 if (originalXml==null && (apply.Focused || partial.Focused)) read.Focus();
-                apply.Enabled=originalXml!=null;
+                apply.Enabled=originalXml!=null || readId==null;
                 partial.Enabled=originalXml!=null;
             }
         }
@@ -432,16 +443,28 @@ namespace ObsidianInWord.NativePane
                 try
                 {
                     range.InsertFile(file);
+                    int nextMarker=start;
+                    var locations=new List<Tuple<int,int,string>>();
                     foreach (var item in ((System.Collections.IEnumerable)change["objects"]).Cast<System.Collections.Generic.Dictionary<string,object>>())
                     {
-                        dynamic search=doc.Range(start,doc.Content.End-tail);
+                        dynamic search=doc.Range(nextMarker,doc.Content.End-tail);
                         search.Find.ClearFormatting();
                         if (!(bool)search.Find.Execute((string)item["marker"],true,false,false,false,false,true,0))
                             throw new InvalidOperationException("삽입한 수식 위치를 찾지 못했습니다.");
-                        int at=search.Start,oldLength=doc.Content.End,count=search.End-at;
-                        search.InsertXML((string)item["xml"]);
+                        locations.Add(Tuple.Create((int)search.Start,(int)search.End,(string)item["xml"]));
+                        nextMarker=search.End;
+                    }
+                    foreach (var location in locations.AsEnumerable().Reverse())
+                    {
+                        int at=location.Item1,oldLength=doc.Content.End,count=location.Item2-at;
+                        bool standalone=(at==0 || (string)doc.Range(at-1,at).Text=="\r") &&
+                            (string)doc.Range(location.Item2,location.Item2+1).Text=="\r";
+                        doc.Range(at,location.Item2).InsertXML(location.Item3);
                         int end=at+doc.Content.End-oldLength+count;
-                        if(end>at && (string)doc.Range(end-1,end).Text=="\r") doc.Range(end-1,end).Delete();
+                        // Word requires the paragraph mark immediately before a table.
+                        if (!standalone && end>at && (string)doc.Range(end-1,end).Text=="\r" &&
+                            doc.Range(end,end).Tables.Count==0) doc.Range(end-1,end).Delete();
+
                     }
                     saveSidecar?.Invoke();
                 }
@@ -467,8 +490,8 @@ namespace ObsidianInWord.NativePane
                     if (((string)range.Text ?? "").EndsWith("\r")) range.MoveEnd(1,-1);
                 }
                 int selectionStart=range.Start, selectionEnd=range.End;
-                if (selectionEnd-selectionStart > 16000)
-                    throw new InvalidOperationException("한 번에 16,000자까지 읽을 수 있습니다. 선택 영역을 줄이세요.");
+                if (selectionEnd-selectionStart > 200000)
+                    throw new InvalidOperationException("한 번에 200,000자까지 읽을 수 있습니다. 선택 영역을 줄이세요.");
                 if (selectionStart == selectionEnd || range.StoryType != 1)
                     throw new InvalidOperationException("본문에서 일반 문단의 텍스트를 선택하세요.");
                 bool wholeTable = false;
@@ -537,7 +560,7 @@ namespace ObsidianInWord.NativePane
                 }
                 string text = range.Text;
                 string xml = range.WordOpenXML;
-                if (xml.Length > 2000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
+                if (xml.Length > 8000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
                 var objects = new System.Collections.Generic.List<object>();
                 var sidecars = new System.Collections.Generic.List<string>();
                 if (!wholeTable && (range.InlineShapes.Count > 0 || range.OMaths.Count > 0))
@@ -610,11 +633,11 @@ namespace ObsidianInWord.NativePane
             catch (Exception error)
             {
                 originalXml=null;
-                apply.Enabled=false;
+                apply.Enabled=readId==null;
                 partial.Visible=false;
                 result=new {kind="read-error", message=error.Message};
             }
-            core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8000000}.Serialize(result));
+            core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=24000000}.Serialize(result));
         }
         protected override async void OnHandleCreated(EventArgs e)
         {
@@ -646,7 +669,7 @@ namespace ObsidianInWord.NativePane
                 };
                 partial.Click += (_,args)=>ApplyCell(core,true);
                 apply.Click += (_,args) => ApplyCell(core);
-                core.NavigationCompleted += (_,args) => read.Enabled=args.IsSuccess;
+                core.NavigationCompleted += (_,args) => read.Enabled=apply.Enabled=args.IsSuccess;
                 read.Click += (_,args) => ReadSelection(core);
                 core.SetVirtualHostNameToFolderMapping("editor.oiw.invalid",folder,CoreWebView2HostResourceAccessKind.DenyCors);
                 core.NavigationStarting += (_,args) => { if (!Uri.TryCreate(args.Uri,UriKind.Absolute,out var uri) || uri.GetLeftPart(UriPartial.Authority)!="https://editor.oiw.invalid") args.Cancel=true; };

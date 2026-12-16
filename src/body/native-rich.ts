@@ -6,7 +6,7 @@ import {resolveMathImages,mathRasterizerFor,mathImagePackageParts,type MathOutpu
 import {mathAppearanceKey,normalizeMathAppearance,type MathAppearance} from "../convert/math-appearance";
 
 export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance) {
-  if (source.length>16000) throw new Error("선택 영역이 너무 큽니다.");
+  if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
   const sidecar=new MemorySidecar();
   const objects:{marker:string;xml:string}[]=[];
   let prefix="OWBNATIVEMATH";

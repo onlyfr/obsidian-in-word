@@ -150,6 +150,18 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--long" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            const start='# Start\n\n$x^2$\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n~~~txt\n# literal $z$\n~~~\n\n';
+            const end='\n\n# Last\n\n$y^2$\n\nEndMarker';
+            const body=('## Section\n\n'+ '한글 word '.repeat(120)+'end\n\n').repeat(210);
+            const source=start+body.slice(0,200000-start.length-end.length)+end;
+            view.dispatch({changes:{from:0,insert:source+'!'}});
+            if(!window.planCellChange().error.includes('200,000')) throw Error('limit');
+            view.dispatch({changes:{from:200000,to:200001}});
+            document.getElementById('status').textContent='Long input ready';
+            """,encoding="utf8")
     register = ["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(dll.parent / "register.ps1")]
     # The fixture may only register a fresh copy, never uninstall an existing user's add-in.
     for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",
@@ -200,6 +212,16 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--long" in sys.argv:
+            subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                            str(doc.ActiveWindow.Hwnd),"Long input ready","-Open","-LongInput"],check=True,timeout=130)
+            text=doc.Content.Text
+            assert "Start" in text and "EndMarker" in text and "# literal $z$" in text
+            assert text.count("Section")>=200 and doc.Tables.Count==1 and doc.OMaths.Count==2
+            assert doc.Undo() and doc.Content.Text=="\r"
+            assert doc.Redo() and doc.Content.Text==text
+            print("PASS: 200001 refused, 200000 Markdown to blank Word, headings, code, table, math, Undo/Redo")
+            raise SystemExit(0)
         if plugin_test:
             subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                             str(doc.ActiveWindow.Hwnd),"-PluginTest"],check=True,timeout=150)
@@ -554,7 +576,7 @@ with ExitStack() as cleanup:
             assert doc.Shapes.Count == 13 and box.TextFrame.TextRange.Text.rstrip("\r") == "Box payload", (doc.Shapes.Count,repr(box.TextFrame.TextRange.Text))
             assert doc.Tables.Count == 1 and doc.Tables(1).Cell(1,1).Range.Text == "Merged fixture\r\x07", (doc.Tables.Count,repr(table.Cell(1,1).Range.Text))
         doc.Content.Select()
-        subprocess.run([*pane,"16,000자까지"],check=True,timeout=30)
+        subprocess.run([*pane,"200,000자까지"],check=True,timeout=30)
         verify_large(original,bold_start)
         for trial in range(3):
             doc.Range(first,end).Select()

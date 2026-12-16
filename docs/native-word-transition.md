@@ -22,8 +22,10 @@ dotnet build native/word-addin/NativePane.csproj -c Release
 ```powershell
 python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --plugins
+python -u scripts/native-pane/check.py --long
 ```
 
+- `--long`은 200,001자 거부와 빈 문서에 200,000자 적용, 제목·표·수식·코드 보존 및 실행 취소와 다시 실행을 검사합니다.
 - 기본 검사는 문단 서식, 수식과 그림, 병합·중첩 표, 외부 수정 충돌, 실행 취소와 다시 실행, 저장 후 재열기를 확인합니다. 대형 문서에서는 선택 영역을 세 번 수정하고 주변 개체와 서식을 비교합니다.
 - `--plugins`는 네트워크를 사용합니다. 언어·테마 전환, LaTeX Suite 다운로드와 활성화, 수식 미리보기, 명령 팔레트, 스니펫 추가와 복원을 확인합니다.
 
