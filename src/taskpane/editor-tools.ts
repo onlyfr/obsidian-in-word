@@ -1,3 +1,4 @@
+import {initFormatting} from "./formatting";
 import {openSearchPanel,search,searchKeymap} from "@codemirror/search";
 import { StateEffect, type Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -5,6 +6,7 @@ import { undo, redo } from "@codemirror/commands";
 import type { MathSpan } from "../convert/equations";
 
 export function initEditorTools(view:EditorView, openSettings:()=>void) {
+  const formatting=initFormatting(view);
   function find(replace=false) {
     openSearchPanel(view);
     if (replace) view.dom.querySelector<HTMLInputElement>(".cm-search input[name=replace]")?.focus();
@@ -86,6 +88,7 @@ export function initEditorTools(view:EditorView, openSettings:()=>void) {
       {name:en?"Redo":"다시 실행",run:()=>redo(view)},
       {name:en?"Settings":"설정",run:openSettings},
       {name:en?"Toggle equation preview":"수식 미리보기 전환",run:()=>enabled.click()},
+      ...formatting(),
       ...Array.from(plugins.options,option=>({name:option.textContent+" · "+option.value.split(":")[0],run:()=>{
         plugins.value=option.value;
         if (plugins.value && !run.disabled) run.click();

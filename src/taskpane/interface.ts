@@ -17,6 +17,7 @@ const english:Record<string,string> = {
   "업데이트 확인":"Check updates",
   "빈 문서에는 바로 적용하고, 기존 본문은 불러오거나 새로 삽입하세요.":"Paste Markdown for a blank document, or read your selection first.",
   "마크다운은 최대 200,000자까지 적용할 수 있습니다.":"Markdown is limited to 200,000 characters.",
+  "편집 도구 모음 표시":"Show editing toolbar",
   "명령":"Commands",
   "수식 미리보기":"Equation preview",
   "커서 위치의 수식 미리보기":"Preview equation at cursor",

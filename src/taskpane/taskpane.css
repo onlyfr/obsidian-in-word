@@ -167,3 +167,15 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #pick-folder:hover { filter: brightness(.92); }
 #clear-folder { flex: none; color: var(--muted); }
 #folder-error { overflow-wrap: anywhere; color: var(--ink); }
+
+header:has(#format-tools) { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; }
+#format-tools { display: flex; align-items: center; flex-wrap: wrap; margin-right: auto; gap: 1px; }
+#format-tools button, #format-tools select { flex: none; width: 30px; height: 31px; padding: 0; border: 0; background: transparent; font: 16px Georgia, serif; }
+#format-tools button:hover, #format-tools select:hover { background: var(--active); color: var(--accent); }
+#format-tools button:first-child { font-weight: 800; }
+#format-tools button:nth-child(2) { font-style: italic; }
+#format-tools button:nth-child(3) { text-decoration: underline; }
+#format-tools button:nth-child(4) { text-decoration: line-through; }
+#format-tools select { appearance: none; text-align: center; cursor: pointer; font: 12px system-ui; }
+#format-tools option { background: var(--paper); color: var(--ink); }
+header #open-commands, header #open-settings { padding: 5px 7px; font-size: 12px; }

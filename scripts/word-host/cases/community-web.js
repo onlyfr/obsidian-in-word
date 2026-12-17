@@ -36,6 +36,15 @@ const type=async text=>{
   await new Promise(resolve=>setTimeout(resolve,35));
  }
 };
+resetEditor('sample');
+view.dispatch({selection:{anchor:0,head:6}});
+const bold=document.querySelector('#format-tools button');
+bold.click();check('**sample**','toolbar bold');
+bold.click();check('sample','toolbar toggle');
+const extraTools=document.querySelector('#format-tools select');
+extraTools.value=[...extraTools.options].find(option=>option.text==='체크').value;
+extraTools.dispatchEvent(new Event('change'));
+check('> [!check]\n> sample','toolbar check callout');
 resetEditor('$x^2$',3);
 const preview=document.getElementById('live-equation');
 await wait(()=>!preview.hidden && preview.querySelector('math'),'live MathML');

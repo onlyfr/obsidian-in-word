@@ -1,3 +1,4 @@
+import {isolateHistory} from "@codemirror/commands";
 import {appendSnippets,snippetSettings} from "../plugins/snippets";
 import type { Compartment } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
@@ -268,6 +269,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     if (!id) return;
     const command = host.commands().find(item => item.id === id);
     const run = () => {
+      view.dispatch({annotations:isolateHistory.of("before")});
       if (!host.runCommand(id)) setStatus("명령을 실행할 수 없습니다 (조건 불충족 또는 오류).");
     };
     const dialog = $<HTMLDialogElement>("settings-dialog");
