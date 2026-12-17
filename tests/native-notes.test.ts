@@ -30,7 +30,8 @@ it("styles every default callout and alias while leaving fenced examples literal
      const title=doc.querySelector("strong")!;
      expect(title.style.color).toBeTruthy();
      colors.add(title.style.color);
-     expect(doc.querySelector("blockquote br")).toBeTruthy();
+     expect(doc.querySelector("blockquote")?.textContent).toContain("Body");
+     expect(title.closest("p")?.textContent).not.toContain("Body");
      expect(doc.body.textContent).toContain("Body");
    }
    expect(colors.size).toBe(1);
@@ -98,4 +99,61 @@ it("keeps consecutive display math in a cell separate and leaves no empty bounda
  expect([...doc.querySelectorAll("body > p")].map(p=>p.textContent)).toEqual([objects[0].marker,objects[3].marker]);
  expect([...doc.querySelectorAll("td p")].map(p=>p.textContent)).toEqual([objects[1].marker,objects[2].marker]);
  expect(doc.querySelector("td")?.textContent).toBe("left "+objects[1].marker+" middle "+objects[2].marker+" right");
+});
+
+const render=(source:string)=>renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
+it("skips metadata and comments before resolving objects, while keeping literal examples",async()=>{
+ const {html,objects}=await render("---\ntitle: Private\n---\nText %%hide ![[secret.png]] $q$%%shown\n%%multi\nline%%\nEnd\n\n`%%code%%`\n\n- Main\n  - Nested\n\n    ~~~txt\n    %%example%% $a$ #tag ^[literal]\n    ~~~");
+ expect(objects).toHaveLength(0);
+ expect(html).not.toMatch(/Private|secret|multi|hide/);
+ expect(html).toContain("Text shown<br>End");
+ expect(html).toContain("%%code%%");
+ expect(html).toContain("%%example%% $a$ #tag ^[literal]");
+ await expect(render("start %%unfinished")).rejects.toThrow("%%");
+ await expect(render("%%private%%")).rejects.toThrow();
+});
+it("renders tags, inline footnotes, section links, extra blank lines and horizontal rules",async()=>{
+ const {html,objects}=await render("# 제목\n\n#연구/분류 #123 C# `#literal` 설명^[추가 설명]\n\n---\n\n[[강의#개요|링크]]\n\n\nNext");
+ expect(html).toContain('>#연구/분류</span> #123 C#');
+ expect(html).toContain("<code");
+ expect(html).toContain("border-bottom");
+ expect(html).toContain(encodeURIComponent("강의#개요"));
+ expect(html).toContain('class="MsoNormal">&nbsp;</p>');
+ expect(objects).toMatchObject([{footnote:"추가 설명"}]);
+});
+it("keeps nested style runs stable through repeated Word reads and writes",async()=>{
+ const run=(value:string)=>'<w:r><w:rPr><w:b/><w:i/><w:shd w:fill="ffeeaa"/></w:rPr><w:t>'+value+'</w:t></w:r>';
+ const xml=wrapPackage("<w:p>"+run("alpha")+run("beta")+"</w:p>");
+ const md=readNativeSelection(xml,"alphabeta");
+ expect(md.match(/<mark /g)).toHaveLength(1);
+ const {html}=await render(md);
+ expect(html).toContain("background-color:#ffeeaa");
+ expect(html).toMatch(/<(strong|em)><(em|strong)>alphabeta/);
+});
+it("preserves a title and bounds a foldable callout before the next paragraph",async()=>{
+ const {html,objects}=await render("> [!note]- 제목\n> 내용\n\n다음");
+ expect(objects).toMatchObject([{fold:"-"},{fold:"end"}]);
+ expect(html.indexOf(objects[1].marker)).toBeLessThan(html.indexOf("다음"));
+ expect(html).toContain("제목");
+});
+it("separates aligned image lines without splitting embedded pictures",async()=>{
+ const {html}=await render("Before\n![[a.png|center]]\nAfter\n\nleft ![[b.png|center]] right");
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ expect([...doc.querySelectorAll("p")].map(p=>p.style.textAlign)).toEqual(["","center","",""]);
+});
+
+it("keeps empty Word paragraphs between rich blocks without printing the marker",async()=>{
+ const {html}=await render("==one==\n\n<!-- word:blank -->\n\nend");
+ expect(html).not.toContain("word:blank");
+ expect(html.match(/&nbsp;/g)).toHaveLength(1);
+});
+it("does not leave an extra separator between two regular paragraphs",async()=>{
+ expect((await render("A\n\nB")).html).not.toContain("&nbsp;");
+});
+
+it("keeps prose between horizontal rules and ignores delimiters in code",async()=>{
+ const {html}=await render("---\nOrdinary text\nExample: keep\n---\n\n`#tag ^[note] %%literal%%`");
+ expect(html).toContain("Ordinary text");
+ expect(html).toContain("Example: keep");
+ expect(html).toContain("#tag ^[note] %%literal%%");
 });

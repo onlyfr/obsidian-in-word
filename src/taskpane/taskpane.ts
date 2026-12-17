@@ -227,7 +227,7 @@ if (nativeEditor) {
       }
       if (insert && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source)) throw new Error("원본 개체 표식을 포함한 내용은 새로 삽입할 수 없습니다.");
       const inlineOnly=source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
-        !/==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
+        !/%%|^---[ \t]*$|==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
       if (insert || directDraft || (onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && (!inlineOnly || source.length>4000 && !source.includes("<!-- word:blank -->")))) {
         const token=++generation;
         const readId=original.readId;

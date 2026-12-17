@@ -50,6 +50,61 @@ interface StyleEnv extends Record<string,unknown> {
 md.renderer.rules.softbreak=(_tokens,_i,_options,env)=>env?.nativeNotes ? "<br>" : "\n";
 md.renderer.rules.hardbreak=(_tokens,_i,options,env)=>env?.nativeNotes ? "<br>" : options.xhtmlOut ? "<br />\n" : "<br>\n";
 
+md.inline.ruler.before("link","inline_note",(state,silent)=>{
+  const env=state.env as StyleEnv;
+  const {pos,src}=state;
+  if (!env.addFootnote || !src.startsWith("^[",pos) || state.linkLevel) return false;
+  const match=/^\^\[((?:[^\[\]\\\n]|\\.)+)\]/.exec(src.slice(pos));
+  if (!match || pos+match[0].length>state.posMax || !match[1].trim()) return false;
+  if (!silent) state.push("inline_note","",0).content=match[1].replace(/\\([\[\]\\])/g,"$1");
+  state.pos+=match[0].length;
+  return true;
+});
+md.inline.ruler.before("emphasis","note_tag",(state,silent)=>{
+  const {src,pos}=state;
+  if (!state.env.nativeNotes || src[pos]!=="#" || state.linkLevel || (pos && !/\s/.test(src[pos-1]))) return false;
+  const match=/^#[\p{L}\p{M}\p{N}_/-]+/u.exec(src.slice(pos));
+  if (!match || !/[\p{L}_]/u.test(match[0])) return false;
+  if (!silent) state.push("note_tag","",0).content=match[0];
+  state.pos+=match[0].length;
+  return true;
+});
+md.renderer.rules.note_tag=(tokens,i)=>'<span style="color:#315FA8;background-color:#EAF2FF">'+md.utils.escapeHtml(tokens[i].content)+'</span>';
+md.core.ruler.after("block","native_spacing",state=>{
+  if (!state.env.nativeNotes) return;
+  const tokens=[];
+  let end=0;
+  for(const token of state.tokens) {
+    if(token.level===0 && token.map && token.nesting!==-1) {
+      const count=token.map[0]-end-(end?1:0);
+      if(count>0) {
+        const gap=new state.Token("note_gap","",0);
+        gap.content=String(count);
+        tokens.push(gap);
+      }
+      end=token.map[1];
+    }
+    tokens.push(token);
+  }
+  state.tokens=tokens;
+});
+md.renderer.rules.note_gap=(tokens,i)=>'<p class="MsoNormal">&nbsp;</p>\n'.repeat(Number(tokens[i].content));
+md.renderer.rules.hr=(_tokens,_i,options,env)=>env?.nativeNotes
+  ? '<p style="border-bottom:solid #8191A5 1pt;font-size:1pt;margin:6pt 0">&nbsp;</p>\n'
+  : options.xhtmlOut ? "<hr />\n" : "<hr>\n";
+
+md.block.ruler.before("paragraph","native_empty_paragraph",(state,line,_end,silent)=>{
+  if(!state.env.nativeNotes || state.parentType!=="root") return false;
+  const raw=state.src.slice(state.bMarks[line],state.eMarks[line]);
+  if(raw!=="<!-- word:blank -->") return false;
+  if(silent) return true;
+  const token=state.push("note_gap","",0);
+  token.content="1";
+  token.map=[line,line+1];
+  state.line=line+1;
+  return true;
+});
+
 md.block.ruler.before("reference","note_definition",(state,line,_end,silent)=>{
   const env=state.env as StyleEnv;
   if (!env.addFootnote || state.parentType!=="root" || state.sCount[line]>=4) return false;
@@ -93,13 +148,18 @@ md.inline.ruler.before("link","note_reference",(state,silent)=>{
 });
 md.core.ruler.after("inline","note_references",state=>{
   const env=state.env as StyleEnv;
-  if (!env.notes || !env.addFootnote) return;
+  if (!env.addFootnote) return;
   const used=new Set<string>();
   for(const block of state.tokens) for(const token of block.children??[]) {
+    if(token.type==="inline_note") {
+      token.type="text";
+      token.content=env.addFootnote(token.content);
+      continue;
+    }
     if(token.type!=="note_reference") continue;
     used.add(token.content);
     token.type="text";
-    token.content=env.addFootnote(env.notes.get(token.content)!);
+    token.content=env.addFootnote(env.notes!.get(token.content)!);
   }
   for(const block of state.tokens) if(block.type==="note_definition") block.hidden=used.has(block.meta!.id as string);
 });
@@ -204,6 +264,21 @@ md.core.ruler.after("block", "word_style_apply", (state) => {
 });
 
 const escapeCss = (v: string) => v.replace(/["\\\n]/g, "");
+
+// Let the Markdown block parser account for list indentation and quote prefixes.
+export function noteCodeRanges(source:string) {
+  const ranges:{start:number;end:number}[]=[];
+  if (!/(?:`{3}|~{3}|^(?: {4}|\t))/m.test(source)) return ranges;
+  const starts=[0];
+  for(let pos=source.indexOf("\n");pos>=0;pos=source.indexOf("\n",pos+1)) starts.push(pos+1);
+  const tokens:ReturnType<typeof md.parse>=[];
+  md.block.parse(source,md,{},tokens);
+  for (const token of tokens) {
+    if ((token.type==="fence" || token.type==="code_block") && token.map)
+      ranges.push({start:starts[token.map[0]],end:starts[token.map[1]]??source.length});
+  }
+  return ranges;
+}
 
 /** Obsidian-flavored markdown -> HTML suitable for Word's insertHtml. */
 export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeNotes=false,addFootnote?:StyleEnv["addFootnote"]): string {

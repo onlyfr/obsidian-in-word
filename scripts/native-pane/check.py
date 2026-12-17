@@ -150,6 +150,25 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--repeat-style" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            const button=document.createElement('button');
+            button.textContent='시험 본문 수정';
+            document.body.prepend(button);
+            button.onclick=()=>{
+              const old=view.state.doc.toString();
+              const text=old.replace(/Cycle(\d)/,(_,n)=>"Cycle"+(Number(n)+1));
+              view.dispatch({changes:{from:0,to:old.length,insert:text}});
+            };
+            """,encoding="utf8")
+        if "--note-formats" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            const source="---\ntitle: HiddenTitle\n---\nStart #연구/노트 %%Secret $x$%%visible^[Foot text]\n\n---\n\n[[강의#개요|Jump]]\n\nGapA\n\n\nGapB\n\n> [!note]- Closed\n> HiddenBody\n\nOutside\n\n> [!tip]+ Open\n> VisibleBody\n\n==***Strong*** $a$ Tail==\n\n- List\n  - Nested $b$\n    more\n\n    ~~~txt\n    #code %%literal%%\n    ~~~\n\n- Visual\n  - Photo ![[sample.png|30]]\n\nFinal";
+            view.dispatch({changes:{from:0,insert:source}});
+            document.getElementById("status").textContent="Long input ready";
+            """,encoding="utf8")
         if "--bullets" in sys.argv:
             mode="images" if "--images" in sys.argv else "hybrid"
             (editor/"fixture-edit.mjs").write_text(r"""
@@ -190,7 +209,7 @@ with ExitStack() as cleanup:
             document.body.prepend(edit);
             document.getElementById("status").textContent="Long input ready";
             """,encoding="utf8")
-        if "--notes" in sys.argv:
+        if "--notes" in sys.argv or "--note-formats" in sys.argv:
             images=fixture/"images"
             images.mkdir()
             shutil.copyfile(repo/"native/windows-host/ribbon/icon32.png",images/"sample.png")
@@ -199,9 +218,10 @@ with ExitStack() as cleanup:
             if config.exists(): cleanup.callback(config.write_bytes,config.read_bytes())
             else: cleanup.callback(config.unlink,missing_ok=True)
             config.write_text(str(images),encoding="utf8")
+        if "--notes" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
-            const source='<u>Under</u> <font color="#245bdb">Blue</font> <mark style="background:#b1ffff">Mark</mark><br>Tail\n\n![[sample.png|center|80]]\n\n| A | B |\n| --- | --- |\n| ![[sample.png\\|40]] | ok |\n\nMath $x^2$ end';
+            const source='<u>Under</u> <font color="#245bdb">Blue</font> <mark style="background:#b1ffff">Mark</mark><br>Tail\n\n![[sample.png|center|80]]\nAfterPicture\n\n| A | B |\n| --- | --- |\n| ![[sample.png\\|40]] | ok |\n\nMath $x^2$ end';
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById('status').textContent='Long input ready';
             """,encoding="utf8")
@@ -267,6 +287,56 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--repeat-style" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            doc.Content.Text="Cycle0 Format end"
+            r=doc.Range(7,13)
+            r.Font.Bold=True
+            r.Font.Italic=True
+            r.Shading.BackgroundPatternColor=0x8ff8ff
+            for trial in range(3):
+                doc.Range(0,17).Select()
+                subprocess.run([*pane,"Cycle"+str(trial),*(["-Open"] if trial==0 else []),"-EditText"],check=True,timeout=55)
+                r=doc.Range(7,13)
+                print(trial,ascii(doc.Content.Text),r.Font.Bold,r.Font.Italic,r.Shading.BackgroundPatternColor)
+                assert doc.Content.Text=="Cycle"+str(trial+1)+" Format end\r"
+                assert r.Font.Bold==-1 and r.Font.Italic==-1 and r.Shading.BackgroundPatternColor==0x8ff8ff
+                assert doc.Range(14,17).Font.Bold==0
+            print("PASS: three formatted Word read/edit/apply cycles")
+            raise SystemExit(0)
+        if "--note-formats" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)
+            def locate(text):
+                r=doc.Content.Duplicate
+                assert r.Find.Execute(text,MatchWildcards=False)
+                return r
+            assert "Secret" not in doc.Content.Text and "HiddenTitle" not in doc.Content.Text and "OWBNATIVE" not in doc.Content.Text
+            assert doc.Footnotes.Count==1 and "Foot text" in doc.Footnotes(1).Range.Text
+            from urllib.parse import unquote
+            assert unquote(doc.Hyperlinks(1).Address).endswith("file=강의#개요")
+            assert "#code %%literal%%" in doc.Content.Text
+            assert "GapA\r\xa0\rGapB" in doc.Content.Text
+            assert locate("#연구/노트").Font.Color==0xa85f31
+            assert locate("Nested").ListFormat.ListLevelNumber==2
+            assert doc.InlineShapes.Count==1 and locate("Photo").ListFormat.ListLevelNumber==2
+            assert locate("Final").ListFormat.ListType==0
+            assert locate("Final").Font.Italic==0 and locate("Final").Font.Bold==0
+            assert locate("Closed").ParagraphFormat.CollapsedByDefault==-1
+            assert locate("Open").ParagraphFormat.CollapsedByDefault==0
+            assert locate("Outside").Paragraphs(1).Previous().OutlineLevel==9
+            assert doc.Paragraphs(2).Borders(-3).LineStyle!=0
+            assert locate("Closed").Paragraphs(1).CollapsedState
+            assert not locate("Open").Paragraphs(1).CollapsedState
+            assert locate("Strong").Shading.BackgroundPatternColor==locate("Tail").Shading.BackgroundPatternColor==0x8ff8ff
+            assert locate("Strong").Font.Bold==-1 and locate("Strong").Font.Italic==-1
+            assert locate("Closed").Paragraphs(1).OutlineLevel==9
+            assert locate("Open").Paragraphs(1).OutlineLevel==9
+            assert doc.Undo() and doc.Content.Text=="\r" and doc.Redo()
+            assert doc.Footnotes.Count==1 and "Outside" in doc.Content.Text
+            assert locate("Closed").ParagraphFormat.CollapsedByDefault==-1
+            print("PASS: note formats")
+            raise SystemExit(0)
         if "--bullets" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)
@@ -375,6 +445,7 @@ with ExitStack() as cleanup:
             assert "Mark\vTail" in doc.Content.Text
             assert abs(doc.InlineShapes(1).Width-60)<1 and abs(doc.InlineShapes(2).Width-30)<1
             assert doc.InlineShapes(1).Range.Paragraphs(1).Alignment==1
+            assert doc.Paragraphs(3).Alignment==0 and "AfterPicture" in doc.Paragraphs(3).Range.Text
             doc.Paragraphs(1).Range.Select()
             for expected in ["<u>Under</u>",'color="#245BDB"', "background:#B1FFFF","Tail"]:
                 subprocess.run([*pane,expected],check=True,timeout=30)

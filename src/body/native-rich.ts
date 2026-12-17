@@ -1,4 +1,4 @@
-import {markdownToHtml} from "../convert/obsidian";
+import {markdownToHtml,noteCodeRanges} from "../convert/obsidian";
 import {findMath,wrapPackage} from "../convert/equations";
 import {latexToOmml} from "../convert/math";
 import {MemorySidecar,sidecarToXml} from "../convert/sidecar";
@@ -7,13 +7,34 @@ import {mathAppearanceKey,normalizeMathAppearance,type MathAppearance} from "../
 
 export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance,fonts=defaultFonts) {
   if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
+  source=source.replace(/\r\n?/g,"\n");
+  // Require a metadata key so a pair of horizontal rules cannot hide ordinary prose.
+  const front=source.startsWith("---") || source.startsWith("\uFEFF---") ? /^\uFEFF?---[ \t]*\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\n|$)/m.exec(source) : null;
+  if (front?.index===0) {
+    const rows=front[1].split("\n").filter(line=>line.trim() && !line.trimStart().startsWith("#"));
+    const key=/^[^\s:#][^:\n]*:(?:\s|$)/;
+    if (rows.length && key.test(rows[0]) && rows.every(line=>key.test(line) || /^(?:\s|- )/.test(line)))
+      source=source.slice(front[0].length);
+  }
+  if (source.includes("%%")) {
+    const comments:{start:number;end:number}[]=[];
+    findMath(source,comments,noteCodeRanges(source));
+    let pos=0,visible="";
+    for (const {start,end} of comments) {
+      const ownLine=(start===0 || source[start-1]==="\n") && (end===source.length || source[end]==="\n");
+      visible+=source.slice(pos,start);
+      pos=end+(ownLine?1:0);
+    }
+    source=visible+source.slice(pos);
+  }
+  if (!source.trim()) throw new Error("출력할 본문이 없습니다. 주석과 문서 속성은 Word에 표시되지 않습니다.");
   const sidecar=new MemorySidecar();
   const objects:{marker:string;xml:string}[]=[];
   let prefix="OWBNATIVEMATH";
   while(source.includes(prefix)) prefix+="X";
   let start=0,markdown="";
   const style=normalizeMathAppearance(mode==="images" ? appearance : undefined);
-  const equations=findMath(source).map((span,i)=>{
+  const equations=(source.includes("$") ? findMath(source,undefined,noteCodeRanges(source)) : []).map((span,i)=>{
     const omml=mode==="images" ? "" : latexToOmml(span.latex,span.display) || "";
     return {...span,omml,img:!omml,marker:prefix+i+"END"};
   });
@@ -36,8 +57,8 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   const display=new Set(equations.filter(eq=>eq.display).map(eq=>eq.marker));
   const html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts,display);
   // Footnotes and attachments are collected after math, even on the plain HTML fast path.
-  if (objects.length>1 && objects.some(item=>"footnote" in item || "file" in item)) {
-    const indices=new Map(Array.from(html.matchAll(new RegExp(prefix+"(?:IMG|NOTE)?[0-9]+END","g")),m=>[m[0],m.index!]));
+  if (objects.some(item=>"footnote" in item || "file" in item || "fold" in item)) {
+    const indices=new Map(Array.from(html.matchAll(new RegExp(prefix+"(?:IMG|NOTE|FOLD)?[0-9]+END","g")),m=>[m[0],m.index!]));
     if (objects.some(item=>!indices.has(item.marker))) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
     objects.sort((a,b)=>indices.get(a.marker)!-indices.get(b.marker)!);
   }
@@ -63,8 +84,8 @@ const callouts=[
 
 // Word alignment belongs to a paragraph, even when the lines were separated by <br>.
 // Split after Markdown parsing so list nesting, table cells and inline styles survive.
-function isolateDisplayMath(doc:Document,prefix:string,display:Set<string>) {
-  const pattern=new RegExp(prefix+"[0-9]+END","g");
+function isolateDisplayObjects(doc:Document,prefix:string,display:Set<string>,aligned:Map<string,string>) {
+  const pattern=new RegExp(prefix+"(?:IMG)?[0-9]+END","g");
   const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
   const matches:Text[]=[];
   while(walker.nextNode()) {
@@ -74,7 +95,9 @@ function isolateDisplayMath(doc:Document,prefix:string,display:Set<string>) {
   for(const text of matches) {
     let rest=text,offset=0;
     for(const match of text.data.matchAll(pattern)) {
-      if(!display.has(match[0])) continue;
+      const align=aligned.get(match[0]);
+      if(!display.has(match[0]) && !align) continue;
+      if(align && (text.data.trim()!==match[0] || text.parentElement?.closest("li,td,th"))) continue;
       const marker=rest.splitText(match.index!-offset);
       rest=marker.splitText(match[0].length);
       offset=match.index!+match[0].length;
@@ -87,7 +110,7 @@ function isolateDisplayMath(doc:Document,prefix:string,display:Set<string>) {
       marker.remove();
       const paragraph=doc.createElement("p");
       paragraph.textContent=match[0];
-      paragraph.style.textAlign="center";
+      paragraph.style.textAlign=align??"center";
       // Consume just the breaks directly bordering the equation.
       if (before.lastChild instanceof Text && !before.lastChild.data.trim()) before.lastChild.remove();
       if (!rest.data) {
@@ -135,6 +158,7 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     if (!first || first.tagName!=="P" || !(text instanceof Text)) continue;
     const match=/^\[!([\w-]+)\][+-]?[ \t]*/i.exec(text.data);
     if (!match) continue;
+    const fold=/^\[![\w-]+\]([+-])/.exec(text.data)?.[1];
     const type=match[1].toLowerCase();
     const [,icon,color,background]=callouts.find(([types])=>types.split(" ").includes(type)) ?? callouts[0];
     text.deleteData(0,match[0].length);
@@ -143,6 +167,27 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     title.textContent=icon+" "+type[0].toUpperCase()+type.slice(1);
     if (text.length || (text.nextSibling && text.nextElementSibling?.tagName!=="BR")) title.append(" · ");
     first.prepend(title);
+    if (fold && quote.parentElement===doc.body && (first.querySelector("br") || first.nextElementSibling)) {
+      const br=first.querySelector("br");
+      const head=doc.createElement("p");
+      const range=doc.createRange();
+      range.setStart(first,0);
+      if(br) range.setEndBefore(br); else range.setEnd(first,first.childNodes.length);
+      head.append(range.extractContents());
+      if(br) br.remove(); else first.remove();
+      const flag=(kind:string)=>{
+        const marker=prefix+"FOLD"+objects.length+"END";
+        const item={marker,xml:"",fold:kind};
+        objects.push(item);
+        return marker;
+      };
+      head.prepend(flag(fold));
+      head.style.color=color;
+      quote.before(head);
+      const stop=doc.createElement("p");
+      stop.textContent=flag("end");
+      quote.after(stop);
+    }
     for (const paragraph of quote.children) {
       if (paragraph.tagName==="BLOCKQUOTE") continue;
       paragraph.setAttribute("style",`border-left:3pt solid ${color};background:${background};padding:6pt 10pt;margin:0 0 4pt`);
@@ -153,8 +198,10 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
       block.style.fontFamily=JSON.stringify(fonts.body);
     }
   }
+  const aligned=new Map<string,string>();
   const finish=()=>{
-    if(display.size) isolateDisplayMath(doc,prefix,display);
+    if(aligned.size) doc.body.normalize();
+    if(display.size || aligned.size) isolateDisplayObjects(doc,prefix,display,aligned);
     return doc.body.innerHTML;
   };
   // Most notes only need fonts and callouts. Skip token processing and object sorting in that case.
@@ -182,6 +229,7 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
         }
         const marker=prefix+"IMG"+objects.length+"END";
         const image={marker,xml:"",file,align,width:size?.[0]??0,height:size?.[1]??0,source:m[0]};
+        if(align) aligned.set(marker,align);
         objects.push(image);
         fragment.append(marker);
       } else if (/^<br/i.test(m[0])) fragment.append(doc.createElement("br"));

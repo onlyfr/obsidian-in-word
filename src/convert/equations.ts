@@ -141,14 +141,20 @@ export interface MathSpan {
  * the closing `$` is not preceded by a space and not followed by a digit, inline math stays on one line.
  * `\$`, fenced code blocks and inline code spans are skipped.
  */
-export function findMath(src: string): MathSpan[] {
+export function findMath(src: string, comments?:{start:number;end:number}[], code:{start:number;end:number}[]=[]): MathSpan[] {
   const out: MathSpan[] = [];
   let i = 0;
+  let codeIndex=0;
   let atLineStart = true;
   let fence: string | null = null;
   while (i < src.length) {
     const c = src[i];
     if (atLineStart) {
+      while (codeIndex<code.length && code[codeIndex].end<=i) codeIndex++;
+      if (codeIndex<code.length && code[codeIndex].start<=i) {
+        i=code[codeIndex++].end;
+        continue;
+      }
       let end=src.indexOf("\n",i);
       if(end<0)end=src.length;
       const line=src.slice(i,end);
@@ -179,6 +185,13 @@ export function findMath(src: string): MathSpan[] {
         close=src.indexOf(ticks,next);
       }
       i = close < 0 ? i + ticks.length : close + ticks.length;
+      continue;
+    }
+    if (comments && c==="%" && src[i+1]==="%") {
+      const close=src.indexOf("%%",i+2);
+      if (close<0) throw new Error("닫히지 않은 %% 주석이 있습니다. 끝에 %%를 추가하세요.");
+      comments.push({start:i,end:close+2});
+      i=close+2;
       continue;
     }
     if (c === "$") {

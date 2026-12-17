@@ -1,13 +1,22 @@
 const marks: Record<string, number> = {B: 1, STRONG: 1, I: 2, EM: 2, S: 4, STRIKE: 4};
 const kind = (node: Node | null): number => node?.nodeType === 1 ? marks[(node as Element).tagName] ?? 0 : 0;
 
+// Word frequently splits one styled phrase into several runs (proofing, language, etc.).
+function sameStyle(left:Node|null,right:Node|null) {
+  if(kind(left)) return kind(left)===kind(right);
+  if(!(left instanceof Element) || !(right instanceof Element) ||
+     left.tagName!=="OIW-NOTE" || right.tagName!=="OIW-NOTE") return false;
+  return left.hasAttribute("data-note") && left.getAttribute("data-note")===right.getAttribute("data-note") &&
+    left.getAttribute("data-color")===right.getAttribute("data-color");
+}
+
 /** Normalize only the convertible HTML, after opaque Word originals have been captured unchanged. */
 export function normalizeInlineFormatting(root: Element): void {
   // Turndown has no representation for these font/language wrappers. Removing them exposes adjacent runs.
   for (const span of Array.from(root.querySelectorAll("span,font")).reverse()) span.replaceWith(...Array.from(span.childNodes));
   const merge = (left: Element, right: Element): void => {
     const last = left.lastChild, first = right.firstChild;
-    if (kind(last) && kind(last) === kind(first)) merge(last as Element, first as Element);
+    if (sameStyle(last,first)) merge(last as Element, first as Element);
     left.append(...Array.from(right.childNodes)); right.remove();
   };
   const walk = (parent: Element, active: number): void => {
@@ -25,8 +34,7 @@ export function normalizeInlineFormatting(root: Element): void {
       }
     }
     for (const el of Array.from(parent.children)) {
-      const mark = kind(el);
-      while (mark && kind(el.nextSibling) === mark) merge(el, el.nextSibling as Element);
+      while (sameStyle(el,el.nextSibling)) merge(el, el.nextSibling as Element);
     }
   };
   walk(root, 0);

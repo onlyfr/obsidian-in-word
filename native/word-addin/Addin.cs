@@ -200,7 +200,8 @@ namespace ObsidianInWord.NativePane
                     if (range.Start!=directStart || range.End!=directEnd || SelectionMarkup((string)range.WordOpenXML)!=directXml)
                         throw new InvalidOperationException("원문이 바뀌었습니다. 다시 시도하세요.");
                     int oldEnd=doc.Content.End;
-                    int missing=InsertRich(window,range,change);
+                    var folds=new List<dynamic>();
+                    int missing=InsertRich(window,range,change,folds);
                     originalStart=directStart;
                     originalEnd=directEnd;
                     originalXml=directXml;
@@ -212,6 +213,7 @@ namespace ObsidianInWord.NativePane
                     appliedEnd=directEnd+(int)doc.Content.End-oldEnd;
                     appliedXml=SelectionMarkup((string)doc.Range(appliedStart,appliedEnd).WordOpenXML);
                     window.Selection.SetRange(appliedStart,appliedEnd);
+                    CollapseNotes(window,folds);
                     core.PostWebMessageAsJson(json.Serialize(new {kind="text-applied",missing,direct=true,readId}));
                     return;
                 }
@@ -315,8 +317,10 @@ namespace ObsidianInWord.NativePane
                     }
                     if(change.ContainsKey("html"))
                     {
-                        int missing=InsertRich(window,range,change);
+                        var folds=new List<dynamic>();
+                        int missing=InsertRich(window,range,change,folds);
                         KeepSelection();
+                        CollapseNotes(window,folds);
                         core.PostWebMessageAsJson(json.Serialize(new {kind="text-applied",missing}));
                         return;
                     }
@@ -528,7 +532,15 @@ namespace ObsidianInWord.NativePane
             return true;
         }
 
-        private static int InsertRich(dynamic window,dynamic range,System.Collections.Generic.Dictionary<string,object> change)
+        // Selecting the whole imported range expands headings. Collapse only after restoring selection.
+        private static void CollapseNotes(dynamic window,List<dynamic> folds)
+        {
+            if (folds.Count==0) return;
+            window.Selection.Collapse(1);
+            foreach (dynamic heading in folds) heading.Paragraphs[1].CollapsedState=true;
+        }
+
+        private static int InsertRich(dynamic window,dynamic range,System.Collections.Generic.Dictionary<string,object> change,List<dynamic> folds)
         {
             int missing=0;
             string folder=AttachmentFolder();
@@ -539,6 +551,12 @@ namespace ObsidianInWord.NativePane
                 dynamic doc=window.Document;
                 Action saveSidecar=PlanSidecar(doc,(string)change["sidecar"]);
                 int start=range.Start,tail=doc.Content.End-range.End;
+                // InsertFile supplies its own final paragraph mark. A selection that stops
+                // just before the existing mark must not gain an empty paragraph per edit.
+                bool preserveTerminator=tail>0 && range.End>start &&
+                    (string)doc.Range(range.End,range.End+1).Text=="\r" &&
+                    (string)doc.Range(range.End-1,range.End).Text!="\r" &&
+                    ((string)change["html"]).TrimEnd().EndsWith("</p>",StringComparison.OrdinalIgnoreCase);
                 dynamic undo=window.Application.UndoRecord;
                 undo.StartCustomRecord("Markdown 전체 적용");
                 try
@@ -559,6 +577,21 @@ namespace ObsidianInWord.NativePane
                     {
                         int at=location.Item1,oldLength=doc.Content.End,count=location.Item2-at;
                         var item=location.Item3;
+                        if (item.TryGetValue("fold",out var fold)) {
+                            dynamic marker=doc.Range(at,location.Item2);
+                            dynamic heading=marker.Paragraphs[1];
+                            marker.Delete();
+                            heading.OutlineLevel=9;
+                            if ((string)fold=="end") {
+                                heading.Range.Font.Size=1;
+                                heading.SpaceAfter=0;
+                                heading.SpaceBefore=0;
+                            } else {
+                                heading.Range.ParagraphFormat.CollapsedByDefault=(string)fold=="-" ? -1 : 0;
+                                if ((string)fold=="-") folds.Add(heading.Range.Duplicate);
+                            }
+                            continue;
+                        }
                         if (item.TryGetValue("footnote",out var note)) {
                             dynamic reference=doc.Range(at,location.Item2);
                             reference.Delete();
@@ -591,6 +624,12 @@ namespace ObsidianInWord.NativePane
                                 result.ApplyListTemplateWithLevel(template,true,2,1,level);
                         }
 
+                    }
+                    if (preserveTerminator) {
+                        int limit=doc.Content.End-tail;
+                        if (limit>start && (string)doc.Range(limit-1,limit+1).Text=="\r\r" &&
+                            doc.Range(limit-1,limit).Tables.Count==0)
+                            doc.Range(limit-1,limit).Delete();
                     }
                     saveSidecar?.Invoke();
                 }
