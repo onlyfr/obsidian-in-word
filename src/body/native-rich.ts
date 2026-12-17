@@ -33,7 +33,8 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     markdown+=source.slice(start,span.start)+marker;
     start=span.end;objects.push({marker,xml});
   }
-  const html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts);
+  const display=new Set(equations.filter(eq=>eq.display).map(eq=>eq.marker));
+  const html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts,display);
   // Footnotes and attachments are collected after math, even on the plain HTML fast path.
   if (objects.length>1 && objects.some(item=>"footnote" in item || "file" in item)) {
     const indices=new Map(Array.from(html.matchAll(new RegExp(prefix+"(?:IMG|NOTE)?[0-9]+END","g")),m=>[m[0],m.index!]));
@@ -60,8 +61,60 @@ const callouts=[
   ["quote cite","❝","#515A6A","#EEF1F5"],
 ];
 
+// Word alignment belongs to a paragraph, even when the lines were separated by <br>.
+// Split after Markdown parsing so list nesting, table cells and inline styles survive.
+function isolateDisplayMath(doc:Document,prefix:string,display:Set<string>) {
+  const pattern=new RegExp(prefix+"[0-9]+END","g");
+  const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
+  const matches:Text[]=[];
+  while(walker.nextNode()) {
+    const text=walker.currentNode as Text;
+    if(text.data.includes(prefix)) matches.push(text);
+  }
+  for(const text of matches) {
+    let rest=text,offset=0;
+    for(const match of text.data.matchAll(pattern)) {
+      if(!display.has(match[0])) continue;
+      const marker=rest.splitText(match.index!-offset);
+      rest=marker.splitText(match[0].length);
+      offset=match.index!+match[0].length;
+      const parent=marker.parentElement?.closest("p,li,td,th,blockquote,h1,h2,h3,h4,h5,h6");
+      if(!parent) continue;
+      const range=doc.createRange();
+      range.setStart(parent,0);
+      range.setEndBefore(marker);
+      const before=range.extractContents();
+      marker.remove();
+      const paragraph=doc.createElement("p");
+      paragraph.textContent=match[0];
+      paragraph.style.textAlign="center";
+      // Consume just the breaks directly bordering the equation.
+      if (before.lastChild instanceof Text && !before.lastChild.data.trim()) before.lastChild.remove();
+      if (!rest.data) {
+        let empty:Node=rest;
+        while (empty.parentNode && empty.parentNode!==parent && empty.parentNode.childNodes.length===1)
+          empty=empty.parentNode;
+        empty.parentNode?.removeChild(empty);
+      }
+      if(before.lastChild?.nodeName==="BR") before.lastChild.remove();
+      if(parent.firstChild?.nodeName==="BR") parent.firstChild.remove();
+      if(parent.matches("p,h1,h2,h3,h4,h5,h6")) {
+        if(before.textContent?.trim() || before.querySelector("br,img")) {
+          const leading=parent.cloneNode(false);
+          leading.appendChild(before);
+          parent.before(leading);
+        }
+        parent.before(paragraph);
+        if(!parent.firstChild || (parent.firstChild instanceof Text && !parent.firstChild.nextSibling && !parent.firstChild.data.trim())) parent.remove();
+      } else {
+        parent.prepend(before,paragraph);
+      }
+    }
+  }
+}
+
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
-export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string,fonts=defaultFonts) {
+export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string,fonts=defaultFonts,display=new Set<string>()) {
   const html=markdownToHtml(source,undefined,true,text=>{
     if (text.includes(prefix)) throw new Error("각주 안의 수식은 본문으로 옮겨 주세요.");
     const marker=prefix+"NOTE"+objects.length+"END";
@@ -69,7 +122,7 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     objects.push(note);
     return marker;
   });
-  if (!fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) return html;
+  if (!display.size && !fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) return html;
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
   for (const code of doc.querySelectorAll("code")) {
     const pre=code.closest("pre");
@@ -100,8 +153,12 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
       block.style.fontFamily=JSON.stringify(fonts.body);
     }
   }
+  const finish=()=>{
+    if(display.size) isolateDisplayMath(doc,prefix,display);
+    return doc.body.innerHTML;
+  };
   // Most notes only need fonts and callouts. Skip token processing and object sorting in that case.
-  if (!html.includes("![[") && !html.includes("&lt;")) return doc.body.innerHTML;
+  if (!html.includes("![[") && !html.includes("&lt;")) return finish();
   const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
   const nodes:Text[]=[];
   while (walker.nextNode()) {
@@ -152,5 +209,5 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     end.remove();
   }
   for (const leftover of doc.querySelectorAll("[data-note-tag]")) leftover.replaceWith(leftover.textContent??"");
-  return doc.body.innerHTML;
+  return finish();
 }

@@ -77,3 +77,25 @@ it("preserves explicit line breaks, equations and unresolved references",async()
  const {html,objects}=await renderNativeRich("a  \nb\nc<br>d\n$x$\nend [^missing]","hybrid",{sizePt:11,color:"#000000"});
  expect(html).toContain("a<br>b<br>c<br>d<br>"+objects[0].marker+"<br>end [^missing]");
 });
+
+it("isolates display math without centering surrounding soft lines or inline math",async()=>{
+ const {html,objects}=await renderNativeRich("Intro\n**Before**\n$$\nx^2\n$$\nAfter\nTail\n\nLeft\n$$y$$\n$$z$$\nRight\n\nInline $w$ end","hybrid",{sizePt:11,color:"#000000"});
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ const rows=[...doc.querySelectorAll("p")];
+ expect(rows.map(p=>p.innerHTML)).toEqual(["Intro<br><strong>Before</strong>",objects[0].marker,"After<br>Tail","Left",objects[1].marker,objects[2].marker,"Right","Inline "+objects[3].marker+" end"]);
+ expect(rows.map(p=>p.style.textAlign)).toEqual(["","center","","","center","center","",""]);
+});
+it("keeps block math in its own container in lists, cells and quotes",async()=>{
+ const {html,objects}=await renderNativeRich("- item\n  $$a$$\n  tail\n\n| h |\n|---|\n| $$b$$ |\n\n> quote\n> $$c$$\n> tail","hybrid",{sizePt:11,color:"#000000"});
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ for(const [i,selector] of ["li","td","blockquote"].entries())
+   expect(doc.querySelector(selector+" p[style*='center']")?.textContent).toBe(objects[i].marker);
+});
+
+it("keeps consecutive display math in a cell separate and leaves no empty boundary paragraphs",async()=>{
+ const {html,objects}=await renderNativeRich("$$x$$\n\n| A |\n|---|\n| left $$a$$ middle $$b$$ right |\n\n$$y$$","hybrid",{sizePt:11,color:"#000000"});
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ expect([...doc.querySelectorAll("body > p")].map(p=>p.textContent)).toEqual([objects[0].marker,objects[3].marker]);
+ expect([...doc.querySelectorAll("td p")].map(p=>p.textContent)).toEqual([objects[1].marker,objects[2].marker]);
+ expect(doc.querySelector("td")?.textContent).toBe("left "+objects[1].marker+" middle "+objects[2].marker+" right");
+});

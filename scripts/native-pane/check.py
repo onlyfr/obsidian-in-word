@@ -150,6 +150,15 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--alignment" in sys.argv:
+            mode="images" if "--images" in sys.argv else "hybrid"
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            document.getElementById("math-output").value="MODE";
+            const source="Intro\n**Before**\n$$\nx^2\n$$\nAfter\nTail\n\nLeft\n$$y$$\n$$z$$\nRight\n\nInline $w$ end";
+            view.dispatch({changes:{from:0,insert:source}});
+            document.getElementById("status").textContent="Long input ready";
+            """.replace("MODE",mode),encoding="utf8")
         if "--styles" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const timer=setInterval(()=>{
@@ -249,6 +258,26 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--alignment" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)
+            def check_alignment():
+                rows=[(p.Range.Text.rstrip("\r"),p.Alignment) for p in doc.Paragraphs if p.Range.Text!="\r"]
+                print(mode,ascii(rows))
+                assert [text for text,_ in rows[:1]]==["Intro\vBefore"]
+                assert [rows[i][0] for i in (2,3,6)]==["After\vTail","Left","Right"]
+                assert rows[7][0].startswith("Inline ") and rows[7][0].endswith(" end")
+                assert doc.Range(6,12).Font.Bold==-1 and doc.Paragraphs(3).Range.Font.Bold==0
+                assert all(rows[i][1]==0 for i in (0,2,3,6,7))
+                if mode=="images":
+                    assert doc.InlineShapes.Count==4 and all(rows[i][1]==1 for i in (1,4,5))
+                else:
+                    assert doc.OMaths.Count==4 and all(doc.OMaths(i).Type==0 for i in (1,2,3))
+            check_alignment()
+            assert doc.Undo() and doc.Content.Text=="\r" and doc.Redo()
+            check_alignment()
+            print("PASS: isolated display equations and unchanged adjacent text",mode)
+            raise SystemExit(0)
         if "--styles" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=60)
