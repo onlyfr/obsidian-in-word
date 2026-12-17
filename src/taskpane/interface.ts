@@ -45,6 +45,7 @@ const english:Record<string,string> = {
   "본문 편집 준비가 꺼져 있습니다.": "In-document editing is off.",
   "닫기": "Close",
   "옵션": "Options",
+  "LaTeX Suite 스니펫 꺼짐 · mk / dm 설정 열기": "LaTeX Suite snippets off · Open mk / dm settings",
   "플러그인 설정": "Plugin settings",
   "플러그인 선택": "Choose a plugin",
   "자체 설정 없음": "No settings page",

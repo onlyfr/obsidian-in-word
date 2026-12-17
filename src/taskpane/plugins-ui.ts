@@ -149,6 +149,15 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     return box;
   };
 
+  const warning = $("snippet-warning");
+  const suiteId = "obsidian-latex-suite";
+  const refreshSnippetWarning = () => {
+    const active = plugins.some(p => p.enabled && p.manifest.id === suiteId);
+    const settings = active ? dataStore.get(suiteId) as {snippetsEnabled?:boolean} | undefined : undefined;
+    warning.hidden = !active || settings?.snippetsEnabled !== false;
+  };
+  warning.onclick = () => host.onOpenSettings?.(suiteId);
+  dialog.addEventListener("close",refreshSnippetWarning);
   const renderPicker = () => {
     const active = plugins.filter(p => p.enabled).sort((a,b) => a.manifest.name.localeCompare(b.manifest.name));
     picker.hidden = !active.length;
@@ -164,6 +173,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
   };
   $("ui-language").addEventListener("change",renderPicker);
   const render = () => {
+    refreshSnippetWarning();
     renderPicker();
     list.replaceChildren(
       ...plugins.map((p) => {
