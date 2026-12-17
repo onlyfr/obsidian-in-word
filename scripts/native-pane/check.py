@@ -150,6 +150,15 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--bullets" in sys.argv:
+            mode="images" if "--images" in sys.argv else "hybrid"
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            document.getElementById("math-output").value="MODE";
+            const source="Intro\n- First\n- **Second**\n  - Nested\n- Third\n\nAfter\n\n- 한국어 $a$ 항목\n  - $c$ nestedMath\n\n- $x$ math\n- End $y$\n- $z$\n- Last\n\n- [ ] Task\n- Normal\n\n- Standalone\n\n3. Alpha $d$\n4. Mid $b$ test\n5. Omega\n\nFinal";
+            view.dispatch({changes:{from:0,insert:source}});
+            document.getElementById("status").textContent="Long input ready";
+            """.replace("MODE",mode),encoding="utf8")
         if "--alignment" in sys.argv:
             mode="images" if "--images" in sys.argv else "hybrid"
             (editor/"fixture-edit.mjs").write_text(r"""
@@ -258,6 +267,24 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--bullets" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)
+            def verify_bullets():
+                rows=[(p.Range.Text.rstrip("\r"),p.Range.ListFormat.ListString,p.Range.ListFormat.ListLevelNumber) for p in doc.Paragraphs if p.Range.Text!="\r"]
+                print(mode,ascii(rows))
+                assert len(rows)==19 and rows[-1][0]=="Final"
+                assert all(not rows[i][1] for i in (0,5,18))
+                assert all(rows[i][1]==rows[1][1] and rows[i][1] and rows[i][2]==1 for i in (1,2,4,6,8,9,10,11,13,14))
+                assert rows[7][1:]==rows[3][1:] and rows[7][2]==2
+                assert [row[1] for row in rows[15:18]]==["3.","4.","5."]
+                assert "OWBNATIVE" not in doc.Content.Text
+                assert (doc.InlineShapes.Count if mode=="images" else doc.OMaths.Count)==7
+            verify_bullets()
+            assert doc.Undo() and doc.Content.Text=="\r" and doc.Redo()
+            verify_bullets()
+            print("PASS: bullet and numbered lists with equations",mode)
+            raise SystemExit(0)
         if "--alignment" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)

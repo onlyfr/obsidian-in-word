@@ -575,11 +575,21 @@ namespace ObsidianInWord.NativePane
                         }
                         bool standalone=(at==0 || (string)doc.Range(at-1,at).Text=="\r") &&
                             (string)doc.Range(location.Item2,location.Item2+1).Text=="\r";
-                        doc.Range(at,location.Item2).InsertXML((string)item["xml"]);
+                        // InsertXML imports an entire paragraph, including its list properties.
+                        dynamic equationRange=doc.Range(at,location.Item2);
+                        dynamic list=equationRange.ListFormat;
+                        int level=list.ListType==0 ? 0 : list.ListLevelNumber;
+                        dynamic template=level==0 ? null : list.ListTemplate;
+                        equationRange.InsertXML((string)item["xml"]);
                         int end=at+doc.Content.End-oldLength+count;
                         // Word requires the paragraph mark immediately before a table.
-                        if (!standalone && end>at && (string)doc.Range(end-1,end).Text=="\r" &&
+                        if ((!standalone || level!=0) && end>at && (string)doc.Range(end-1,end).Text=="\r" &&
                             doc.Range(end,end).Tables.Count==0) doc.Range(end-1,end).Delete();
+                        if (level!=0) {
+                            dynamic result=doc.Range(at,at+1).ListFormat;
+                            if (result.ListType==0)
+                                result.ApplyListTemplateWithLevel(template,true,2,1,level);
+                        }
 
                     }
                     saveSidecar?.Invoke();
