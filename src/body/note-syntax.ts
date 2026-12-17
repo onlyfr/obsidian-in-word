@@ -1,0 +1,19 @@
+export function frontMatterLength(source:string) {
+  // Require a metadata key so a pair of horizontal rules cannot hide ordinary prose.
+  const front=source.startsWith("---") || source.startsWith("\uFEFF---") ? /^\uFEFF?---[ \t]*\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\n|$)/m.exec(source) : null;
+  if (front?.index===0) {
+    const rows=front[1].split("\n").filter(line=>line.trim() && !line.trimStart().startsWith("#"));
+    const key=/^[^\s:#][^:\n]*:(?:\s|$)/;
+    if (rows.length && key.test(rows[0]) && rows.every(line=>key.test(line) || /^(?:\s|- )/.test(line)))
+      return front[0].length;
+  }
+  return 0;
+}
+
+export function parseAttachment(value:string) {
+  const [file,...args]=value.replace(/\\\|/g,"|").split("|");
+  const align=args.find(a=>/^(left|center|right)$/i.test(a))?.toLowerCase() ?? "";
+  const size=args.find(a=>/^\d{1,5}(?:x\d{1,5})?$/.test(a))?.split("x").map(Number);
+  if (!/\.(png|jpe?g|gif|bmp|tiff?)$/i.test(file) || args.some(a=>! /^(left|center|right|\d{1,5}(?:x\d{1,5})?)$/i.test(a))) return null;
+  return {file,align,size};
+}

@@ -265,6 +265,18 @@ md.core.ruler.after("block", "word_style_apply", (state) => {
 
 const escapeCss = (v: string) => v.replace(/["\\\n]/g, "");
 
+/** Counts of source blocks, before Word paginates the document. Only needed for a warning. */
+export function noteBlockCounts(source:string) {
+  const tokens:ReturnType<typeof md.parse>=[];
+  md.block.parse(source,md,{},tokens);
+  let paragraphs=0,tables=0;
+  for(const token of tokens) {
+    if(token.type==="table_open") tables++;
+    if(token.type==="paragraph_open" || token.type==="heading_open") paragraphs++;
+  }
+  return {paragraphs,tables};
+}
+
 // Let the Markdown block parser account for list indentation and quote prefixes.
 export function noteCodeRanges(source:string) {
   const ranges:{start:number;end:number}[]=[];

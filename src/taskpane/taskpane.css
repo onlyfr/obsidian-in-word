@@ -181,3 +181,15 @@ header:has(#format-tools) { display: flex; flex-wrap: wrap; gap: 4px; padding: 6
 #format-tools select { appearance: none; text-align: center; cursor: pointer; font: 12px system-ui; }
 #format-tools option { background: var(--paper); color: var(--ink); }
 header #open-commands, header #open-settings { padding: 5px 7px; font-size: 12px; }
+
+#note-review { box-sizing:border-box; width:min(94%,490px); max-height:92vh; padding:14px; border:1px solid var(--border); border-radius:12px; color:var(--ink); background:var(--paper); }
+#note-review[open] { display:flex; flex-direction:column; gap:10px; }
+#note-review::backdrop { background:#10192d66; }
+#note-review h2 { font-size:16px; margin:0; }
+#note-review p { font-size:12px; line-height:1.5; margin:0; color:var(--muted); }
+.review-list { overflow:auto; min-height:45px; }
+.review-list button { text-align:left; width:100%; padding:9px; margin:2px 0; background:var(--panel); color:var(--ink); white-space:normal; overflow-wrap:anywhere; }
+.review-list button:hover { background:var(--active); }
+.review-list small { display:block; color:var(--muted); margin-top:4px; font-family:Consolas,monospace; }
+#note-review footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px; }
+#note-review footer button:last-child { background:var(--accent); color:var(--paper); }

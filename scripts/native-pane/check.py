@@ -150,6 +150,34 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--preflight" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            const source="Review\n![[absent-image-oiw.png]]\n$broken\n![[Slides.pdf]]\n[^lost]";
+            view.dispatch({changes:{from:0,insert:source}});
+            const status=document.getElementById("status");
+            let step=0;
+            const timer=setInterval(()=>{
+              const dialog=document.querySelector("#note-review[open]");
+              if (!dialog) return;
+              const rows=dialog.querySelectorAll(".review-list button");
+              if(rows.length!==4 || !rows[0].textContent.includes("2행")) {
+                dialog.close();clearInterval(timer);return;
+              }
+              if(step++===0) {
+                rows[0].click();
+                setTimeout(()=>{
+                  const sel=view.state.selection.main;
+                  if(view.state.sliceDoc(sel.from,sel.to)==="![[absent-image-oiw.png]]")
+                    status.textContent="Review jump passed";
+                },600);
+              } else {
+                clearInterval(timer);
+                dialog.querySelector("footer button:last-child").click();
+              }
+            },50);
+            status.textContent="Review ready";
+            """,encoding="utf8")
         if "--repeat-style" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -287,8 +315,18 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--preflight" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Review jump passed","-Open","-ApplyOnly"],check=True,timeout=45)
+            assert doc.Content.Text=="\r"
+            subprocess.run([*pane,"이미지 1개","-ApplyOnly"],check=True,timeout=45)
+            assert "absent-image-oiw.png" in doc.Content.Text and "$broken" in doc.Content.Text
+            assert doc.Undo() and doc.Content.Text=="\r"
+            print("PASS: preflight warnings, jump, unchanged Word, apply anyway and Undo")
+            raise SystemExit(0)
         if "--repeat-style" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
             doc.Content.Text="Cycle0 Format end"
             r=doc.Range(7,13)
             r.Font.Bold=True
@@ -296,7 +334,9 @@ with ExitStack() as cleanup:
             r.Shading.BackgroundPatternColor=0x8ff8ff
             for trial in range(3):
                 doc.Range(0,17).Select()
-                subprocess.run([*pane,"Cycle"+str(trial),*(["-Open"] if trial==0 else []),"-EditText"],check=True,timeout=55)
+                selected=doc.ActiveWindow.Selection.Range
+                assert (selected.Start,selected.End,selected.StoryType)==(0,17,1)
+                subprocess.run([*pane,"Cycle"+str(trial),"-EditText"],check=True,timeout=55)
                 r=doc.Range(7,13)
                 print(trial,ascii(doc.Content.Text),r.Font.Bold,r.Font.Italic,r.Shading.BackgroundPatternColor)
                 assert doc.Content.Text=="Cycle"+str(trial+1)+" Format end\r"

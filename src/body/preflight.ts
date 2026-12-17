@@ -1,0 +1,54 @@
+import {findMath,type ScanDiagnostics} from "../convert/equations";
+import {noteCodeRanges} from "../convert/obsidian";
+import {frontMatterLength,parseAttachment} from "./note-syntax";
+
+export type IssueKind="math"|"embed"|"missing"|"reference"|"diagram";
+export interface Issue {from:number;to:number;kind:IssueKind}
+export function checkNote(source:string) {
+  const offset=frontMatterLength(source);
+  const body=source.slice(offset);
+  const code=noteCodeRanges(body);
+  const comments:{start:number;end:number}[]=[];
+  const diagnostics:ScanDiagnostics={unclosed:[],literal:[]};
+  const equations=body.includes("$") || body.includes("%%") || body.includes("[") ? findMath(body,comments,code,diagnostics) : [];
+  const excluded=body.includes("[") ? [...code,...comments,...equations,...diagnostics.literal].sort((a,b)=>a.start-b.start) : [];
+  const issues:Issue[]=[];
+  const images:{file:string;from:number;to:number}[]=[];
+  const definitions=new Set<string>();
+  const references:(Issue & {id:string})[]=[];
+  for (const pos of diagnostics.unclosed) {
+    const from=offset+pos;
+    issues.push({from,to:from+(body.startsWith("$$",pos)?2:1),kind:"math"});
+  }
+  let skip=0;
+  for (const match of body.matchAll(/!\[\[([^\]\n]+)\]\]|\[\^([^\s\[\]]+)\]/g)) {
+    const pos=match.index!;
+    while(skip<excluded.length && excluded[skip].end<=pos) skip++;
+    if(excluded[skip]?.start<=pos) continue;
+    const from=offset+pos,to=from+match[0].length;
+    if(match[1]) {
+      const attachment=parseAttachment(match[1]);
+      if(attachment) images.push({from,to,file:attachment.file});
+      else issues.push({from,to,kind:"embed"});
+    } else if (/^:[ \t]+\S/.test(body.slice(to-offset)) && (pos<4 ? /^ *$/.test(body.slice(0,pos)) : /\n {0,3}$/.test(body.slice(pos-4,pos)))) {
+      definitions.add(match[2]);
+    } else references.push({from,to,kind:"reference",id:match[2]});
+  }
+  for(const ref of references) if(!definitions.has(ref.id)) issues.push(ref);
+  let comment=0;
+  for (const block of code) {
+    while (comment<comments.length && comments[comment].end<=block.start) comment++;
+    if (comments[comment]?.start<=block.start) continue;
+    if (/^ {0,3}(?:`{3,}|~{3,})[ \t]*(?:mermaid|dataview(?:js)?|excalidraw)\b/i.test(body.slice(block.start,block.end)))
+      issues.push({from:offset+block.start,to:offset+block.end,kind:"diagram"});
+  }
+  const files=[...new Set(images.map(image=>image.file))];
+  return {files,issues,images,equations:equations.length,scan:{source,offset,comments,equations}};
+}
+
+export function reviewIssues(note:ReturnType<typeof checkNote>,missing:string[]) {
+  const absent=new Set(missing);
+  const issues=note.issues.slice();
+  for(const {file,from,to} of note.images) if(absent.has(file)) issues.push({from,to,kind:"missing"});
+  return issues.sort((a,b)=>a.from-b.from);
+}

@@ -141,7 +141,11 @@ export interface MathSpan {
  * the closing `$` is not preceded by a space and not followed by a digit, inline math stays on one line.
  * `\$`, fenced code blocks and inline code spans are skipped.
  */
-export function findMath(src: string, comments?:{start:number;end:number}[], code:{start:number;end:number}[]=[]): MathSpan[] {
+export interface ScanDiagnostics {
+  unclosed:number[];
+  literal:{start:number;end:number}[];
+}
+export function findMath(src: string, comments?:{start:number;end:number}[], code:{start:number;end:number}[]=[], diagnostics?:ScanDiagnostics): MathSpan[] {
   const out: MathSpan[] = [];
   let i = 0;
   let codeIndex=0;
@@ -172,6 +176,7 @@ export function findMath(src: string, comments?:{start:number;end:number}[], cod
     }
     atLineStart = false;
     if (c === "\\") {
+      diagnostics?.literal.push({start:i,end:i+2});
       i += src[i+1]==="\n" ? 1 : 2;
       continue;
     }
@@ -184,6 +189,7 @@ export function findMath(src: string, comments?:{start:number;end:number}[], cod
         while(src[next]==="`")next++;
         close=src.indexOf(ticks,next);
       }
+      if(close>=0) diagnostics?.literal.push({start:i,end:close+ticks.length});
       i = close < 0 ? i + ticks.length : close + ticks.length;
       continue;
     }
@@ -202,6 +208,7 @@ export function findMath(src: string, comments?:{start:number;end:number}[], cod
           i = close + 2;
           continue;
         }
+        if(close<0) diagnostics?.unclosed.push(i);
         i += 2;
         continue;
       }
@@ -220,6 +227,9 @@ export function findMath(src: string, comments?:{start:number;end:number}[], cod
         i = j + 1;
         continue;
       }
+      // Avoid reporting prices or a bare currency sign as a broken inline equation.
+      if(diagnostics && /[^\s\d$]/.test(src[i+1]??"") &&
+         (src[j]!=="$" || /\s/.test(src[j-1]))) diagnostics.unclosed.push(i);
     }
     i++;
   }

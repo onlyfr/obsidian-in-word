@@ -29,9 +29,9 @@ export function initCommunityBrowser(options:{
     const en=document.documentElement.lang==="en";
     updates.replaceChildren();
     status.textContent=en?"Checking releases…":"릴리스 확인 중…";
-    const official=await fetchCommunityCatalog();
+    const official=new Map((await fetchCommunityCatalog()).map(item=>[item.id,item]));
     for (const plugin of options.installed()) {
-      const item=official.find(entry=>entry.id===plugin.manifest.id);
+      const item=official.get(plugin.manifest.id);
       const row=node("details"),title=node("summary",plugin.manifest.name);
       row.append(title);
       updates.append(row);
@@ -75,12 +75,13 @@ export function initCommunityBrowser(options:{
     results.replaceChildren();
     if(hasCatalog){
       if(!filtered.length)results.append(node('p','검색 결과가 없습니다.'));
+      const installedById=new Map(options.installed().map(plugin=>[plugin.manifest.id,plugin]));
       for(const item of filtered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE)){
         const row=node('article');row.className='community-result';row.dataset.communityId=item.id;
         const title=node('strong',item.name),author=node('span',` · ${item.author}`);
         const description=node('p',item.description);description.className='option-help';
         const link=node('a',item.repo);link.href=`https://github.com/${item.repo}`;link.target='_blank';link.rel='noopener noreferrer';
-        const installed=options.installed().find(p=>p.manifest.id===item.id);
+        const installed=installedById.get(item.id);
         const button=node('button',installed?'최신 릴리스로 다시 다운로드':'다운로드');button.type='button';button.disabled=busy;
         button.onclick=()=>options.runOperation(async()=>{
           status.textContent=`${item.name} 정식 릴리스를 내려받는 중…`;

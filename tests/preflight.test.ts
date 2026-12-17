@@ -1,0 +1,81 @@
+import {expect,it} from "vitest";
+import {EditorView} from "@codemirror/view";
+import {prepareReview} from "../src/taskpane/preflight";
+import {checkNote,reviewIssues} from "../src/body/preflight";
+
+it("keeps original offsets after metadata and comments and checks duplicate files only once",()=>{
+ const source="---\ntitle: ![[meta.png]]\n---\n%% ![[private.png]] %%\n한글 😀 ![[a.png|30]]\n![[a.png]]\n$broken\n![[note.pdf]]\n[^lost]";
+ const note=checkNote(source);
+ expect(note.files).toEqual(["a.png"]);
+ const warnings=reviewIssues(note,["a.png"]);
+ expect(warnings.map(i=>i.kind)).toEqual(["missing","missing","math","embed","reference"]);
+ expect(warnings.map(i=>source.slice(i.from,i.to))).toEqual(["![[a.png|30]]","![[a.png]]","$","![[note.pdf]]","[^lost]"]);
+});
+it("skips math literals, prices, escaped dollars, code, comments and valid definitions",()=>{
+ const note=checkNote("Cost $12 and $30\n\\$literal\n$x$ $$y$$\n`![[no.png]] $x`\n%%$bad%%\n\n~~~txt\n$broken\n![[skip.png]]\n~~~\n\ntext[^yes]\n\n[^yes]: fine");
+ expect(note.files).toEqual([]);
+ expect(note.equations).toBe(2);
+ expect(note.issues).toEqual([]);
+});
+it("flags incomplete display math and unsupported diagram blocks without scanning examples",()=>{
+ const note=checkNote("~~~mermaid\n![[x.png]]\n~~~\n\n$$\ny");
+ expect(reviewIssues(note,[]).map(i=>i.kind)).toEqual(["diagram","math"]);
+});
+it("leaves clean input alone and checks each attachment option",()=>{
+ const note=checkNote("![[ok.JPG|center|50]]\n![[a.png|bad]]");
+ expect(note.files).toEqual(["ok.JPG"]);
+ expect(reviewIssues(note,[]).map(i=>i.kind)).toEqual(["embed"]);
+});
+
+it("keeps scan offsets in sync with conversion for comments and front matter",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ for(const source of ["---\ntitle: Example\n---\n$x$ $x$","%%hidden%% $x$\n\n~~~\n$code$\n~~~","a $$x$$ b"]){
+   const note=checkNote(source);
+   const opts={sizePt:11,color:"#000000"};
+   const baseline=await renderNativeRich(source,"hybrid",opts);
+   expect(await renderNativeRich(source,"hybrid",opts,undefined,note.scan)).toEqual(baseline);
+ }
+});
+it("ignores fenced diagrams in omitted comments",()=>{
+ expect(checkNote("%%\n~~~mermaid\ngraph\n~~~\n%%\ntext").issues).toEqual([]);
+});
+
+it("catches inline math adjacent to Korean text and an invalid closing delimiter",()=>{
+ expect(checkNote("한글$x\n$x $").issues.map(i=>i.from)).toEqual([2,5]);
+});
+
+it("does not show a clean review, pages warnings, and refuses stale approvals",async()=>{
+ const view=new EditorView({doc:"ordinary",parent:document.body});
+ const proto=HTMLDialogElement.prototype;
+ const show=Object.getOwnPropertyDescriptor(proto,"showModal");
+ const close=Object.getOwnPropertyDescriptor(proto,"close");
+ const language=document.documentElement.lang;
+ try {
+   document.documentElement.lang="en";
+   proto.showModal=function(){this.open=true;};
+   proto.close=function(value=""){this.returnValue=value;this.open=false;this.dispatchEvent(new Event("close"));};
+   expect(await prepareReview("ordinary",view).show([])).toBe(true);
+   expect(document.getElementById("note-review")).toBeNull();
+   const source="![[a.png]]\n".repeat(52);
+   view.dispatch({changes:{from:0,to:8,insert:source}});
+   const review=prepareReview(source,view);
+   const first=review.show(["a.png"]);
+   const dialog=document.querySelector<HTMLDialogElement>("#note-review")!;
+   expect(dialog.textContent).toContain("52 warnings");
+   expect(dialog.querySelectorAll("small")).toHaveLength(40);
+   dialog.querySelector<HTMLButtonElement>(".review-list button:last-child")!.click();
+   expect(dialog.querySelectorAll("small")).toHaveLength(52);
+   dialog.close();
+   expect(await first).toBe(false);
+   const second=review.show(["a.png"]);
+   view.dispatch({changes:{from:0,insert:"changed"}});
+   document.querySelector<HTMLButtonElement>("#note-review footer button:last-child")!.click();
+   expect(await second).toBe(false);
+   expect(document.getElementById("note-review")).toBeNull();
+ } finally {
+   if(show) Object.defineProperty(proto,"showModal",show);else Reflect.deleteProperty(proto,"showModal");
+   if(close) Object.defineProperty(proto,"close",close);else Reflect.deleteProperty(proto,"close");
+   document.documentElement.lang=language;
+   view.destroy();
+ }
+});

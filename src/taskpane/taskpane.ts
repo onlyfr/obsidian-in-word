@@ -192,10 +192,15 @@ if (nativeEditor) {
   let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
   let mixed: ((md:string)=>(string|null)[]) | undefined;
   let richResult:unknown;
+  let resumeReview:((missing:string[])=>void)|undefined;
   let selectedFont:{size:number;color:string;name:string} | undefined;
   let generation=0;
   let onlyMath=false;
   let preservedMath:string[]=[];
+  const uniqueObjects=(text:string,items:string[])=>items.every(item=>{
+    const at=text.indexOf(item);
+    return at>=0 && text.indexOf(item,at+item.length)<0;
+  });
   let blocks: {kind:string|null;text:string}[] | undefined;
   let planPlain: ReturnType<typeof import("../body/native-port").readNativeTable>["planPlain"];
   let initial=true;
@@ -228,21 +233,45 @@ if (nativeEditor) {
       if (insert && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source)) throw new Error("원본 개체 표식을 포함한 내용은 새로 삽입할 수 없습니다.");
       const inlineOnly=source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
         !/%%|^---[ \t]*$|==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
-      if (insert || directDraft || (onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && (!inlineOnly || source.length>4000 && !source.includes("<!-- word:blank -->")))) {
+      if (insert || directDraft || (onlyMath && (!mixed || !uniqueObjects(source,preservedMath))) || (planText && (!inlineOnly || source.length>4000 && !source.includes("<!-- word:blank -->")))) {
         const token=++generation;
         const readId=original.readId;
         richResult=null;
+        resumeReview=undefined;
         let appearance=mathAppearance;
         if (mathOutput.value==="images" && mathSource.value!=="manual") {
           appearance=selectionMathAppearance(selectedFont ?? {});
           if(mathSource.value==="document") appearance.fontFamily=documentFontName(selectedFont?.name);
         }
-        import("../body/native-rich").then(m=>m.renderNativeRich(source,mathOutput.value==="images"?"images":"hybrid",appearance,wordFonts()))
-          .then(r=>{if(token===generation)richResult={...r,readId,unchanged:submitted.eq(syncedDoc)};})
+        const draft=submitted;
+        const mode=mathOutput.value==="images" ? "images" : "hybrid";
+        const fonts=wordFonts();
+        const unchanged=draft.eq(syncedDoc);
+        const current=()=>token===generation && draft===view.state.doc;
+        const cancelled=()=>({error:document.documentElement.lang==="en"?"Apply cancelled.":"적용을 취소했습니다."});
+        const render=async()=>{
+          const [renderer,checker]=await Promise.all([import("../body/native-rich"),import("./preflight")]);
+          if (!current()) return cancelled();
+          const review=checker.prepareReview(source,view);
+          let missing:string[]=[];
+          if (review.files.length) {
+            missing=await new Promise<string[]>(resolve=>{
+              resumeReview=resolve;
+              richResult={checkFiles:review.files};
+            });
+          }
+          if (!current()) return cancelled();
+          richResult={reviewing:true};
+          if (!await review.show(missing) || !current()) return cancelled();
+          richResult=null;
+          const output=await renderer.renderNativeRich(source,mode,appearance,fonts,review.scan);
+          return current() ? {...output,readId,unchanged} : cancelled();
+        };
+        render().then(result=>{if(token===generation)richResult=result;})
           .catch(e=>{if(token===generation)richResult={error:String(e)};});
         return {pending:true};
       }
-      if (mixed) return {pieces:mixed(submitted.toString()),readId:original.readId};
+      if (mixed) return {pieces:mixed(source),readId:original.readId};
       if (planText) {
         const paragraphs=planText(source);
         let caret:number|undefined;
@@ -259,7 +288,19 @@ if (nativeEditor) {
       return {cells,readId:original.readId};
     } catch (error) { return {error:(error as Error).message}; }
   };
-  Object.assign(window,{nativeRichResult:()=>richResult});
+  Object.assign(window,{
+    nativeRichResult:()=>{
+      if (richResult && submitted!==view.state.doc && !resumeReview && !document.getElementById("note-review"))
+        return {error:document.documentElement.lang==="en"?"Draft changed. Apply again.":"편집 내용이 변경되었습니다. 다시 적용하세요."};
+      return richResult;
+    },
+    nativeFilesChecked:(missing:string[])=>{
+      const resume=resumeReview;
+      resumeReview=undefined;
+      richResult=null;
+      resume?.(missing);
+    }
+  });
   let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
@@ -344,14 +385,15 @@ if (nativeEditor) {
       selectedFont=data.appearance;
       preservedMath=preserved;
       generation++;
+      const unique=uniqueObjects(markdown,preserved);
       onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
-        && preserved.every(v=>v.startsWith("$") && markdown.split(v).length===2);
+        && unique && preserved.every(v=>v.startsWith("$"));
       planBlocks=nativeBlockChanges;
       planPlain = table?.planPlain;
       planCell = nativeCellChange;
       planText = !table && !data.objects?.length ? nativeTextEdit : undefined;
       mixed = undefined;
-      if (preserved.length && preserved.every(value=>markdown.split(value).length===2)) {
+      if (preserved.length && unique) {
         const before = nativeMixedEdit(markdown,preserved);
         mixed = md => nativeMixedEdit(md,preserved).map((part,i)=>{
           if(part===before[i]) return null;

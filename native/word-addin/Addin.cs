@@ -173,10 +173,23 @@ namespace ObsidianInWord.NativePane
                 {
                     change=null;
                     var deadline=DateTime.UtcNow.AddSeconds(90);
+                    bool reviewing=false;
                     while(change==null && DateTime.UtcNow<deadline)
                     {
-                        await System.Threading.Tasks.Task.Delay(50);
+                        await System.Threading.Tasks.Task.Delay(reviewing ? 250 : 50);
                         change=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(await core.ExecuteScriptAsync("window.nativeRichResult()"));
+                        if(change!=null && change.TryGetValue("checkFiles",out var request)) {
+                            var folder=AttachmentFolder();
+                            var files=((System.Collections.IEnumerable)request).Cast<string>().ToArray();
+                            var missing=await System.Threading.Tasks.Task.Run(()=>files.Where(name=>AttachmentPath(folder,name)==null).ToArray());
+                            await core.ExecuteScriptAsync("window.nativeFilesChecked("+json.Serialize(missing)+")");
+                            change=null;
+                        }
+                        reviewing=change!=null && change.ContainsKey("reviewing");
+                        if(reviewing) {
+                            deadline=DateTime.UtcNow.AddSeconds(90);
+                            change=null;
+                        }
                     }
                 }
                 if (change == null) throw new InvalidOperationException("편집기를 다시 여세요.");
@@ -497,13 +510,21 @@ namespace ObsidianInWord.NativePane
         private static readonly string AttachmentConfig=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObsidianInWord","attachments.txt");
         private static string AttachmentFolder() => File.Exists(AttachmentConfig) ? File.ReadAllText(AttachmentConfig) : "";
 
+        private static string AttachmentPath(string folder,string name)
+        {
+            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+                !System.Text.RegularExpressions.Regex.IsMatch(name,@"\.(png|jpe?g|gif|bmp|tiff?)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return null;
+            try {
+                var path=Path.Combine(folder,name);
+                return File.Exists(path) && (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0 ? path : null;
+            } catch (IOException) { return null; }
+              catch (UnauthorizedAccessException) { return null; }
+        }
+
         private static bool InsertPicture(dynamic doc,dynamic target,string folder,Dictionary<string,object> item)
         {
-            string name=(string)item["file"];
-            if (folder.Length==0 || name.Length==0 || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
-                !System.Text.RegularExpressions.Regex.IsMatch(name,@"\.(png|jpe?g|gif|bmp|tiff?)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
-            var path=Path.Combine(folder,name);
-            if (!File.Exists(path) || (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0) return false;
+            var path=AttachmentPath(folder,(string)item["file"]);
+            if (path==null) return false;
             bool standalone=((string)target.Paragraphs[1].Range.Text).Trim(' ','\r','\a','\t')==(string)item["marker"];
             dynamic anchor=target.Duplicate;
             dynamic picture;

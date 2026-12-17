@@ -1,3 +1,5 @@
+import type {checkNote} from "./preflight";
+import {frontMatterLength,parseAttachment} from "./note-syntax";
 import {markdownToHtml,noteCodeRanges} from "../convert/obsidian";
 import {findMath,wrapPackage} from "../convert/equations";
 import {latexToOmml} from "../convert/math";
@@ -5,20 +7,15 @@ import {MemorySidecar,sidecarToXml} from "../convert/sidecar";
 import {resolveMathImages,mathRasterizerFor,mathImagePackageParts,type MathOutputMode} from "../convert/mathimg";
 import {mathAppearanceKey,normalizeMathAppearance,type MathAppearance} from "../convert/math-appearance";
 
-export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance,fonts=defaultFonts) {
+export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance,fonts=defaultFonts,scan?:ReturnType<typeof checkNote>["scan"]) {
   if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
   source=source.replace(/\r\n?/g,"\n");
-  // Require a metadata key so a pair of horizontal rules cannot hide ordinary prose.
-  const front=source.startsWith("---") || source.startsWith("\uFEFF---") ? /^\uFEFF?---[ \t]*\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\n|$)/m.exec(source) : null;
-  if (front?.index===0) {
-    const rows=front[1].split("\n").filter(line=>line.trim() && !line.trimStart().startsWith("#"));
-    const key=/^[^\s:#][^:\n]*:(?:\s|$)/;
-    if (rows.length && key.test(rows[0]) && rows.every(line=>key.test(line) || /^(?:\s|- )/.test(line)))
-      source=source.slice(front[0].length);
-  }
+  if (scan?.source!==source) scan=undefined;
+  source=source.slice(scan?.offset??frontMatterLength(source));
   if (source.includes("%%")) {
-    const comments:{start:number;end:number}[]=[];
-    findMath(source,comments,noteCodeRanges(source));
+    const comments:{start:number;end:number}[]=scan?.comments??[];
+    if(!scan) findMath(source,comments,noteCodeRanges(source));
+    if(comments.length) scan=undefined; // Omitting a comment changes subsequent offsets.
     let pos=0,visible="";
     for (const {start,end} of comments) {
       const ownLine=(start===0 || source[start-1]==="\n") && (end===source.length || source[end]==="\n");
@@ -34,8 +31,15 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   while(source.includes(prefix)) prefix+="X";
   let start=0,markdown="";
   const style=normalizeMathAppearance(mode==="images" ? appearance : undefined);
-  const equations=(source.includes("$") ? findMath(source,undefined,noteCodeRanges(source)) : []).map((span,i)=>{
-    const omml=mode==="images" ? "" : latexToOmml(span.latex,span.display) || "";
+  const ommlCache=new Map<string,string>();
+  const spans=scan?.equations??(source.includes("$") ? findMath(source,undefined,noteCodeRanges(source)) : []);
+  const equations=spans.map((span,i)=>{
+    const key=(span.display?"D":"I")+span.latex;
+    let omml=ommlCache.get(key);
+    if(omml===undefined) {
+      omml=mode==="images" ? "" : latexToOmml(span.latex,span.display) || "";
+      ommlCache.set(key,omml);
+    }
     return {...span,omml,img:!omml,marker:prefix+i+"END"};
   });
   const images=await resolveMathImages(equations.filter(e=>e.img),sidecar,
@@ -221,12 +225,9 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
       fragment.append(node.data.slice(pos,m.index));
       pos=m.index!+m[0].length;
       if (m[1]) {
-        const [file,...args]=m[1].replace(/\\\|/g,"|").split("|");
-        const align=args.find(a=>/^(left|center|right)$/i.test(a))?.toLowerCase() ?? "";
-        const size=args.find(a=>/^\d{1,5}(?:x\d{1,5})?$/.test(a))?.split("x").map(Number);
-        if (!/\.(png|jpe?g|gif|bmp|tiff?)$/i.test(file) || args.some(a=>! /^(left|center|right|\d{1,5}(?:x\d{1,5})?)$/i.test(a))) {
-          fragment.append(m[0]); continue;
-        }
+        const attachment=parseAttachment(m[1]);
+        if(!attachment) { fragment.append(m[0]); continue; }
+        const {file,align,size}=attachment;
         const marker=prefix+"IMG"+objects.length+"END";
         const image={marker,xml:"",file,align,width:size?.[0]??0,height:size?.[1]??0,source:m[0]};
         if(align) aligned.set(marker,align);
