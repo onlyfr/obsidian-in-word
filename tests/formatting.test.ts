@@ -17,3 +17,11 @@ it("toggles a multiline callout and handles an empty line",()=>{
  const empty=EditorState.create();
  expect(empty.update(formatSelection(empty,"## ","")).state.selection.main.head).toBe(3);
 });
+
+it("converts bullets to tasks and toggles the whole selection",()=>{
+ let state=EditorState.create({doc:"- a\nb",selection:EditorSelection.single(0,5)});
+ for(const expected of ["- [ ] a\n- [ ] b","- [x] a\n- [x] b","- [ ] a\n- [ ] b"]){
+   state=state.update(formatSelection(state,"- [ ] ","")).state;
+   expect(state.doc.toString()).toBe(expected);
+ }
+});

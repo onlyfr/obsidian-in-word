@@ -158,7 +158,7 @@ with ExitStack() as cleanup:
               clearInterval(timer);
               inline.value="Courier New";block.value="Arial";
               const view=document.querySelector('.cm-content').cmTile.root.view;
-              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful"}});
+              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished"}});
               document.getElementById("status").textContent="Long input ready";
             },50);
             """,encoding="utf8")
@@ -260,6 +260,11 @@ with ExitStack() as cleanup:
             assert locate_style("InlineCode").Font.Name=="Courier New"
             assert locate_style("BlockCode").Font.Name=="Courier New"
             assert locate_style("Text").Font.Name=="Arial"
+            assert "☐ Pending" in doc.Content.Text and "☑ Finished" in doc.Content.Text
+            assert locate_style("Bright").Shading.BackgroundPatternColor==0x8ff8ff
+            assert locate_style("Bold").Font.Bold==-1
+            doc.Paragraphs(1).Range.Select()
+            subprocess.run([*pane,"`InlineCode`"],check=True,timeout=30)
             assert locate_style("Check").Font.Color!=locate_style("Warning").Font.Color
             assert "Confirmed" in doc.Content.Text and "Careful" in doc.Content.Text and "[!" not in doc.Content.Text
             assert doc.Undo() and doc.Content.Text=="\r"

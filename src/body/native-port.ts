@@ -52,7 +52,7 @@ export function readNativePicture(alt:string, sidecar?:MemorySidecar):string {
 
 interface NativeObject {start:number;end:number;math?:boolean;alt?:string}
 
-export function readNativeObjects(data:{xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[];sidecars:string[]}, preserved?: string[]) {
+export function readNativeObjects(data:{xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[];sidecars:string[]}, preserved?: string[],codeFont="Consolas") {
   const sidecar = new MemorySidecar();
   for (const xml of data.sidecars) sidecarFromXml(xml,sidecar);
   const attachment=(alt:string)=>/^owb:attachment:(!\[\[[^\]\r\n]+\]\])$/.exec(alt)?.[1];
@@ -102,7 +102,7 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
   });
   preserved?.push(...replacements);
   segments.push(data.text.slice(0,right));
-  const md = readNativeSelection(new XMLSerializer().serializeToString(doc),segments.reverse().join(""));
+  const md = readNativeSelection(new XMLSerializer().serializeToString(doc),segments.reverse().join(""),codeFont);
   return md.replace(new RegExp(prefix+"(\\d+)END","g"),(_,index)=>replacements[Number(index)]);
 }
 
@@ -172,8 +172,8 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],origi
   return changes;
 }
 
-export function readNativeSelection(xml:string, expected:string) {
-  const {paragraphs} = parseNativeParagraphs(xml,"rendered",true);
+export function readNativeSelection(xml:string, expected:string,codeFont="Consolas") {
+  const {paragraphs} = parseNativeParagraphs(xml,"rendered",true,codeFont);
   const visible = paragraphs.map(p => p.visible).join("\r");
   if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
   return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
@@ -249,7 +249,7 @@ function complexTableDraft(grid:Element[][], layout:ReturnType<typeof nativeTabl
 }
 
 /** A native snapshot is read-only. Keep its package (including image parts) with the editor draft. */
-export function readNativeTable(xml:string) {
+export function readNativeTable(xml:string,codeFont="Consolas") {
   const doc = new DOMParser().parseFromString(xml,"application/xml");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
   const tables = Array.from(body?.children ?? []).filter(el => el.namespaceURI === W && el.localName === "tbl");
@@ -275,7 +275,7 @@ export function readNativeTable(xml:string) {
   const allowed = new Set(["tbl","tblPr","tblPrEx","tblGrid","tr","trPr","tc","tcPr","p","pPr","r","rPr","t","b","i","strike","proofErr","rFonts","hyperlink","fldSimple","u","color"]);
   for (const el of table.querySelectorAll("*")) {
     if (["gridSpan","hMerge","vMerge","gridBefore","gridAfter","tbl","numPr","pStyle"].includes(el.localName)) return opaque();
-    if (el.localName === "rFonts" && el.getAttributeNS(W,"ascii") !== "Consolas") return opaque();
+    if (el.localName === "rFonts" && (!codeFont || el.getAttributeNS(W,"ascii") !== codeFont)) return opaque();
     if (["u","color"].includes(el.localName) && !["hyperlink","fldSimple"].includes(el.parentElement?.parentElement?.parentElement?.localName ?? "")) return opaque();
     if (el.namespaceURI !== W) return opaque();
     if (!allowed.has(el.localName)) {
@@ -344,7 +344,7 @@ export function nativeCellChange(original:string,draft:string) {
   return changes;
 }
 
-function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false) {
+function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false,codeFont="Consolas") {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("본문 OOXML을 읽을 수 없습니다");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
@@ -394,7 +394,7 @@ function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false)
       visible += text;
       let run = escape(text);
       const fonts = props.map(p => child(p,"rFonts")).filter(p => !!p).at(-1);
-      if (fonts?.getAttributeNS(W,"ascii") === "Consolas") run = `<code>${run}</code>`;
+      if (codeFont && fonts?.getAttributeNS(W,"ascii") === codeFont) run = `<code>${run}</code>`;
       if (on(props,"strike")) run = `<s>${run}</s>`;
       if (on(props,"i")) run = `<em>${run}</em>`;
       if (on(props,"b")) run = `<strong>${run}</strong>`;

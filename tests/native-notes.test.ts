@@ -39,3 +39,19 @@ it("styles every default callout and alias while leaving fenced examples literal
  expect(html).toContain("[!check] literal");
  expect(html).not.toContain("<strong>");
 });
+
+it("renders note highlights and task status outside literal examples",async()=>{
+ const src="==중요 **bold**== and `==code==` and a == b and === and \\==literal==\n\n- [ ] Todo\n- [x] **Done**\n- Regular\n\n~~~\n- [x] sample\n~~~";
+ const {html}=await renderNativeRich(src,"hybrid",{sizePt:11,color:"#000000"});
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ expect(doc.querySelector("span strong")?.textContent).toBe("bold");
+ expect(doc.querySelectorAll("span")).toHaveLength(1);
+ expect(doc.body.textContent).toContain("==code== and a == b and === and ==literal==");
+ expect([...doc.querySelectorAll("li")].map(li=>li.textContent)).toEqual(["☐ Todo","☑ Done","Regular"]);
+ expect(doc.querySelector("pre")?.textContent).toContain("- [x] sample");
+});
+it("uses the configured code font while reading formatted text",()=>{
+ const xml=wrapPackage('<w:p><w:r><w:rPr><w:rFonts w:ascii="Courier New"/></w:rPr><w:t>sample</w:t></w:r></w:p>');
+ expect(readNativeSelection(xml,"sample","Courier New")).toBe("`sample`");
+ expect(readNativeSelection(xml,"sample","")).toBe("sample");
+});

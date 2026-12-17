@@ -39,9 +39,48 @@ export function preprocessCallouts(src: string): string {
 
 
 interface StyleEnv extends Record<string,unknown> {
+  nativeCallouts?: boolean;
   styles?: Map<string, string>;
   images?: {sidecar:Sidecar;missing:string[]};
 }
+
+// Keep escaped markers and code literal. Pair only at the same nesting depth.
+md.inline.ruler.before("emphasis","note_highlight",(state,silent)=>{
+  const {src,pos}=state;
+  if (!state.env.nativeCallouts || !src.startsWith("==",pos) || src[pos-1]==="=" || src[pos+2]==="=") return false;
+  if (!silent) {
+    const token=state.push("note_highlight","",0);
+    token.content="==";
+    token.meta={open:!!src[pos+2] && !/\s/.test(src[pos+2]),close:pos>0 && !/\s/.test(src[pos-1])};
+  }
+  state.pos+=2;
+  return true;
+});
+md.renderer.rules.note_highlight=()=>"==";
+md.core.ruler.after("inline","note_formats",state=>{
+  if (!state.env.nativeCallouts) return;
+  state.tokens.forEach((block,i)=>{
+    if (block.type!=="inline" || !block.children) return;
+    const first=block.children[0];
+    if (state.tokens[i-2]?.type==="list_item_open" && first?.type==="text" && /^\[[ xX]\](?:\s|$)/.test(first.content)) {
+      first.content=(first.content[1]===" "?"☐":"☑")+first.content.slice(3);
+      state.tokens[i-2].attrSet("style","list-style-type:none");
+    }
+    const pending=new Map<number,typeof first>();
+    for (const token of block.children) {
+      if (token.type==="softbreak" || token.type==="hardbreak") pending.clear();
+      if (token.nesting===-1) pending.delete(token.level+1);
+      if (token.type!=="note_highlight") continue;
+      const start=pending.get(token.level);
+      if (start && token.meta?.close) {
+        start.type="span_open";start.tag="span";start.nesting=1;
+        start.attrSet("style","background-color:#fff88f");
+        token.type="span_close";token.tag="span";token.nesting=-1;
+        pending.delete(token.level);
+      } else if (token.meta?.open) pending.set(token.level,token);
+    }
+  });
+});
 
 // Inline references keep ordinary images from swallowing math and text in their surrounding paragraph/list.
 md.inline.ruler.before('image','word_inline_image',(state,silent)=>{
@@ -108,7 +147,7 @@ const escapeCss = (v: string) => v.replace(/["\\\n]/g, "");
 
 /** Obsidian-flavored markdown -> HTML suitable for Word's insertHtml. */
 export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeCallouts=false): string {
-  const env: Record<PropertyKey,unknown> = {images};
+  const env: Record<PropertyKey,unknown> = {images,nativeCallouts};
   const body = md.render(nativeCallouts ? src : preprocessCallouts(src), env);
   const used = (env as StyleEnv).styles;
   if (!used?.size) return body;

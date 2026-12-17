@@ -9,13 +9,14 @@ const tools=[
   ["S","취소선","Strikethrough","~~"],
   ["ƒ𝑥","인라인 수식","Inline equation","$"],
   ["","인라인 코드","Inline code","`"],
-  ["","형광펜","Highlight",'<mark style="background:#fff88f">',"</mark>"],
+  ["","형광펜","Highlight","=="],
   ["","독립 수식","Display equation","$$\n","\n$$"],
   ["","코드 블록","Code block","```\n","\n```"],
   ["","제목 1","Heading 1","# ",""],
   ["","제목 2","Heading 2","## ",""],
   ["","제목 3","Heading 3","### ",""],
   ["","글머리 목록","Bullet list","- ",""],
+  ["","할 일 목록","Task list","- [ ] ",""],
   ["","번호 목록","Numbered list","1. ",""],
   ["","인용","Quote","> ",""],
   ["","노트","Note","> [!note]\n> ",""],
@@ -36,10 +37,17 @@ export function formatSelection(state:EditorState,left:string,right=left) {
       if (previous>0 && state.doc.line(previous).text===left.split("\n")[0])
         return {changes:selected.map((line,i)=>({from:i ? line.from : state.doc.line(previous).from,to:line.from+2,insert:""}))};
     }
+    const task=left==="- [ ] ";
+    const taskPrefix=/^[-*+] \[[ xX]\] /;
+    if(task && selected.every(line=>taskPrefix.test(line.text))) {
+      const done=selected.every(line=>/^[-*+] \[[xX]\] /.test(line.text));
+      return {changes:selected.map(line=>({from:line.from+3,to:line.from+4,insert:done?" ":"x"}))};
+    }
     const prefixes=selected.map((_,i)=>left==="1. " ? `${i+1}. ` : i && left.includes("\n") ? "> " : left);
     const remove=selected.every((line,i)=>line.text.startsWith(prefixes[i]));
     const changes=state.changes(selected.map(({from,text},i)=>{
-      const old=remove ? prefixes[i] : left.startsWith("#") ? /^#{1,6} /.exec(text)?.[0] ?? "" : "";
+      if(task && taskPrefix.test(text)) return {from,insert:""};
+      const old=task ? /^[-*+] /.exec(text)?.[0] ?? "" : remove ? prefixes[i] : left.startsWith("#") ? /^#{1,6} /.exec(text)?.[0] ?? "" : "";
       return {from,to:from+old.length,insert:remove?"":prefixes[i]};
     }));
     const selection=EditorSelection.create(state.selection.ranges.map(range=>{

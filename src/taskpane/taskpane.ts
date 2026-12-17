@@ -227,7 +227,7 @@ if (nativeEditor) {
       }
       if (insert && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source)) throw new Error("원본 개체 표식을 포함한 내용은 새로 삽입할 수 없습니다.");
       const inlineOnly=source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
-        !/[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
+        !/==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
       if (insert || directDraft || (onlyMath && (!mixed || !preservedMath.every(value=>source.split(value).length===2))) || (planText && (!inlineOnly || source.length>4000 && !source.includes("<!-- word:blank -->")))) {
         const token=++generation;
         const readId=original.readId;
@@ -316,7 +316,9 @@ if (nativeEditor) {
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","바꿔서 불러오기","편집 계속")) return false;
       }
       const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit,nativeBlockChanges} = await import("../body/native-port");
-      const table = data.wholeTable ? readNativeTable(data.xml) : undefined;
+      const fonts=wordFonts();
+      const codeFace=fonts.body===fonts.code ? "" : fonts.code;
+      const table = data.wholeTable ? readNativeTable(data.xml,codeFace) : undefined;
       const preserved:string[]=[];
       const newBlocks=data.blockData as typeof blocks;
       const markdown = newBlocks?.map((block,index)=>{
@@ -325,14 +327,14 @@ if (nativeEditor) {
         const preview=data.blockData[index];
         if (!preview.xml) return label;
         try {
-          const source=readNativeObjects({...preview,sidecars:data.sidecars});
+          const source=readNativeObjects({...preview,sidecars:data.sidecars},undefined,codeFace);
           // A protected block must stay one token for nativeBlockChanges, including display math.
           return label+" "+source.replace(/\r?\n/g," ");
         } catch {
           // Unsupported Word objects remain editable in Word at the original location.
           return label;
         }
-      }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved) : readNativeSelection(data.xml,data.text));
+      }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved,codeFace) : readNativeSelection(data.xml,data.text,codeFace));
       const mapping=data.caretOffset>=0 ? (await import("../body/caret-map")).sourceCaret : undefined;
       if (!view.state.doc.eq(draft)) return false;
       mapCaret=mapping;
