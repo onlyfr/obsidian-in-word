@@ -22,7 +22,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""):
 /** Wire the Obsidian plugin host to the task pane: file loading, list, commands, hotkeys. */
 export async function initPlugins(view: EditorView, compartment: Compartment, setStatus: (m: string) => void,openPanel:()=>void=()=>{},transferOptions?:TransferUiOptions): Promise<PluginHost> {
   const library = new PluginLibrary();
-  const dataStore=new LocalDataStore();
+  const dataStore=new LocalDataStore(undefined,id=>setStatus(document.documentElement.lang==="en"
+    ? `${id}: Could not save settings. Changes are available only in this pane.`
+    : `${id}: 설정을 저장하지 못했습니다. 변경 내용은 현재 작업창에만 유지됩니다.`));
   if(transferOptions && hasPendingTransfer())await transferOptions.exclusive(async()=>{if(await recoverTransfer(library))transferOptions.preferencesChanged();});
   const host = new PluginHost(dataStore, (m) => setStatus(m));
   host.activeView = new MarkdownView(new ObsidianEditor(view));

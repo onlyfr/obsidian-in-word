@@ -1,3 +1,4 @@
+import {nextFence} from "./fence";
 import { hashId } from "./blocks";
 import { OMML_PKG_NAMESPACES, latexToOmml, ommlToLatex } from "./math";
 import type { Sidecar } from "./sidecar";
@@ -151,15 +152,9 @@ export function findMath(src: string): MathSpan[] {
       let end=src.indexOf("\n",i);
       if(end<0)end=src.length;
       const line=src.slice(i,end);
-      const delimiter=/^ {0,3}(`{3,}|~{3,})(.*)\r?$/.exec(line);
-      if(fence!==null) {
-        if(delimiter && delimiter[1][0]===fence[0] && delimiter[1].length>=fence.length &&
-           /^[ \t\r]*$/.test(delimiter[2])) fence=null;
-        i=end+1;
-        continue;
-      }
-      if(delimiter && (delimiter[1][0]!=="`" || !delimiter[2].includes("`"))) {
-        fence=delimiter[1];
+      const previous=fence;
+      fence=nextFence(line,fence);
+      if (previous || fence) {
         i=end+1;
         continue;
       }
@@ -170,12 +165,8 @@ export function findMath(src: string): MathSpan[] {
       continue;
     }
     atLineStart = false;
-    if (fence !== null) {
-      i++;
-      continue;
-    }
     if (c === "\\") {
-      i += 2;
+      i += src[i+1]==="\n" ? 1 : 2;
       continue;
     }
     if (c === "`") {
@@ -204,6 +195,7 @@ export function findMath(src: string): MathSpan[] {
       let j = i + 1;
       while (j < src.length && src[j] !== "\n") {
         if (src[j] === "\\") {
+          if (src[j+1]==="\n") break;
           j += 2;
           continue;
         }

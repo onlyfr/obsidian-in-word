@@ -66,9 +66,10 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
   const objects = [...data.objects].sort((a,b)=>a.start-b.start);
   if (!nodes.length || objects.length !== nodes.length) throw new Error("선택한 개체와 문서 원본이 일치하지 않습니다.");
   const replacements:string[] = [];
-  let text = data.text;
+  const segments:string[] = [];
+  let right=data.text.length;
   let prefix = "OWBNATIVEOBJECT";
-  while (data.xml.includes(prefix) || text.includes(prefix)) prefix += "X";
+  while (data.xml.includes(prefix) || data.text.includes(prefix)) prefix += "X";
   for (let i=nodes.length-1;i>=0;i--) {
     const node = nodes[i], obj = objects[i];
     const from = obj.start-data.start, to = obj.end-data.start;
@@ -87,7 +88,8 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
       replacements[i] = attachment(obj.alt ?? "") ?? (parseMathImgAlt(obj.alt ?? "") ? readNativePicture(obj.alt ?? "",sidecar) : "[그림 · Word 원본 유지]");
       node.replaceWith(token);
     }
-    text = text.slice(0,from)+marker+text.slice(to);
+    segments.push(data.text.slice(to,right),marker);
+    right=from;
   }
   // Equal-looking objects can have distinct Word formatting, dimensions and image data.
   const seen=new Set<string>(), duplicates=new Set<string>();
@@ -99,7 +101,8 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
     if(duplicates.has(source)) replacements[i]=source+`<!-- Word 개체 ${i+1} -->`;
   });
   preserved?.push(...replacements);
-  const md = readNativeSelection(new XMLSerializer().serializeToString(doc),text);
+  segments.push(data.text.slice(0,right));
+  const md = readNativeSelection(new XMLSerializer().serializeToString(doc),segments.reverse().join(""));
   return md.replace(new RegExp(prefix+"(\\d+)END","g"),(_,index)=>replacements[Number(index)]);
 }
 
@@ -121,11 +124,19 @@ export function nativeMixedEdit(markdown:string, objects:string[]) {
 export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],original:string,draft:string) {
   const previous=original.split("\n\n"), next=draft.split("\n\n");
   const changes:{first:number;last:number;text:string;remove?:true}[]=[];
+  // Index only protected lines. A duplicate anywhere in the draft makes the anchor ambiguous.
+  if (previous.length!==blocks.length) throw new Error("Word 원본 문단 수가 일치하지 않습니다.");
+  const anchors=new Map<string,number>();
+  blocks.forEach((block,i)=>{ if(block.kind) anchors.set(previous[i],-1); });
+  if (anchors.size) next.forEach((line,i)=>{
+    const position=anchors.get(line);
+    if(position!==undefined) anchors.set(line,position===-1 ? i : -2);
+  });
   let first=0, from=0;
   for(let i=0;i<=blocks.length;i++) {
     if(i<blocks.length && !blocks[i].kind) continue;
-    const end=i===blocks.length ? next.length : next.indexOf(previous[i],from);
-    if(end<0 || (i<blocks.length && next.lastIndexOf(previous[i])!==end)) throw new Error("Word 원본 표식과 순서를 유지하세요.");
+    const end=i===blocks.length ? next.length : anchors.get(previous[i])!;
+    if(end<from) throw new Error("Word 원본 표식과 순서를 유지하세요.");
     const old=previous.slice(first,i), fresh=next.slice(from,end);
     if(old.length===fresh.length) {
       for(let j=0;j<old.length;j++) {

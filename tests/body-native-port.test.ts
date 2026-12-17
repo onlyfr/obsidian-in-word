@@ -242,3 +242,11 @@ it("keeps unsupported Word equations distinct and refuses removal of an original
  expect(nativeMixedEdit(md.replace(" and "," or "),preserved)).toEqual([""," or ",""]);
  expect(()=>nativeMixedEdit(md.replace(preserved[1],""),preserved)).toThrow();
 });
+
+it("rejects protected anchors duplicated before their expected position",()=>{
+ const blocks=[{kind:"table",text:""},{kind:null,text:"text"},{kind:"drawing",text:""}];
+ const original="[A]\n\ntext\n\n[B]";
+ for (const draft of ["[B]\n\n"+original,"[B]\n\ntext\n\n[A]","[A]\n\ntext",original+"\n\n[B]"])
+   expect(()=>nativeBlockChanges(blocks,original,draft)).toThrow();
+ expect(nativeBlockChanges(blocks,original,"[A]\n\nnew\n\n[B]")).toEqual([{first:1,last:1,text:"new"}]);
+});

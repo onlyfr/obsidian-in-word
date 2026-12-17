@@ -97,9 +97,14 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
       block.style.fontFamily=JSON.stringify(fonts.body);
     }
   }
+  // Most notes only need fonts and callouts. Skip token processing and object sorting in that case.
+  if (!html.includes("![[") && !html.includes("&lt;")) return doc.body.innerHTML;
   const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
   const nodes:Text[]=[];
-  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  while (walker.nextNode()) {
+    const node=walker.currentNode as Text;
+    if (node.data.includes("<") || node.data.includes("![[")) nodes.push(node);
+  }
   const token=/!\[\[([^\]\r\n]+)\]\]|<br\s*\/?>|<u>|<font\s+color=["'](#[\da-f]{6})["']>|<mark\s+style=["']background(?:-color)?\s*:\s*(#[\da-f]{6})\s*;?["']>|<\/(u|font|mark)>/gi;
   for (const node of nodes) {
     if (node.parentElement?.closest("pre,code,style,a")) continue;

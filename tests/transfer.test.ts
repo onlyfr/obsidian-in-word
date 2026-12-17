@@ -106,3 +106,13 @@ it('does not resurrect cached plugins after another pane removes the last persis
  const library=new PluginLibrary();await library.save(bundle);await new PluginLibrary().remove(bundle.manifest.id);
  expect(await library.list()).toEqual([]);
 });
+
+it("reports plugin settings that only survived in memory",()=>{
+ const report=vi.fn(),store=new LocalDataStore("test:",report);
+ const write=vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new DOMException("quota","QuotaExceededError");});
+ try {
+   store.set("sample",{enabled:true});
+   expect(report).toHaveBeenCalledWith("sample");
+   expect(store.get("sample")).toEqual({enabled:true});
+ } finally {write.mockRestore();}
+});

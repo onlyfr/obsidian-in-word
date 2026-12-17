@@ -11,7 +11,7 @@ export interface StoredPlugin {
 /** Plugin settings (data.json): synchronous, backed by localStorage when available. */
 export class LocalDataStore implements DataStore {
   private readonly mem = new Map<string, unknown>();
-  constructor(private readonly prefix = "oiw:data:") {}
+  constructor(private readonly prefix = "oiw:data:", private readonly onSaveFailure?:(id:string)=>void) {}
   refresh(id:string):void { this.mem.delete(id); }
   get(id: string) {
     if (this.mem.has(id)) return this.mem.get(id);
@@ -32,7 +32,7 @@ export class LocalDataStore implements DataStore {
     try {
       localStorage.setItem(this.prefix + id, JSON.stringify(data));
     } catch {
-      /* ignore */
+      this.onSaveFailure?.(id);
     }
   }
 }

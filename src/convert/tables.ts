@@ -1,3 +1,4 @@
+import {nextFence} from "./fence";
 /**
  * Word tables <-> GFM pipe tables.
  *
@@ -236,14 +237,9 @@ export function findTableBlocks(src: string): TableBlock[] {
   let fence: string | null = null;
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].text;
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(t);
-    if (f) {
-      const mark = f[1][0].repeat(3);
-      if (fence === null) fence = mark;
-      else if (fence === mark) fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
+    const previous=fence;
+    fence=nextFence(t,fence);
+    if (previous || fence) continue;
     const marker = TABLE_MARKER_RE.exec(t);
     const hi = marker ? i + 1 : i;
     const head = lines[hi]?.text;

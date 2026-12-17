@@ -203,3 +203,8 @@ describe("dollar signs", () => {
     expect(spans("$2$3")).toEqual([]);
   });
 });
+
+it("does not let a Markdown hard break hide a fence or join inline math across lines",()=>{
+ expect(findMath("$a\\\nb$")).toEqual([]);
+ expect(findMath("break\\\n~~~\n$literal$\n~~~\n$x$").map(span=>span.latex)).toEqual(["x"]);
+});

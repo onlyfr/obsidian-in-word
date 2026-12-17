@@ -322,3 +322,11 @@ describe("analyzeHtmlTable limits", () => {
     expect(analyzeHtmlTable(parse("<table><tr><td><p class=MsoNormal>&nbsp;</p></td></tr></table>"), (s) => s)).toMatchObject({ simple: true });
   });
 });
+
+it("keeps table examples inside long fences through shorter or annotated delimiters",()=>{
+ const table="| A | B |\n|---|---|\n| 1 | 2 |";
+ for (const mark of ["~",String.fromCharCode(96)]) {
+   const source=[mark.repeat(4)+"md",mark.repeat(3),table,mark.repeat(4)+" md",table,mark.repeat(5),table].join("\n");
+   expect(findTableBlocks(source).map(b=>b.start)).toEqual([source.lastIndexOf(table)]);
+ }
+});
