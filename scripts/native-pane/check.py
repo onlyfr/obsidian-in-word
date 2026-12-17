@@ -158,7 +158,7 @@ with ExitStack() as cleanup:
               clearInterval(timer);
               inline.value="Courier New";block.value="Arial";
               const view=document.querySelector('.cm-content').cmTile.root.view;
-              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished"}});
+              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished\n\nFirstLine\nSecondLine\n\nNextParagraph\n\nSee [[Lesson|Details]] here[^n].\n\n3. ParentOne\n   1. NestedOne\n   2. NestedTwo\n4. ParentTwo\n\n[^n]: Example note"}});
               document.getElementById("status").textContent="Long input ready";
             },50);
             """,encoding="utf8")
@@ -260,15 +260,25 @@ with ExitStack() as cleanup:
             assert locate_style("InlineCode").Font.Name=="Courier New"
             assert locate_style("BlockCode").Font.Name=="Courier New"
             assert locate_style("Text").Font.Name=="Arial"
+            assert "FirstLine\vSecondLine\rNextParagraph" in doc.Content.Text
+            assert doc.Footnotes.Count==1 and "Example note" in doc.Footnotes(1).Range.Text
+            assert "Details" in doc.Content.Text and doc.Hyperlinks.Count==1
+            assert doc.Hyperlinks(1).Address.replace("open/?","open?")=="obsidian://open?file=Lesson"
+            for name,number,level in [("ParentOne","3.",1),("NestedOne","1.",2),("NestedTwo","2.",2),("ParentTwo","4.",1)]:
+                fmt=locate_style(name).ListFormat
+                assert (fmt.ListString,fmt.ListLevelNumber)==(number,level)
             assert "☐ Pending" in doc.Content.Text and "☑ Finished" in doc.Content.Text
             assert locate_style("Bright").Shading.BackgroundPatternColor==0x8ff8ff
             assert locate_style("Bold").Font.Bold==-1
             doc.Paragraphs(1).Range.Select()
             subprocess.run([*pane,"`InlineCode`"],check=True,timeout=30)
+            locate_style("FirstLine").Paragraphs(1).Range.Select()
+            subprocess.run([*pane,"SecondLine"],check=True,timeout=30)
             assert locate_style("Check").Font.Color!=locate_style("Warning").Font.Color
             assert "Confirmed" in doc.Content.Text and "Careful" in doc.Content.Text and "[!" not in doc.Content.Text
             assert doc.Undo() and doc.Content.Text=="\r"
-            print("PASS: body and shared code fonts and styled callouts")
+            assert doc.Footnotes.Count==0
+            print("PASS: line breaks, native footnotes, links, nested numbering, fonts and callouts")
             raise SystemExit(0)
         if "--actions" in sys.argv:
             import time
@@ -310,7 +320,7 @@ with ExitStack() as cleanup:
             assert abs(doc.InlineShapes(1).Width-60)<1 and abs(doc.InlineShapes(2).Width-30)<1
             assert doc.InlineShapes(1).Range.Paragraphs(1).Alignment==1
             doc.Paragraphs(1).Range.Select()
-            for expected in ["<u>Under</u>",'color="#245BDB"', "background:#B1FFFF","<br>"]:
+            for expected in ["<u>Under</u>",'color="#245BDB"', "background:#B1FFFF","Tail"]:
                 subprocess.run([*pane,expected],check=True,timeout=30)
             doc.InlineShapes(1).Range.Select()
             subprocess.run([*pane,"![[sample.png|center|80]]"],check=True,timeout=30)

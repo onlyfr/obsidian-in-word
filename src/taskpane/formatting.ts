@@ -8,6 +8,7 @@ const tools=[
   ["U","밑줄","Underline","<u>","</u>"],
   ["S","취소선","Strikethrough","~~"],
   ["ƒ𝑥","인라인 수식","Inline equation","$"],
+  ["","내부 링크","Internal link","[[","]]"],
   ["","인라인 코드","Inline code","`"],
   ["","형광펜","Highlight","=="],
   ["","독립 수식","Display equation","$$\n","\n$$"],
@@ -37,18 +38,41 @@ export function formatSelection(state:EditorState,left:string,right=left) {
       if (previous>0 && state.doc.line(previous).text===left.split("\n")[0])
         return {changes:selected.map((line,i)=>({from:i ? line.from : state.doc.line(previous).from,to:line.from+2,insert:""}))};
     }
+    const list=left==="- " || left==="1. " || left==="- [ ] ";
     const task=left==="- [ ] ";
-    const taskPrefix=/^[-*+] \[[ xX]\] /;
-    if(task && selected.every(line=>taskPrefix.test(line.text))) {
-      const done=selected.every(line=>/^[-*+] \[[xX]\] /.test(line.text));
-      return {changes:selected.map(line=>({from:line.from+3,to:line.from+4,insert:done?" ":"x"}))};
+    const numbered=left==="1. ";
+    const rows=selected.map(line=>{
+      const match=list ? /^([ \t]*)(?:(\d{1,9}[.)]|[-+*]) (\[[ xX]\] )?)?/.exec(line.text) : null;
+      const indent=match?.[1]??"", marker=match?.[2]??"", box=match?.[3]??"";
+      return {line,indent,marker,box,from:line.from+indent.length};
+    });
+    const entries=rows.filter(r=>r.line.text.trim() || rows.length===1);
+    if(task && entries.every(r=>r.box)) {
+      const done=entries.every(r=>r.box[1]!==" ");
+      return {changes:entries.map(r=>{
+        const from=r.from+r.marker.length+2;
+        return {from,to:from+1,insert:done?" ":"x"};
+      })};
     }
-    const prefixes=selected.map((_,i)=>left==="1. " ? `${i+1}. ` : i && left.includes("\n") ? "> " : left);
-    const remove=selected.every((line,i)=>line.text.startsWith(prefixes[i]));
-    const changes=state.changes(selected.map(({from,text},i)=>{
-      if(task && taskPrefix.test(text)) return {from,insert:""};
-      const old=task ? /^[-*+] /.exec(text)?.[0] ?? "" : remove ? prefixes[i] : left.startsWith("#") ? /^#{1,6} /.exec(text)?.[0] ?? "" : "";
-      return {from,to:from+old.length,insert:remove?"":prefixes[i]};
+    const remove=list ? !task && entries.every(r=>r.marker && /^\d/.test(r.marker)===numbered)
+      : selected.every((line,i)=>line.text.startsWith(i && left.includes("\n") ? "> " : left));
+    const levels:{depth:number;number:number;width:number}[]=[];
+    const changes=state.changes(rows.map(({line,indent,marker,box,from},i)=>{
+      if (list) {
+        if (!line.text.trim() && rows.length>1) return {from,insert:""};
+        const depth=indent.replaceAll("\t","    ").length;
+        while (levels.length && levels.at(-1)!.depth>depth) levels.pop();
+        const previous=levels.at(-1)?.depth===depth ? levels.pop() : undefined;
+        const number=(previous?.number??0)+1;
+        const insert=remove ? "" : numbered ? number+". " : task && box ? marker+" " : task ? left : "- ";
+        // A numbered parent needs at least three columns before a nested item.
+        const padding=numbered && !remove ? Math.max(0,(levels.at(-1)?.width??0)-depth) : 0;
+        levels.push({depth,number,width:depth+padding+insert.length});
+        return {from,to:from+(marker ? marker.length+1 : 0),insert:" ".repeat(padding)+insert};
+      }
+      const prefix=i && left.includes("\n") ? "> " : left;
+      const old=remove ? prefix : left.startsWith("#") ? /^#{1,6} /.exec(line.text)?.[0] ?? "" : "";
+      return {from,to:from+old.length,insert:remove?"":prefix};
     }));
     const selection=EditorSelection.create(state.selection.ranges.map(range=>{
       const from=changes.mapPos(range.from,1),to=changes.mapPos(range.to,1);

@@ -39,15 +39,75 @@ export function preprocessCallouts(src: string): string {
 
 
 interface StyleEnv extends Record<string,unknown> {
-  nativeCallouts?: boolean;
+  nativeNotes?: boolean;
+  notes?: Map<string,string>;
+  addFootnote?:(text:string)=>string;
   styles?: Map<string, string>;
   images?: {sidecar:Sidecar;missing:string[]};
 }
 
+// Native Word treats one Enter as a manual break. Keep the legacy renderer unchanged.
+md.renderer.rules.softbreak=(_tokens,_i,_options,env)=>env?.nativeNotes ? "<br>" : "\n";
+md.renderer.rules.hardbreak=(_tokens,_i,options,env)=>env?.nativeNotes ? "<br>" : options.xhtmlOut ? "<br />\n" : "<br>\n";
+
+md.block.ruler.before("reference","note_definition",(state,line,_end,silent)=>{
+  const env=state.env as StyleEnv;
+  if (!env.addFootnote || state.parentType!=="root" || state.sCount[line]>=4) return false;
+  const raw=state.src.slice(state.bMarks[line]+state.tShift[line],state.eMarks[line]);
+  const match=/^\[\^([^\s\[\]]+)\]:[ \t]+(.+)$/.exec(raw);
+  if (!match) return false;
+  if (silent) return true;
+  const notes=env.notes??=new Map();
+  if (notes.has(match[1])) throw new Error("중복된 각주 이름입니다: "+match[1]);
+  notes.set(match[1],match[2]);
+  const token=state.push("note_definition","",0);
+  token.content=raw;
+  token.meta={id:match[1]};
+  state.line=line+1;
+  return true;
+},{alt:["paragraph"]});
+md.renderer.rules.note_definition=(tokens,i)=>tokens[i].hidden?"":"<p>"+md.utils.escapeHtml(tokens[i].content)+"</p>\n";
+
+md.inline.ruler.before("link","note_reference",(state,silent)=>{
+  const {src,pos}=state;
+  const env=state.env as StyleEnv;
+  if (!env.nativeNotes || src[pos]!=="[" || src[pos-1]==="!" || state.linkLevel) return false;
+  const match=/^\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\]|^\[\^([^\s\[\]]+)\]/.exec(src.slice(pos));
+  if (!match || pos+match[0].length>state.posMax) return false;
+  if (match[3] && !env.notes?.has(match[3])) return false;
+  if (match[1] && (!match[1].trim() || match[1].includes("OWBNATIVEMATH"))) return false;
+  if (!silent) {
+    if (match[3]) {
+      const token=state.push("note_reference","",0);
+      token.content=match[3];
+    } else {
+      const target=match[1].trim();
+      const token=state.push("link_open","a",1);
+      token.attrSet("href","obsidian://open?file="+encodeURIComponent(target));
+      state.push("text","",0).content=match[2]?.trim() || target;
+      state.push("link_close","a",-1);
+    }
+  }
+  state.pos+=match[0].length;
+  return true;
+});
+md.core.ruler.after("inline","note_references",state=>{
+  const env=state.env as StyleEnv;
+  if (!env.notes || !env.addFootnote) return;
+  const used=new Set<string>();
+  for(const block of state.tokens) for(const token of block.children??[]) {
+    if(token.type!=="note_reference") continue;
+    used.add(token.content);
+    token.type="text";
+    token.content=env.addFootnote(env.notes.get(token.content)!);
+  }
+  for(const block of state.tokens) if(block.type==="note_definition") block.hidden=used.has(block.meta!.id as string);
+});
+
 // Keep escaped markers and code literal. Pair only at the same nesting depth.
 md.inline.ruler.before("emphasis","note_highlight",(state,silent)=>{
   const {src,pos}=state;
-  if (!state.env.nativeCallouts || !src.startsWith("==",pos) || src[pos-1]==="=" || src[pos+2]==="=") return false;
+  if (!state.env.nativeNotes || !src.startsWith("==",pos) || src[pos-1]==="=" || src[pos+2]==="=") return false;
   if (!silent) {
     const token=state.push("note_highlight","",0);
     token.content="==";
@@ -58,7 +118,7 @@ md.inline.ruler.before("emphasis","note_highlight",(state,silent)=>{
 });
 md.renderer.rules.note_highlight=()=>"==";
 md.core.ruler.after("inline","note_formats",state=>{
-  if (!state.env.nativeCallouts) return;
+  if (!state.env.nativeNotes) return;
   state.tokens.forEach((block,i)=>{
     if (block.type!=="inline" || !block.children) return;
     const first=block.children[0];
@@ -146,9 +206,9 @@ md.core.ruler.after("block", "word_style_apply", (state) => {
 const escapeCss = (v: string) => v.replace(/["\\\n]/g, "");
 
 /** Obsidian-flavored markdown -> HTML suitable for Word's insertHtml. */
-export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeCallouts=false): string {
-  const env: Record<PropertyKey,unknown> = {images,nativeCallouts};
-  const body = md.render(nativeCallouts ? src : preprocessCallouts(src), env);
+export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeNotes=false,addFootnote?:StyleEnv["addFootnote"]): string {
+  const env: Record<PropertyKey,unknown> = {images,nativeNotes,addFootnote};
+  const body = md.render(nativeNotes ? src : preprocessCallouts(src), env);
   const used = (env as StyleEnv).styles;
   if (!used?.size) return body;
   // Without a real name (name === class) a style block would just create a junk style called e.g. "MsoQuote".
@@ -164,7 +224,7 @@ td.addRule("nativeNoteStyle", {
   filter: node => node.nodeName==="OIW-NOTE" && (node.hasAttribute("data-note") || node.hasAttribute("data-note-break")),
   replacement: (content,node)=>{
     const span=node as HTMLElement;
-    if (span.hasAttribute("data-note-break")) return "<br>";
+    if (span.hasAttribute("data-note-break")) return "\n";
     const kind=span.dataset.note,color=span.dataset.color;
     if (kind==="u") return `<u>${content}</u>`;
     if (!color || !/^[0-9a-f]{6}$/i.test(color)) return content;

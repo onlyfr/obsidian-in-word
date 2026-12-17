@@ -34,6 +34,12 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     start=span.end;objects.push({marker,xml});
   }
   const html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts);
+  // Footnotes and attachments are collected after math, even on the plain HTML fast path.
+  if (objects.length>1 && objects.some(item=>"footnote" in item || "file" in item)) {
+    const indices=new Map(Array.from(html.matchAll(new RegExp(prefix+"(?:IMG|NOTE)?[0-9]+END","g")),m=>[m[0],m.index!]));
+    if (objects.some(item=>!indices.has(item.marker))) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
+    objects.sort((a,b)=>indices.get(a.marker)!-indices.get(b.marker)!);
+  }
   return {html,objects,sidecar:Array.from(sidecar.entries()).length ? sidecarToXml(sidecar) : ""};
 }
 
@@ -56,7 +62,13 @@ const callouts=[
 
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
 export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string,fonts=defaultFonts) {
-  const html=markdownToHtml(source,undefined,true);
+  const html=markdownToHtml(source,undefined,true,text=>{
+    if (text.includes(prefix)) throw new Error("각주 안의 수식은 본문으로 옮겨 주세요.");
+    const marker=prefix+"NOTE"+objects.length+"END";
+    const note={marker,xml:"",footnote:text};
+    objects.push(note);
+    return marker;
+  });
   if (!fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) return html;
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
   for (const code of doc.querySelectorAll("code")) {
@@ -76,16 +88,7 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     const title=doc.createElement("strong");
     title.style.color=color;
     title.textContent=icon+" "+type[0].toUpperCase()+type.slice(1);
-    if (!text.data.startsWith("\n") && (text.length || text.nextSibling)) title.append(" · ");
-    for (const part of first.childNodes) {
-      if (!(part instanceof Text)) continue;
-      const boundary=part.data.indexOf("\n");
-      if (boundary<0) continue;
-      const body=part.splitText(boundary);
-      body.deleteData(0,1);
-      body.before(doc.createElement("br"));
-      break;
-    }
+    if (text.length || (text.nextSibling && text.nextElementSibling?.tagName!=="BR")) title.append(" · ");
     first.prepend(title);
     for (const paragraph of quote.children) {
       if (paragraph.tagName==="BLOCKQUOTE") continue;
@@ -149,8 +152,5 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     end.remove();
   }
   for (const leftover of doc.querySelectorAll("[data-note-tag]")) leftover.replaceWith(leftover.textContent??"");
-  // Word replacements follow document order, even with images preceding math.
-  const indices=new Map(Array.from(doc.body.textContent!.matchAll(new RegExp(prefix+"(?:IMG)?[0-9]+END","g")),m=>[m[0],m.index!]));
-  objects.sort((a,b)=>indices.get(a.marker)!-indices.get(b.marker)!);
   return doc.body.innerHTML;
 }

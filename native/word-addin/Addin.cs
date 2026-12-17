@@ -551,7 +551,7 @@ namespace ObsidianInWord.NativePane
                         dynamic search=doc.Range(nextMarker,doc.Content.End-tail);
                         search.Find.ClearFormatting();
                         if (!(bool)search.Find.Execute((string)item["marker"],true,false,false,false,false,true,0))
-                            throw new InvalidOperationException("삽입한 수식 위치를 찾지 못했습니다.");
+                            throw new InvalidOperationException("삽입할 개체 위치를 찾지 못했습니다.");
                         locations.Add(Tuple.Create((int)search.Start,(int)search.End,item));
                         nextMarker=search.End;
                     }
@@ -559,6 +559,12 @@ namespace ObsidianInWord.NativePane
                     {
                         int at=location.Item1,oldLength=doc.Content.End,count=location.Item2-at;
                         var item=location.Item3;
+                        if (item.TryGetValue("footnote",out var note)) {
+                            dynamic reference=doc.Range(at,location.Item2);
+                            reference.Delete();
+                            doc.Footnotes.Add(doc.Range(at,at),Type.Missing,(string)note);
+                            continue;
+                        }
                         if (item.ContainsKey("file")) {
                             dynamic target=doc.Range(at,location.Item2);
                             if (!InsertPicture(doc,target,folder,item)) {

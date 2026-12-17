@@ -25,3 +25,17 @@ it("converts bullets to tasks and toggles the whole selection",()=>{
    expect(state.doc.toString()).toBe(expected);
  }
 });
+
+it("switches list types without stacking prefixes and numbers siblings independently",()=>{
+ const doc="- A\n   - B\n   - C\n- D\n   - E";
+ const state=EditorState.create({doc,selection:EditorSelection.single(0,doc.length)});
+ const numbered=state.update(formatSelection(state,"1. ","")).state;
+ expect(numbered.doc.toString()).toBe("1. A\n   1. B\n   2. C\n2. D\n   1. E");
+ expect(numbered.update(formatSelection(numbered,"- ","")).state.doc.toString()).toBe(doc);
+});
+
+it("indents two-space children enough for numbered Markdown",()=>{
+ const doc="- top\n  - nested\n- last";
+ const state=EditorState.create({doc,selection:EditorSelection.single(0,doc.length)});
+ expect(state.update(formatSelection(state,"1. ","")).state.doc.toString()).toBe("1. top\n   1. nested\n2. last");
+});

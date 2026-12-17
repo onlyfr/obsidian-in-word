@@ -17,7 +17,7 @@ it("renders only allowlisted note styles and attachments outside code",async()=>
 
 it("reads Word underline, foreground, shading and soft breaks",()=>{
  const xml=wrapPackage('<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>abc</w:t></w:r><w:r><w:br/></w:r><w:r><w:rPr><w:color w:val="123456"/><w:shd w:fill="abcdef"/></w:rPr><w:t>blue</w:t></w:r></w:p>');
- expect(readNativeSelection(xml,"abc\vblue")).toBe('<u>abc</u><br><mark style="background:#abcdef"><font color="#123456">blue</font></mark>');
+ expect(readNativeSelection(xml,"abc\vblue")).toBe('<u>abc</u>\n<mark style="background:#abcdef"><font color="#123456">blue</font></mark>');
 });
 
 it("styles every default callout and alias while leaving fenced examples literal",async()=>{
@@ -54,4 +54,26 @@ it("uses the configured code font while reading formatted text",()=>{
  const xml=wrapPackage('<w:p><w:r><w:rPr><w:rFonts w:ascii="Courier New"/></w:rPr><w:t>sample</w:t></w:r></w:p>');
  expect(readNativeSelection(xml,"sample","Courier New")).toBe("`sample`");
  expect(readNativeSelection(xml,"sample","")).toBe("sample");
+});
+
+it("keeps a single Enter, paragraph breaks and callout breaks distinct",async()=>{
+ const {html}=await renderNativeRich("가\n나\n\n다\n\n> [!note]\n> A\n> B","hybrid",{sizePt:11,color:"#000000"});
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ expect(doc.querySelector("p")?.innerHTML).toBe("가<br>나");
+ expect(doc.querySelectorAll("blockquote br")).toHaveLength(2);
+ expect(doc.querySelectorAll("body > p")).toHaveLength(2);
+});
+it("resolves aliases and footnotes without consuming code or orphan notes",async()=>{
+ const {html,objects}=await renderNativeRich("See [[강의 자료|notes]] [^a] $x$\n\n`[[literal]] [^a]`\n\n[^a]: 설명\n[^b]: keep","hybrid",{sizePt:11,color:"#000000"});
+ expect(html).toContain("obsidian://open?file="+encodeURIComponent("강의 자료"));
+ expect(html).toContain(">notes</a>");
+ expect(html).toContain("[[literal]] [^a]");
+ expect(html).toContain("[^b]: keep");
+ expect(objects[0]).toMatchObject({footnote:"설명"});
+ expect(objects[1].xml).toContain("oMath");
+});
+
+it("preserves explicit line breaks, equations and unresolved references",async()=>{
+ const {html,objects}=await renderNativeRich("a  \nb\nc<br>d\n$x$\nend [^missing]","hybrid",{sizePt:11,color:"#000000"});
+ expect(html).toContain("a<br>b<br>c<br>d<br>"+objects[0].marker+"<br>end [^missing]");
 });
