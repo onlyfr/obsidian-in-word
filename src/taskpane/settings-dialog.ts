@@ -9,6 +9,7 @@ export function initSettingsDialog(){
   const button=(tab:SettingsTab)=>document.getElementById(`${tab}-tab`) as HTMLButtonElement;
   const panel=(tab:SettingsTab)=>document.getElementById(tab==="options"?"options-panel":"plugins")!;
   const select=(tab:SettingsTab)=>{
+    dialog.dispatchEvent(new Event("settings-section-change"));
     selected=tab;
     for(const key of tabs){
       button(key).setAttribute("aria-selected",String(key===tab));

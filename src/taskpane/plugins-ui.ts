@@ -50,12 +50,18 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
   // --- settings panel (PluginSettingTab) -------------------------------------------------------------------------
   const panel = $("plugin-settings");
   const main = $("plugin-main");
+  const picker = $("plugin-picker");
+  const choice = $<HTMLSelectElement>("plugin-choice");
+  const dialog = $<HTMLDialogElement>("settings-dialog");
+  const content = dialog.querySelector<HTMLElement>(".settings-content")!;
   let open: { id: string; tab: SettingTabLike } | null = null;
 
   const closeSettings = (focusId?: string) => {
     if (!open) return;
     const { id, tab } = open;
     open = null;
+    choice.value = "";
+    content.scrollTop = 0;
     try {
       tab.hide();
     } catch (e) {
@@ -75,17 +81,20 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     if (!tab) return;
     if (open) closeSettings();
     open = { id, tab };
+    choice.value = id;
+    content.scrollTop = 0;
+    const en = document.documentElement.lang === "en";
     const manifest = plugins.find((p) => p.manifest.id === id)?.manifest;
     const bar = el("div", "", "settings-bar");
-    const back = el("button", "← 목록");
+    const back = el("button", en ? "← Plugins" : "← 목록");
     back.id = "settings-back";
     back.onclick = () => closeSettings(`plugin-settings-btn-${id}`);
-    const title = el("strong", `${manifest?.name ?? id} 설정`);
+    const title = el("strong", `${manifest?.name ?? id} ${en ? "settings" : "설정"}`);
     title.setAttribute("role", "heading");
     bar.append(back, title);
     if (tabs.length > 1) {
       const sel = el("select");
-      sel.setAttribute("aria-label", "설정 탭");
+      sel.setAttribute("aria-label", en ? "Settings tab" : "설정 탭");
       tabs.forEach((t, i) => sel.append(Object.assign(document.createElement("option"), { value: String(i), textContent: t.name || `탭 ${i + 1}` })));
       sel.value = String(index);
       sel.onchange = () => openSettings(id, Number(sel.value));
@@ -105,7 +114,13 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     }
     back.focus();
   };
-  document.getElementById("settings-dialog")?.addEventListener("close",()=>closeSettings());
+  dialog.addEventListener("close",()=>closeSettings());
+  dialog.addEventListener("settings-section-change",()=>closeSettings());
+  choice.onchange = () => {
+    const id = choice.value;
+    openPanel();
+    if (id) openSettings(id);
+  };
   host.onOpenSettings = (id) => {
     const i = plugins.findIndex((p) => p.manifest.id === id && p.enabled);
     if (i >= 0) {
@@ -134,7 +149,22 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     return box;
   };
 
+  const renderPicker = () => {
+    const active = plugins.filter(p => p.enabled).sort((a,b) => a.manifest.name.localeCompare(b.manifest.name));
+    picker.hidden = !active.length;
+    choice.disabled = changing;
+    choice.replaceChildren(new Option("플러그인 선택", ""));
+    for (const {manifest} of active) {
+      const option = new Option(manifest.name, manifest.id);
+      option.disabled = !host.settingTabs(manifest.id).length;
+      if (option.disabled) option.text += document.documentElement.lang === "en" ? " · No settings page" : " · 자체 설정 없음";
+      choice.add(option);
+    }
+    choice.value = open?.id ?? "";
+  };
+  $("ui-language").addEventListener("change",renderPicker);
   const render = () => {
+    renderPicker();
     list.replaceChildren(
       ...plugins.map((p) => {
         const row = el("div", "", "plugin-row");

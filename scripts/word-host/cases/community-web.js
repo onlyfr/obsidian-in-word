@@ -14,6 +14,25 @@ must(installed()?.querySelector('button').textContent==='켜기',status.textCont
 const action=label=>[...installed().querySelectorAll('button')].find(b=>b.textContent===label);
 action('켜기').click();
 await wait(()=>action('설정') && !action('설정').disabled,'real Latex Suite settings loaded');
+const picker=document.getElementById('plugin-choice');
+const pickSettings=()=>{
+ picker.value=id;
+ picker.dispatchEvent(new Event('change'));
+};
+document.getElementById('options-tab').click();
+pickSettings();
+const settingsPanel=document.getElementById('plugin-settings');
+must(!settingsPanel.hidden && picker.value===id && settingsPanel.querySelector('.setting-item') && !settingsPanel.querySelector('.setting-error'),'real plugin settings from options: '+settingsPanel.innerText.slice(-140));
+const firstToggle=()=>settingsPanel.querySelector('input[type=checkbox]:not(:disabled)');
+const initialToggle=firstToggle().checked;
+firstToggle().click();
+document.getElementById('options-tab').click();
+must(settingsPanel.hidden && !picker.value,'plugin settings close on tab change');
+pickSettings();
+must(firstToggle().checked!==initialToggle,'plugin option survives reopening');
+firstToggle().click();
+document.getElementById('settings-back').click();
+must(!document.getElementById('plugin-main').hidden && !picker.value,'back to plugin manager');
 const commands=[...document.getElementById('plugin-commands').options].filter(option=>option.value.startsWith(id+':'));
 must(commands.length>0,'real Latex Suite registered editor commands');
 document.getElementById('close-settings').click();
