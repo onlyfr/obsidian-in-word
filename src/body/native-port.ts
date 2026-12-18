@@ -121,6 +121,14 @@ export function nativeMixedEdit(markdown:string, objects:string[]) {
   return pieces;
 }
 
+/** Keep each protected paragraph on one line, even when Word returns cell or break codes. */
+export function protectedPreview(kind:string,index:number,text:string) {
+  const label=`[Word 원본 ${kind} ${index+1}]`;
+  if(kind==="표" || kind==="변경 추적" || kind==="특수 서식") return label;
+  const value=text.replace(/[\x00-\x1f]+/g," ").trim();
+  return !value ? label : label+" "+(value.length>160 ? value.slice(0,159)+"…" : value);
+}
+
 export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],original:string,draft:string) {
   const previous=original.split("\n\n"), next=draft.split("\n\n");
   const changes:{first:number;last:number;text:string;remove?:true}[]=[];

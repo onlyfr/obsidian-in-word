@@ -356,7 +356,7 @@ if (nativeEditor) {
       if (!draft.eq(syncedDoc)) {
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","바꿔서 불러오기","편집 계속")) return false;
       }
-      const {readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit,nativeBlockChanges} = await import("../body/native-port");
+      const {protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit,nativeBlockChanges} = await import("../body/native-port");
       const fonts=wordFonts();
       const codeFace=fonts.body===fonts.code ? "" : fonts.code;
       const table = data.wholeTable ? readNativeTable(data.xml,codeFace) : undefined;
@@ -364,13 +364,13 @@ if (nativeEditor) {
       const newBlocks=data.blockData as typeof blocks;
       const markdown = newBlocks?.map((block,index)=>{
         if (!block.kind) return (block.text??"").replace(/\r$/,"");
-        const label="[Word 원본 "+block.kind+" "+(index+1)+"]";
+        const label=protectedPreview(block.kind,index,block.text??"");
         const preview=data.blockData[index];
         if (!preview.xml) return label;
         try {
           const source=readNativeObjects({...preview,sidecars:data.sidecars},undefined,codeFace);
           // A protected block must stay one token for nativeBlockChanges, including display math.
-          return label+" "+source.replace(/\r?\n/g," ");
+          return "[Word 원본 "+block.kind+" "+(index+1)+"] "+source.replace(/\r?\n/g," ");
         } catch {
           // Unsupported Word objects remain editable in Word at the original location.
           return label;
@@ -391,7 +391,7 @@ if (nativeEditor) {
       planBlocks=nativeBlockChanges;
       planPlain = table?.planPlain;
       planCell = nativeCellChange;
-      planText = !table && !data.objects?.length ? nativeTextEdit : undefined;
+      planText = !newBlocks && !table && !data.objects?.length ? nativeTextEdit : undefined;
       mixed = undefined;
       if (preserved.length && unique) {
         const before = nativeMixedEdit(markdown,preserved);
@@ -410,6 +410,12 @@ if (nativeEditor) {
       }
       await drafts.bind(data.draftKey,data.start,markdown,data.documentName);
       showTableCopies(table?.copies,!!planPlain,table?.nestedCells);
+      if(newBlocks) {
+        const count=newBlocks.filter(block=>block.kind).length;
+        return [document.documentElement.lang==="en"
+          ? `${count} Word originals protected. Edit plain paragraphs only.`
+          : `Word 원본 ${count}개 보존 · 표식은 그대로 두고 일반 문단의 글만 수정하세요.`];
+      }
     });
   });
   bridge.postMessage("attachments:get");

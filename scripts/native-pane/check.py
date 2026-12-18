@@ -315,6 +315,56 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--protected" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+            doc.Content.Text="First edit\rFootnote text\rLink label\rBookmark text\rComment text\rField text\rEndnote text\rControl text\rList text\rLast edit"
+            def target(text):
+                r=doc.Content.Duplicate
+                assert r.Find.Execute(text,MatchWildcards=False)
+                return r
+            doc.Range(0,5).Font.Bold=True
+            doc.Bookmarks.Add("FixtureKey",target("Bookmark text"))
+            doc.Hyperlinks.Add(target("Link label"),"https://example.org/fixture")
+            doc.Comments.Add(target("Comment text"),"Keep comment")
+            doc.ContentControls.Add(1,target("Control text")).Title="Fixture control"
+            target("List text").ListFormat.ApplyBulletDefault()
+            for text,notes,label in [("Footnote text",doc.Footnotes,"Foot body"),("Endnote text",doc.Endnotes,"End body")]:
+                r=target(text)
+                r.Collapse(0)
+                note=notes.Add(r)
+                note.Range.Text=label
+                assert label in note.Range.Text
+            r=target("Field text")
+            r.Collapse(0)
+            doc.Fields.Add(r,33)
+            old=doc.Content.Text
+            doc.Content.Select()
+            subprocess.run([*pane,"[Word 원본 각주","-Blocks"],check=True,timeout=60)
+            def verify(d,expected):
+                assert d.Content.Text==expected,ascii(d.Content.Text)
+                assert d.Bookmarks("FixtureKey").Range.Text=="Bookmark text"
+                assert d.Hyperlinks(1).Address=="https://example.org/fixture"
+                assert d.Comments(1).Range.Text=="Keep comment"
+                assert d.ContentControls(1).Title=="Fixture control"
+                assert d.Paragraphs(9).Range.ListFormat.ListType!=0
+                assert "Foot body" in d.Footnotes(1).Range.Text and "End body" in d.Endnotes(1).Range.Text
+                assert any(field.Type==33 for field in d.Fields)
+            expected=old.replace("First edit","Changed first").replace("Last edit","Changed last")
+            verify(doc,expected)
+            assert doc.Undo()
+            verify(doc,old)
+            assert doc.Redo()
+            verify(doc,expected)
+            saved=fixture/"protected.docx"
+            doc.SaveAs2(str(saved),FileFormat=16)
+            snapshot=fixture/"check-protected.docx"
+            shutil.copyfile(saved,snapshot)
+            reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+            try: verify(reopened,expected)
+            finally: reopened.Close(0)
+            print("PASS: notes, hyperlink, bookmark, comment, field, content control and list survived edits, Undo/Redo and reopen")
+            raise SystemExit(0)
         if "--preflight" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"Review jump passed","-Open","-ApplyOnly"],check=True,timeout=45)

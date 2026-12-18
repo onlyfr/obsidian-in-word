@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeBlockChanges,nativeCellChange,nativeMixedEdit,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
+import {protectedPreview,NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeBlockChanges,nativeCellChange,nativeMixedEdit,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
 import {BodyEditSession,SelectionMoved,type BodyJournal} from "../src/body/session";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
@@ -249,4 +249,17 @@ it("rejects protected anchors duplicated before their expected position",()=>{
  for (const draft of ["[B]\n\n"+original,"[B]\n\ntext\n\n[A]","[A]\n\ntext",original+"\n\n[B]"])
    expect(()=>nativeBlockChanges(blocks,original,draft)).toThrow();
  expect(nativeBlockChanges(blocks,original,"[A]\n\nnew\n\n[B]")).toEqual([{first:1,last:1,text:"new"}]);
+});
+
+it("keeps protected previews on one line and rejects changed or moved previews",()=>{
+ const a=protectedPreview("각주",1,"Note\x02\r\nbody");
+ const b=protectedPreview("필드",3,"Page 2");
+ expect(a).toBe("[Word 원본 각주 2] Note body");
+ expect(protectedPreview("변경 추적",0,"deleted")).toBe("[Word 원본 변경 추적 1]");
+ const blocks=[null,"각주",null,"필드",null].map(kind=>({kind,text:""}));
+ const original=["start",a,"middle",b,"end"].join("\n\n");
+ expect(nativeBlockChanges(blocks,original,original.replace("start","A").replace("end","B"))).toEqual([
+   {first:0,last:0,text:"A"},{first:4,last:4,text:"B"}]);
+ for(const draft of [original.replace("body","new"),original.replace(a,b),original.replace(a,""),original+"\n\n"+a])
+   expect(()=>nativeBlockChanges(blocks,original,draft)).toThrow();
 });
