@@ -43,6 +43,8 @@ If an object cannot make a safe round trip, the default is to **keep the entire 
 
 A protected paragraph might appear as `[Word 원본 각주 2] Example sentence`. The marker identifies a footnote in the second block of the selection. Keep the entire line unchanged, including its preview. In this mode, edits to neighboring paragraphs change plain text only. Edit the protected paragraph itself in Word. See [Word object handling](docs/object-model.md) (Korean).
 
+Paragraphs containing charts, SmartArt or embedded OLE objects stay in Word. A bookmark, comment or content control spanning several paragraphs appears as one marker, even if you select only the middle paragraph. Edit tables that overlap these ranges in Word.
+
 ## Fonts and callouts
 
 In **Settings → Options → Word fonts**, choose **Body font** and **Monospace (code)**. The defaults are the document font and Consolas. Inline code and fenced code blocks share the code font. Changes take effect the next time you apply.

@@ -24,6 +24,9 @@ python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --plugins
 python -u scripts/native-pane/check.py --long
 python -u scripts/native-pane/check.py --notes
+python -u scripts/native-pane/check.py --protected
+python -u scripts/native-pane/check.py --boundaries
+python -u scripts/native-pane/check.py --embeds
 ```
 
 - `--notes`는 임시 이미지와 합성 문장을 사용해 본문·표 안 이미지, 크기·정렬, 인라인 서식 왕복 및 원본 파일 삭제 후 재열기를 확인합니다.

@@ -143,6 +143,9 @@ with ExitStack() as cleanup:
           b.onclick=()=>{
             const v=document.querySelector('.cm-content').cmTile.root.view;
             const old=v.state.doc.toString();
+            if(old.includes("Chart here") && !old.includes("[Word 원본 삽입 개체")) return;
+            if(old.includes("Book start") && (!old.includes("Book start Book middle Book end") ||
+                !old.includes("Note start Note middle Note end") || !old.includes("Box start Box middle Box end"))) return;
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
             const text=old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
               old.replace('[1행 3열] Plain','[1행 3열] Revised').replace('[3행 3열] Plain','[3행 3열] Changed').replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
@@ -315,6 +318,115 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--embeds" in sys.argv:
+            from zipfile import ZipFile
+            from xml.etree import ElementTree as ET
+            payload=fixture/"payload.docx"
+            doc.Content.Text="Embedded content"
+            doc.SaveAs2(str(payload),FileFormat=16,AddToRecentFiles=False)
+            doc.Close(0)
+            doc=word.Documents.Add()
+            doc.Content.Text="First edit\rChart here\rEmbedded here\rLast edit"
+            base=fixture/"base.docx"
+            doc.SaveAs2(str(base),FileFormat=16,AddToRecentFiles=False)
+            doc.Close(0)
+            # Add a cached chart directly to the fixture so the test never starts Excel.
+            source=fixture/"chart.docx"
+            with ZipFile(base) as src, ZipFile(source,"w") as dst:
+                for name in src.namelist():
+                    data=src.read(name)
+                    if name=="word/document.xml":
+                        assert b"Chart here" in data
+                        data=data.replace(b"<w:t>Chart here",b"""<w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+                        <wp:extent cx="2000000" cy="1100000"/><wp:docPr id="300" name="Fixture"/>
+                        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                        <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="fixtureChart"/>
+                        </a:graphicData></a:graphic></wp:inline></w:drawing><w:t>Chart here""")
+                        data=data.replace(b"<w:t>Embedded here",b"""<w:object w:dxaOrig="720" w:dyaOrig="720">
+                        <v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="_x0000_i1025" style="width:36pt;height:36pt" o:ole="">
+                        <v:imagedata r:id="preview"/></v:shape>
+                        <o:OLEObject Type="Embed" ProgID="Word.Document.12" ShapeID="_x0000_i1025" DrawAspect="Icon" ObjectID="_1234567890" r:id="payload"/>
+                        </w:object><w:t>Embedded here""")
+                        assert b'fixtureChart' in data and b'ProgID' in data
+                    elif name=="word/_rels/document.xml.rels":
+                        data=data.replace(b"</Relationships>",b'<Relationship Id="fixtureChart" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="charts/chart1.xml"/><Relationship Id="payload" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="embeddings/content.docx"/><Relationship Id="preview" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/icon.png"/></Relationships>')
+                    elif name=="[Content_Types].xml":
+                        data=data.replace(b"</Types>",b'<Override PartName="/word/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/><Override PartName="/word/embeddings/content.docx" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/><Override PartName="/word/media/icon.png" ContentType="image/png"/></Types>')
+                    dst.writestr(name,data)
+                from base64 import b64decode
+                dst.write(payload,"word/embeddings/content.docx")
+                dst.writestr("word/media/icon.png",b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+                dst.writestr("word/charts/chart1.xml",b"""<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea>
+                    <c:pieChart><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numLit><c:ptCount val="2"/>
+                    <c:pt idx="0"><c:v>17</c:v></c:pt><c:pt idx="1"><c:v>42</c:v></c:pt>
+                    </c:numLit></c:val></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>""")
+            doc=word.Documents.Open(str(source),AddToRecentFiles=False)
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+            old=doc.Content.Text
+            doc.Content.Select()
+            subprocess.run([*pane,"[Word 원본 차트","-Blocks"],check=True,timeout=75)
+            expected=old.replace("First edit","Changed first").replace("Last edit","Changed last")
+            assert doc.Content.Text==expected and doc.InlineShapes.Count==2
+            assert doc.Undo() and doc.Content.Text==old
+            assert doc.Redo() and doc.Content.Text==expected
+            saved=fixture/"preserved.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            doc.Close(0)
+            with ZipFile(saved) as dst, ZipFile(source) as src:
+                def embedded(z):
+                    return z.read(next(n for n in z.namelist() if n.startswith("word/embeddings/")))
+                assert embedded(src)==embedded(dst)
+                chart=ET.fromstring(dst.read("word/charts/chart1.xml"))
+                assert [v.text for v in chart.findall(".//{*}pt/{*}v")]==["17","42"]
+            doc=word.Documents.Open(str(saved),ReadOnly=True,AddToRecentFiles=False)
+            assert doc.Content.Text==expected and doc.InlineShapes.Count==2
+            print("PASS: chart values and embedded Word payload survived edits, Undo/Redo and reopen")
+            raise SystemExit(0)
+        if "--boundaries" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+            doc.Content.Text="First edit\rBook start\rBook middle\rBook end\rNote start\rNote middle\rNote end\rBox start\rBox middle\rBox end\rDiagram\rLast edit"
+            def span(first,last):
+                return doc.Range(doc.Paragraphs(first).Range.Start,doc.Paragraphs(last).Range.End-1)
+            doc.Bookmarks.Add("Across",span(2,4))
+            doc.Comments.Add(span(5,7),"Keep scope")
+            doc.ContentControls.Add(0,span(8,10)).Title="Across box"
+            span(3,3).Font.Italic=True
+            for i,label in [(3,"책갈피"),(6,"메모"),(9,"콘텐츠 컨트롤")]:
+                span(i,i).Select()
+                subprocess.run([*pane,"[Word 원본 "+label],check=True,timeout=75)
+                print("PASS: middle paragraph",i)
+            pos=doc.Paragraphs(11).Range.Start
+            art=doc.InlineShapes.AddSmartArt(word.SmartArtLayouts(1),doc.Range(pos,pos))
+            art.SmartArt.AllNodes(1).TextFrame2.TextRange.Text="Keep diagram"
+            old=doc.Content.Text
+            doc.Content.Select()
+            subprocess.run([*pane,"[Word 원본 SmartArt","-Blocks"],check=True,timeout=60)
+            def verify(d,text):
+                assert d.Content.Text==text,ascii(d.Content.Text)
+                assert d.Bookmarks("Across").Range.Text=="Book start\rBook middle\rBook end"
+                assert d.Paragraphs(3).Range.Characters(1).Font.Italic
+                assert d.Comments(1).Scope.Text=="Note start\rNote middle\rNote end"
+                assert d.Comments(1).Range.Text=="Keep scope"
+                assert d.ContentControls(1).Title=="Across box"
+                assert "Box middle" in d.ContentControls(1).Range.Text
+                assert d.InlineShapes(1).SmartArt.AllNodes(1).TextFrame2.TextRange.Text=="Keep diagram"
+            expected=old.replace("First edit","Changed first").replace("Last edit","Changed last")
+            verify(doc,expected)
+            assert doc.Undo()
+            verify(doc,old)
+            assert doc.Redo()
+            verify(doc,expected)
+            saved=fixture/"boundaries.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            snapshot=fixture/"reopen.docx"
+            shutil.copyfile(saved,snapshot)
+            reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+            try: verify(reopened,expected)
+            finally: reopened.Close(0)
+            print("PASS: enclosing ranges, SmartArt, edits, Undo/Redo and reopen")
+            raise SystemExit(0)
         if "--protected" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)

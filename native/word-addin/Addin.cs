@@ -88,6 +88,32 @@ namespace ObsidianInWord.NativePane
         private Tuple<int,int>[] anchors;
         private string[] plainPieces;
         private string readId;
+        // Word may omit both ends of an enclosing range from selection XML.
+        private static List<Tuple<int,int,string>> Boundaries(object selection)
+        {
+            dynamic range=selection, doc=range.Document;
+            int start=range.Start, end=range.End;
+            var spans=new List<Tuple<int,int,string>>();
+            void Add(dynamic scope,string kind)
+            {
+                if(scope.StoryType!=1) return;
+                int left=scope.Start,right=scope.End;
+                if(left<end && right>start && left<right)
+                    spans.Add(Tuple.Create(left,right,kind));
+            }
+            foreach(dynamic bookmark in doc.Bookmarks)
+                if((string)bookmark.Name!="_GoBack") Add(bookmark.Range,"책갈피");
+            foreach(dynamic comment in doc.Comments) Add(comment.Scope,"메모");
+            foreach(dynamic control in doc.ContentControls) Add(control.Range,"콘텐츠 컨트롤");
+            return spans.OrderBy(b=>b.Item1).ThenByDescending(b=>b.Item2).ToList();
+        }
+
+        private static void RequireUnprotected(object range)
+        {
+            if(Boundaries(range).Count!=0)
+                throw new InvalidOperationException("Word 원본 범위 안에서는 변경할 수 없습니다. 범위를 다시 불러오세요.");
+        }
+
         // Classify only document content, never style definitions or unrelated package parts.
         private static string ProtectedKind(XElement body)
         {
@@ -99,10 +125,20 @@ namespace ObsidianInWord.NativePane
             if (names.Contains("footnoteReference")) return "각주";
             if (names.Contains("endnoteReference")) return "미주";
             if (names.Contains("hyperlink")) return "링크";
+            // Word wraps embedded OLE objects in an EMBED field.
+            if (names.Contains("object")) return "삽입 개체";
             if (names.Overlaps(new[]{"fldChar","fldSimple","instrText"})) return "필드";
             if (names.Contains("bookmarkStart") || names.Contains("bookmarkEnd")) return "책갈피";
             if (names.Contains("numPr")) return "목록";
-            if (names.Overlaps(new[]{"object","pict","sym","highlight","dstrike","vanish","vertAlign"})) return "특수 서식";
+            foreach(var data in body.Descendants(XName.Get("graphicData","http://schemas.openxmlformats.org/drawingml/2006/main")))
+            {
+                string uri=(string)data.Attribute("uri");
+                if(uri=="http://schemas.openxmlformats.org/drawingml/2006/picture") continue;
+                if(uri?.EndsWith("/chart",StringComparison.Ordinal)==true) return "차트";
+                if(uri?.EndsWith("/diagram",StringComparison.Ordinal)==true) return "SmartArt";
+                return "그리기 개체";
+            }
+            if (names.Overlaps(new[]{"pict","sym","highlight","dstrike","vanish","vertAlign"})) return "특수 서식";
             return null;
         }
 
@@ -131,6 +167,10 @@ namespace ObsidianInWord.NativePane
                 .ToDictionary(el=>(string)el.Attribute("Id"),el=>(string)el.Attribute("Target"));
             XNamespace wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
             body.Descendants().Attributes().Where(a=>a.Name==XName.Get("anchorId","http://schemas.microsoft.com/office/word/2010/wordml") || a.Name==wp14+"anchorId" || a.Name==wp14+"editId").Remove();
+            // Each WordOpenXML export allocates a new OLE ObjectID. Keep the
+            // relationship, payload and ProgID in the comparison.
+            body.Descendants(XName.Get("OLEObject","urn:schemas-microsoft-com:office:office"))
+                .Attributes("ObjectID").Remove();
             // Resolve package-local IDs: Word can renumber relationships on each export.
             XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
             foreach (var attr in body.DescendantsAndSelf().Attributes().Where(a=>a.Name.Namespace==r))
@@ -241,6 +281,7 @@ namespace ObsidianInWord.NativePane
                     if (!insertOnly && !empty && !ConfirmReplacement()) throw new InvalidOperationException("적용을 취소했습니다.");
                     if (range.Start!=directStart || range.End!=directEnd || SelectionMarkup((string)range.WordOpenXML)!=directXml)
                         throw new InvalidOperationException("원문이 바뀌었습니다. 다시 시도하세요.");
+                    RequireUnprotected((object)range);
                     int oldEnd=doc.Content.End;
                     var folds=new List<dynamic>();
                     int missing=InsertRich(window,range,change,folds);
@@ -301,6 +342,7 @@ namespace ObsidianInWord.NativePane
                     if(range.StoryType!=1 || target.Start<range.Start || target.End>range.End ||
                        SelectionMarkup((string)target.WordOpenXML)!=paragraphMarkup[index])
                         throw new InvalidOperationException("Word 대상 문단이 바뀌었습니다. 다시 읽으세요.");
+                    RequireUnprotected((object)target);
                     if(((string)target.Text ?? "").EndsWith("\r"))target.MoveEnd(1,-1);
                     ReplaceChangedText(target,(string)edit["text"]);
                     partial.Visible=false;
@@ -321,18 +363,24 @@ namespace ObsidianInWord.NativePane
                         if (!ConfirmReplacement()) throw new InvalidOperationException("적용을 취소했습니다.");
                         if (SelectionMarkup((string)range.WordOpenXML)!=current) throw new InvalidOperationException("원문이 바뀌었습니다.");
                     }
+                    var boundaries=Boundaries((object)range);
+                    if(boundaries.Count>0 && !change.ContainsKey("blocks"))
+                        throw new InvalidOperationException("Word 원본 범위를 다시 불러오세요.");
                     if (matchesApplied && change.ContainsKey("unchanged") && (bool)change["unchanged"])
                         throw new InvalidOperationException("변경한 내용이 없습니다.");
                     if(change.ContainsKey("blocks"))
                     {
                         var replacements=((System.Collections.IEnumerable)change["blocks"]).Cast<System.Collections.Generic.Dictionary<string,object>>().ToArray();
-                        int previous=-1;
+                        int previous=-1, boundaryIndex=0;
                         foreach(var item in replacements)
                         {
                             int first=(int)item["first"], last=(int)item["last"];
                             if(blocks==null || first<=previous || last<first || last>=blocks.Length ||
                                blocks.Skip(first).Take(last-first+1).Any(b=>b.Item3!=null))
                                 throw new InvalidOperationException("원본 문단 경계를 확인할 수 없습니다.");
+                            while(boundaryIndex<boundaries.Count && boundaries[boundaryIndex].Item2<=blocks[first].Item1) boundaryIndex++;
+                            if(boundaryIndex<boundaries.Count && boundaries[boundaryIndex].Item1<blocks[last].Item2)
+                                throw new InvalidOperationException("Word 원본 범위가 바뀌었습니다. 다시 불러오세요.");
                             previous=last;
                         }
                         dynamic recordBlocks=window.Application.UndoRecord;
@@ -426,6 +474,7 @@ namespace ObsidianInWord.NativePane
                     range.End != range.Tables[1].Range.End || (string)change["readId"] != readId)
                     throw new InvalidOperationException("선택 영역이나 표 원본이 바뀌었습니다. 표를 다시 읽으세요.");
                 if (SelectionMarkup((string)range.WordOpenXML) != originalXml) throw new InvalidOperationException("표의 내용이나 서식이 바뀌었습니다. 표를 다시 읽으세요.");
+                RequireUnprotected((object)range);
                 dynamic table = range.Tables[1];
                 var edits = ((System.Collections.IEnumerable)change["cells"]).Cast<System.Collections.Generic.Dictionary<string,object>>().ToList();
                 foreach (var edit in edits)
@@ -726,6 +775,8 @@ namespace ObsidianInWord.NativePane
                         blockMode=true;
                     }
                 }
+                var boundaries=Boundaries((object)range);
+                if(boundaries.Count>0) { wholeTable=false; blockMode=true; }
                 var shapePositions=new System.Collections.Generic.SortedSet<int>();
                 if(!wholeTable)
                 {
@@ -750,6 +801,24 @@ namespace ObsidianInWord.NativePane
                 {
                     var spans=new System.Collections.Generic.List<Tuple<int,int,string>>();
                     var snapshots=new List<string>();
+                    int boundaryIndex=0, coveredUntil=-1;
+                    // Join only when a scope crosses the break, never just for adjacency.
+                    bool Preserve(int left,int right,string fallback)
+                    {
+                        bool join=left<coveredUntil;
+                        string kind=join ? spans[spans.Count-1].Item3 : null;
+                        while(boundaryIndex<boundaries.Count && boundaries[boundaryIndex].Item1<right)
+                        {
+                            var scope=boundaries[boundaryIndex++];
+                            kind=kind ?? scope.Item3;
+                            coveredUntil=Math.Max(coveredUntil,scope.Item2);
+                        }
+                        kind=kind ?? fallback;
+                        if(kind==null) return false;
+                        if(join) spans[spans.Count-1]=Tuple.Create(spans[spans.Count-1].Item1,right,kind);
+                        else { spans.Add(Tuple.Create(left,right,kind)); snapshots.Add(null); }
+                        return true;
+                    }
                     int at=range.Start;
                     while(at<range.End)
                     {
@@ -758,10 +827,11 @@ namespace ObsidianInWord.NativePane
                         {
                             dynamic t=cursor.Tables[1].Range;
                             if(t.Start!=at || t.End>range.End)throw new InvalidOperationException("표 안을 읽으려면 표 전체를 선택하세요.");
-                            spans.Add(Tuple.Create(at,(int)t.End,"표"));snapshots.Add(null);at=t.End;continue;
+                            Preserve(at,(int)t.End,"표");at=t.End;continue;
                         }
                         int end=Math.Min((int)range.End,(int)cursor.Paragraphs[1].Range.End);
                         if(end<=at)throw new InvalidOperationException("문단 경계를 확인할 수 없습니다.");
+                        if(Preserve(at,end,null)) { at=end; continue; }
                         dynamic p=window.Document.Range(at,end);
                         string kind=shapePositions.GetViewBetween(at,end-1).Any() ? "부동 개체 문단" : null;
                         bool hasObjects=p.InlineShapes.Count>0 || p.OMaths.Count>0 || p.Fields.Count>0;
@@ -779,7 +849,7 @@ namespace ObsidianInWord.NativePane
 
                 }
                 string pictureAlt = null;
-                if (!wholeTable && range.InlineShapes.Count == 1)
+                if (!wholeTable && !blockMode && range.InlineShapes.Count == 1)
                 {
                     dynamic picture = range.InlineShapes[1];
                     if (picture.Type == 3 && range.Start == picture.Range.Start && range.End == picture.Range.End)
