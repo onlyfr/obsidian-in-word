@@ -1,0 +1,142 @@
+# Obsidian in Word
+
+[한국어](README.md) · **English**
+
+Edit a Word selection as Markdown in a task pane, or paste an Obsidian note into a blank document. The add-in runs inside **64-bit Microsoft Word for Windows**.
+
+## Install or update
+
+1. Open the latest successful `main` run under [Windows builds](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml). Download **Artifacts → windows-native**.
+2. Extract the download and the inner `obsidian-in-word-native.zip`. Keep the extracted package in a permanent folder.
+3. Close all Word windows. Open 64-bit PowerShell in the folder containing `register.ps1` and register the add-in for your Windows account.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\register.ps1
+```
+
+To update, close Word, extract the new package into the same folder and run the command again. To unregister, close Word and append `-Remove` to the command.
+
+## Open the editor and switch to English
+
+Open **Home → Markdown → 네이티브 편집기** in Word. The ribbon button has a Korean label. In the pane, go to **설정 → 옵션 → 화면 설정 → 언어** and select **English**. The default interface is Korean with a light theme. Some Word object markers and messages remain in Korean.
+
+## Edit a document
+
+**Starting with a blank document?** Paste your Markdown into the pane and click **Apply**. To add content to an existing document, click **Insert**. Word inserts at the cursor or at the end of the selection.
+
+**Editing existing text?** Select the range in Word, click **Load**, edit in the pane, then choose the action below. Check the result in Word and press **Ctrl+Z** there to undo.
+
+| Word selection | What to do in the pane |
+| --- | --- |
+| A paragraph or part of one | Edit text, emphasis, lists or equations, then click **Apply**. |
+| Text mixed with tables, shapes, footnotes or fields | Leave the Word markers and previews intact. Edit the surrounding plain paragraphs. Use **Apply one paragraph** for a single text change. |
+| A whole simple table | Edit the cells in the Markdown table and click **Apply**. |
+| A table with merged cells, nested tables or pictures | Select the entire outer table. Edit only the text after cell addresses such as `[2행 3열]` (row 2, column 3). You can update several cells together. |
+
+Each load or apply supports up to **200,000 UTF-16 code units**, including markup and line breaks. Pictures and equations can hit a data size limit sooner. Split large notes at headings and keep tables, equations and code blocks intact.
+
+Word asks for confirmation before replacing an ordinary selection you haven't loaded. If the selection or source changes, Word may ask again or stop the operation. Copy your draft before reloading.
+
+### How Word objects are preserved
+
+If an object cannot make a safe round trip, the default is to **keep the entire object in Word**. This also applies when only part of it can be converted. When a table appears alongside ordinary paragraphs, the pane represents it with a single marker. Select just the table to use the cell editor.
+
+A protected paragraph might appear as `[Word 원본 각주 2] Example sentence`. The marker identifies a footnote in the second block of the selection. Keep the entire line unchanged, including its preview. In this mode, edits to neighboring paragraphs change plain text only. Edit the protected paragraph itself in Word. See [Word object handling](docs/object-model.md) (Korean).
+
+## Fonts and callouts
+
+In **Settings → Options → Word fonts**, choose **Body font** and **Monospace (code)**. The defaults are the document font and Consolas. Inline code and fenced code blocks share the code font. Changes take effect the next time you apply.
+
+```markdown
+> [!check] Review
+> Check the calculation before submitting.
+```
+
+The add-in recognizes [Obsidian's 13 built-in callout types](https://help.obsidian.md/callouts) and their aliases. For example, `check` and `done` use the symbol and color for `success`. Custom types use the note style. Loading from Word may not recover the original callout syntax.
+
+## Attachments and text styles
+
+Choose one folder under **Settings → Options → Attachments → Choose folder**. The path is saved for your Windows account. The add-in looks for files by name directly inside that folder. It does not search subfolders or external paths.
+
+- `![[sample.png]]` uses the original size. `![[sample.png|center|550]]` requests a width of 550 pixels. Standalone images support `left`, `center` and `right`. Oversized images shrink to fit the page or a fixed-width cell.
+- In tables, escape the separator as in `![[sample.png\|40]]`. Word embeds the picture so the document can be opened without the source file.
+- PNG, JPEG, GIF, BMP and TIFF are supported. Missing or unsupported attachments keep their original notation.
+- Use `<u>underline</u>`, `<font color="#336699">text</font>`, `<mark style="background:#FFF088">highlight</mark>` and `<br>` in ordinary text. Colors use six-digit RGB values. Examples inside code stay literal.
+
+## Drafts and selections
+
+After you load text from Word, changes and the editor selection are saved locally. To restore a draft, open the saved document at the same path and load **the same source text at the same starting position**. Applying successfully or discarding the draft clears it. Drafts for unsaved documents last only for the current pane session.
+
+Use **Settings → Options → Drafts** to compare, copy or delete drafts. If you renamed a file or moved a paragraph, load the new range and copy the changes from the old draft. Autosave stops if another window updates the same draft first.
+
+For a plain paragraph, you can place the cursor in Word and click **Load**. The editor accounts for emphasis markers when positioning the cursor. Select an explicit range for paragraphs with objects.
+
+Word normally adjusts the selection to the new text length. You can keep editing ordinary text and apply again, including after undoing the previous change in Word. Reload tables and protected objects before further edits.
+
+## Before applying
+
+A review dialog appears only when the converter detects a potential issue. It checks for missing or unsupported `![[...]]` attachments and options, possibly unmatched `$` or `$$`, undefined footnote references, and Mermaid, Dataview or Excalidraw blocks that will appear as code.
+
+- Click a warning to cancel the operation and select the source location.
+- Choose **Cancel** or press **Esc** to leave Word unchanged.
+- Choose **Apply anyway** to proceed with supported content. Overwrite prompts and document change checks still apply.
+
+Counts refer to the source. The check cannot detect every TeX error or damaged image. Partial edits to protected objects and table cells use separate preservation checks.
+
+## Line breaks and equations
+
+In ordinary text, one Enter produces a manual line break in Word (Shift+Enter). Two start a new paragraph. Additional blank lines between paragraphs are preserved. You can also use `<br>`. In a list, Enter continues the list.
+
+Use `$x^2$` for inline math and `$$…$$` for display math. Display equations get their own paragraph even without surrounding blank lines. Place the cursor in an equation to preview it below the editor. Choose Word equations or image output under **Settings → Options → Equations**. See [Equation output and fonts](docs/unsupported-syntax.md) (Korean).
+
+## Obsidian note syntax
+
+| Input | Result in Word |
+| --- | --- |
+| `---` between blank lines | Horizontal rule |
+| `#topic` or `#course/probability` | Blue tag on a light background. Numeric tags such as `#123` stay plain. |
+| `Text^[More information]` | Automatically numbered Word footnote |
+| `[[Lecture#Overview\|Review]]` | A link labeled “Review” pointing to the heading in Obsidian |
+| `> [!note]- Title` followed by `> Body` | Initially collapsed outline heading. Use `+` to start expanded. |
+| `%%comment%%` or YAML front matter | Omitted from Word output |
+
+**Keep a separate copy of the source note.** Omitted content remains in the pane immediately after applying, but cannot be recovered by loading from Word. Front matter must start with `---` on the first line, contain a property key and end with `---` or `...`. An unclosed comment or a note with no printable text stops the operation.
+
+Folding applies to top-level callouts with a separate title and body. Applying a collapsed callout moves the Word cursor to the start of the applied range. Level 9 outline headings and an empty boundary heading may appear in Word's Navigation pane or a table of contents that includes all levels. Nested callouts and callouts in lists retain their colors and titles.
+
+## Links, footnotes and lists
+
+- `[[Lecture notes|Review]]` opens the note in Obsidian. Use **••• → Internal link** to wrap a selection. Opening the link requires Obsidian and a matching note in the current vault.
+- Write `Text[^1]` and define `[^1]: More information` on its own line. Definitions support single-line plain text. Each reference creates a separate Word footnote. Equations inside footnotes stop the conversion.
+- **••• → Numbered list** and **Bullet list** replace existing markers. Indent child items to nest them. Parent numbering resumes afterward. Choosing the same list type again removes its markers.
+
+When loading from Word, paragraphs with native footnotes, lists or hyperlinks may be protected to preserve the original.
+
+## Highlights and tasks
+
+- `==Important **text**==` adds yellow shading. Toggle it with **••• → Highlight**. For a custom color, use `<mark style="background:#b1ffff">text</mark>`.
+- `- [ ] Prepare` and `- [x] Done` become printable ☐ and ☑ symbols. Select lines and use **••• → Task list** to create tasks, then toggle their completion together.
+- On load, the selected code font helps identify inline code. If the body and code fonts match, the font alone cannot distinguish them.
+
+## Shortcuts and plugins
+
+| Action | Shortcut or menu |
+| --- | --- |
+| Toggle bold, italic or underline | **Ctrl+B**, **Ctrl+I**, **Ctrl+U** |
+| Strikethrough or inline math | Toolbar above the editor |
+| Headings, lists, quotes, code, highlights, display math, callouts, inline footnotes and comments | **•••** |
+| Find or replace in the draft | **Ctrl+F** or **Ctrl+H**. Supports regular expressions, case, whole words and replace all. Press **Esc** to close. |
+| Search commands, including undo, redo, settings, equation preview and enabled plugin commands | **Ctrl+P** or **Commands**. Use the arrow keys, **Enter** or **Esc**. |
+| Change language or light/dark theme | **Settings → Options → Appearance** |
+
+You can turn off **Show editing toolbar** and still use **Ctrl+P**.
+
+Install and enable LaTeX Suite under **Settings → Community plugins**. Use **Add snippets** to keep the default `mk` and `dm` triggers. **Check updates** compares installed versions with official releases. After updating a plugin, enable it again. Its settings are retained.
+
+Choose an enabled plugin under **Settings → Plugin settings**. Only plugins that provide a settings page can be selected. See [Snippets and backups](docs/plugin-compat.md) (Korean).
+
+## Development
+
+The following guides are in Korean. See [Build and test in Word](docs/native-word-transition.md), [Code structure](docs/implementation-plan.md) and the [Roadmap](docs/roadmap.md).
+
+This unofficial project is independent of Microsoft and Obsidian.
