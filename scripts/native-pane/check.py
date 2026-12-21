@@ -157,6 +157,29 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--hybrid-edit" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            document.getElementById("math-output").value="hybrid";
+            const long="\\boxed{"+"\\,x".repeat(41)+"+a}";
+            const source="Start $y$ middle $\\boxed{a}$ end";
+            view.dispatch({changes:{from:0,insert:source}});
+            for(const [label,from,to] of [
+              ["혼합 수정","middle","edited"],
+              ["본문 수정","\\boxed{a}","\\boxed{b}"],["보존 편집","$z$","$\\boxed{c}$"],
+              ["문단 삭제","$\\boxed{b}$","$w$"],
+              ["수식 수정","$\\boxed{c}$ edited $w$","$"+long+"$ edited $\\frac{a}{b}$"],
+              ["그림 출력","+a}","+b}"]]) {
+              const button=document.createElement("button");
+              button.textContent="시험 "+label;
+              button.onclick=()=>{
+                const old=view.state.doc.toString();
+                view.dispatch({changes:{from:0,to:old.length,insert:old.includes("$y$") && label==="수식 수정" ? old.replace("$y$","$z$") : old.replace(from,to)},userEvent:"input.type"});
+              };
+              document.body.prepend(button);
+            }
+            document.getElementById("status").textContent="Long input ready";
+            """,encoding="utf8")
         if "--preflight" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -686,6 +709,93 @@ with ExitStack() as cleanup:
             assert doc.Undo() and doc.Content.Text=="\r" and doc.Redo()
             verify_bullets()
             print("PASS: bullet and numbered lists with equations",mode)
+            raise SystemExit(0)
+        if "--hybrid-edit" in sys.argv:
+            def pane(*args):
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=60)
+            long=r"\boxed{"+r"\,x"*41+"+a}"
+            def verify(left,right,mid):
+                pictures=[(obj.Range.Start,obj.AlternativeText) for obj in doc.InlineShapes]
+                equations=[(eq.Range.Start,eq.Range.Text) for eq in doc.OMaths]
+                objects=sorted(pictures+equations)
+                assert len(objects)==2,(pictures,equations)
+                assert len(pictures)==sum(x.startswith(r"\boxed") for x in [left,right])
+                for (_,actual),expected in zip(objects,[left,right]):
+                    if expected.startswith(r"\boxed"):
+                        assert actual.startswith("owb:math:")
+                        if len(expected)>120:
+                            from urllib.parse import unquote
+                            from xml.etree.ElementTree import fromstring
+                            assert actual.endswith("…")
+                            key=actual.split(":",2)[2].split(" ")[0]
+                            parts=doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1")
+                            entries=json.loads(unquote(fromstring(parts.Item(1).XML).text))
+                            assert entries[key]["latex"]==expected
+                        else:
+                            assert actual.endswith(" "+expected),actual
+                    elif expected.startswith(r"\frac"):
+                        assert "<m:f>" in doc.OMaths(1).Range.WordOpenXML
+                    else:
+                        import unicodedata
+                        assert unicodedata.normalize("NFKC",actual)==expected,ascii(actual)
+                assert doc.Range(0,objects[0][0]).Text=="Start "
+                first_end=doc.OMaths(1).Range.End if not left.startswith("\\") else doc.InlineShapes(1).Range.End
+                assert doc.Range(first_end,objects[1][0]).Text==" "+mid+" ",ascii(doc.Content.Text)
+                assert doc.Content.Text.rstrip("\r").endswith(" end"),ascii(doc.Content.Text)
+                return pictures
+            def markdown(left,right,mid):
+                return "Start $"+left+"$ "+mid+" $"+right+"$ end"
+            def select():
+                doc.Paragraphs(1).Range.Select()
+            pane("Long input ready","-Open","-LongInput")
+            state=("y",r"\boxed{a}","middle")
+            for flag,after in [
+                ("-Mixed",("y",r"\boxed{a}","edited")),
+                ("-Equation",("z",r"\boxed{a}","edited")),
+                ("-EditText",("z",r"\boxed{b}","edited")),
+                ("-Blocks",(r"\boxed{c}",r"\boxed{b}","edited")),
+                ("-DeleteBlock",(r"\boxed{c}","w","edited")),
+                ("-Equation",(long,r"\frac{a}{b}","edited"))]:
+                print("Testing",flag,flush=True)
+                old=verify(*state)
+                select()
+                pane(markdown(*state),flag)
+                new=verify(*after)
+                if state[1]==after[1] and old and len(new)==1:
+                    assert old[0][1]==new[0][1]
+                assert doc.Undo()
+                verify(*state)
+                assert doc.Redo()
+                verify(*after)
+                state=after
+            # A second window must not discard the first pane or receive its changes.
+            first=doc.ActiveWindow
+            other=word.Documents.Add()
+            try:
+                other.Content.Text="Another document"
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(other.ActiveWindow.Hwnd),"-Open","-OpenOnly"],check=True,timeout=45)
+                first.Activate()
+                pane(markdown(*state),"-Existing")
+                verify(*state)
+                assert other.Content.Text=="Another document\r"
+            finally:
+                other.Close(0)
+            saved=fixture/"hybrid-edit.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            doc.Close(0)
+            doc=word.Documents.Open(str(saved),AddToRecentFiles=False)
+            verify(*state)
+            pane("-Open","-OpenOnly")
+            select()
+            pane(markdown(*state),"-Raster")
+            verify(long.replace("+a}","+b}"),state[1],state[2])
+            assert doc.Undo()
+            verify(*state)
+            assert doc.Redo()
+            verify(long.replace("+a}","+b}"),state[1],state[2])
+            print("PASS: hybrid text, native and fallback edits, type switches, Undo/Redo, reopen")
             raise SystemExit(0)
         if "--mixed-math-font" in sys.argv:
             from urllib.parse import unquote

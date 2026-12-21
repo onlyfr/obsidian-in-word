@@ -30,7 +30,19 @@ namespace ObsidianInWord.NativePane
             {
                 try
                 {
-                    if (Equals(existing.Window,(object)control.Context)) { existing.Visible=true; return; }
+                    if (Equals(existing.Window,(object)control.Context)) {
+                        // Word can reattach the pane after closing the last document.
+                        // The original Window RCW may now point at a deleted document.
+                        var editor=(EditorControl)existing.ContentControl;
+                        if (editor.OwnsDocument((object)control.Context)) {
+                            editor.OwnerWindow=(object)control.Context;
+                            existing.Visible=true;
+                            return;
+                        }
+                        panes.Remove(existing);
+                        existing.Delete();
+                        continue;
+                    }
                     if (existing.Window == null) panes.Remove(existing);
                 }
                 catch (COMException) { panes.Remove(existing); }
@@ -52,6 +64,11 @@ namespace ObsidianInWord.NativePane
     public sealed class EditorControl : UserControl
     {
         internal object OwnerWindow { private get; set; }
+        internal bool OwnsDocument(dynamic window)
+        {
+            try { return OwnerWindow!=null && Equals((object)((dynamic)OwnerWindow).Document,(object)window.Document); }
+            catch(COMException) { return false; }
+        }
         private bool started;
         private readonly Button read = new Button {Text="선택한 문단 읽기", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
         private readonly Button apply = new Button {Text="수정한 셀 적용", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
