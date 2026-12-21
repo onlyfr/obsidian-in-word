@@ -35,6 +35,8 @@ Open **Home → Markdown → 네이티브 편집기** in Word. The ribbon button
 
 Each load or apply supports up to **200,000 UTF-16 code units**, including markup and line breaks. Pictures and equations can hit a data size limit sooner. Split large notes at headings and keep tables, equations and code blocks intact.
 
+For 24 or more equations, the pane shows preparation and insertion separately. Repeated equations share one transfer. Word inserts equations individually when Track Changes is on or the add-in cannot match every placeholder, which can take longer.
+
 Word asks for confirmation before replacing an ordinary selection you haven't loaded. If the selection or source changes, Word may ask again or stop the operation. Copy your draft before reloading.
 
 ### How Word objects are preserved

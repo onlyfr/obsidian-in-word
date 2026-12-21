@@ -722,14 +722,30 @@ namespace ObsidianInWord.NativePane
                     (string)doc.Range(range.End,range.End+1).Text=="\r" &&
                     (string)doc.Range(range.End-1,range.End).Text!="\r" &&
                     ((string)change["html"]).TrimEnd().EndsWith("</p>",StringComparison.OrdinalIgnoreCase);
+                var items=((System.Collections.IEnumerable)change["objects"]).Cast<Dictionary<string,object>>().ToArray();
+                EquationBatch.ExpandReferences(items);
+                var equations=items.Where(item=>!string.IsNullOrEmpty((string)item["xml"])).ToArray();
+                string batch=null;
+                if(equations.Length>=24 && !doc.TrackRevisions && range.Tables.Count==0) {
+                    dynamic scratch=window.Application.Documents.Add(Visible:false);
+                    try {
+                        scratch.Range(0,0).InsertFile(file);
+                        dynamic imported=scratch.Range(0,scratch.Content.End-1);
+                        batch=EquationBatch.Prepare((string)imported.WordOpenXML,equations);
+                    } finally { scratch.Close(0); }
+                }
                 dynamic undo=window.Application.UndoRecord;
                 undo.StartCustomRecord("Markdown 전체 적용");
                 try
                 {
-                    range.InsertFile(file);
+                    if(batch==null) range.InsertFile(file);
+                    else {
+                        range.InsertXML(batch);
+                        items=items.Where(item=>string.IsNullOrEmpty((string)item["xml"])).ToArray();
+                    }
                     int nextMarker=start;
                     var locations=new List<Tuple<int,int,Dictionary<string,object>>>();
-                    foreach (var item in ((System.Collections.IEnumerable)change["objects"]).Cast<System.Collections.Generic.Dictionary<string,object>>())
+                    foreach (var item in items)
                     {
                         dynamic search=doc.Range(nextMarker,doc.Content.End-tail);
                         search.Find.ClearFormatting();

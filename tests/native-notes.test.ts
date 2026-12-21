@@ -180,3 +180,21 @@ it("keeps code literal and rejects duplicate definitions or math in continuation
  await expect(render("a[^x]\n\n[^x]: a\n    b\n[^x]: c")).rejects.toThrow("중복");
  await expect(render("a[^x]\n\n[^x]: a\n    $x$")).rejects.toThrow("각주 안");
 });
+
+it("sends each distinct equation once while keeping display math and attachments ordered",async()=>{
+ const source="Start ![[a.png]]\n\n"+Array(24).fill("a $x$ and $y$").join("\n")+"\n\n$$x$$\n\nEnd^[note]";
+ const {objects,html}=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
+ expect(objects).toHaveLength(51);
+ expect(objects.filter(o=>o.xml)).toHaveLength(3);
+ expect(objects[3]).toMatchObject({equationRef:objects[1].marker,xml:""});
+ expect(objects[49].xml).toContain("oMathPara");
+ expect(objects[50]).toMatchObject({footnote:"note"});
+ const positions=objects.map(o=>html.indexOf(o.marker));
+ expect(positions.every((p,i)=>p>=0 && (!i || p>positions[i-1]))).toBe(true);
+});
+
+it("keeps small equation plans self-contained",async()=>{
+ const {objects}=await renderNativeRich(Array(23).fill("$x$").join(" "),"hybrid",{sizePt:11,color:"#000000"});
+ expect(objects).toHaveLength(23);
+ expect(objects.every(o=>o.xml.includes("oMath"))).toBe(true);
+});

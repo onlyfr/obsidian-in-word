@@ -44,10 +44,23 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   });
   const images=await resolveMathImages(equations.filter(e=>e.img),sidecar,
     ()=>mathRasterizerFor(style),Date.now,mathAppearanceKey(style));
+  // Send one package per distinct equation across the WebView boundary.
+  const packages=new Map<string,string>();
+  const compact=equations.length>=24;
   let imageIndex=0;
   for(const span of equations) {
     const {marker,omml}=span;
     let xml:string;
+    const previous=compact && packages.get((span.display?"D":"I")+span.latex);
+    if(previous) {
+      if(!omml) imageIndex++;
+      const repeated={marker,xml:"",equationRef:previous};
+      objects.push(repeated);
+      markdown+=source.slice(start,span.start)+marker;
+      start=span.end;
+      continue;
+    }
+    if(compact) packages.set((span.display?"D":"I")+span.latex,marker);
     if(omml) xml=wrapPackage("<w:p>"+omml+"</w:p>");
     else {
       const result=images[imageIndex++];
@@ -66,6 +79,9 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     if (objects.some(item=>!indices.has(item.marker))) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
     objects.sort((a,b)=>indices.get(a.marker)!-indices.get(b.marker)!);
   }
+  // Word embeds the PNG in the media part. Reopening needs the source and
+  // rendering profile only, never a second copy of the image in custom XML.
+  if(compact) for(const [,entry] of sidecar.entries()) delete entry.png;
   return {html,objects,sidecar:Array.from(sidecar.entries()).length ? sidecarToXml(sidecar) : ""};
 }
 

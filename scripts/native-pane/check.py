@@ -251,7 +251,7 @@ with ExitStack() as cleanup:
             document.body.prepend(edit);
             document.getElementById("status").textContent="Long input ready";
             """,encoding="utf8")
-        if "--notes" in sys.argv or "--note-formats" in sys.argv:
+        if "--notes" in sys.argv or "--note-formats" in sys.argv or "--many-math" in sys.argv:
             images=fixture/"images"
             images.mkdir()
             shutil.copyfile(repo/"native/windows-host/ribbon/icon32.png",images/"sample.png")
@@ -267,6 +267,20 @@ with ExitStack() as cleanup:
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById('status').textContent='Long input ready';
             """,encoding="utf8")
+        if "--many-math" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            document.getElementById("math-output").value="MODE";
+            const rows=Array.from({length:COUNT},(_,i)=>
+              (i%40===0?'## Chapter '+i+'\n\n':'')+(i%5===0?'- ':'')+
+              'Line '+i+' **bold** $x_{'+(i%765)+'}^2$ after '+ 'word '.repeat(5));
+            const source=rows.join('\n\n')+'\n\n$$z^2$$\n\n'+
+              '| Head | Next |\n|---|---|\n| $x_{0}^2$ | cell |\n\n'+
+              'Before $x_{0}^2$\nNext + $x_{1}^2$ after^[Details]\n\n'+
+              '![[sample.png|center|80]]\n\n'.repeat(Math.ceil(COUNT/30))+'EndMarker';
+            view.dispatch({changes:{from:0,insert:source}});
+            document.getElementById('status').textContent='Long input ready';
+            """.replace("COUNT",str(int(os.getenv("OIW_COUNT","400")))).replace("MODE",os.getenv("OIW_MODE","hybrid")),encoding="utf8")
         if "--long" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -788,6 +802,48 @@ with ExitStack() as cleanup:
                 assert reopened.InlineShapes(1).AlternativeText.endswith("![[sample.png|center|80]]")
             finally: reopened.Close(0)
             print("PASS: embedded table and centered images, dimensions, native math, note styles, Undo/Redo")
+            raise SystemExit(0)
+        if "--many-math" in sys.argv:
+            import time
+            count=int(os.getenv("OIW_COUNT","400"))
+            mode=os.getenv("OIW_MODE","hybrid")
+            started=time.monotonic()
+            subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                            str(doc.ActiveWindow.Hwnd),"Long input ready","-Open","-LongInput"],check=True,timeout=260)
+            print(mode,count,"seconds incl. pane",round(time.monotonic()-started,2))
+            def verify(d):
+                text=d.Content.Text
+                print("counts",d.OMaths.Count,d.InlineShapes.Count,d.Paragraphs.Count)
+                assert text.count("Line ")==count and "EndMarker" in text and "OWBNATIVE" not in text
+                assert "\vNext +" in text,ascii(text[-180:])
+                assert d.OMaths.Count==(0 if mode=="images" else count+4)
+                assert d.InlineShapes.Count==(count+4 if mode=="images" else 0)+(count+29)//30
+                assert d.Tables.Count==1 and "cell" in d.Tables(1).Cell(2,2).Range.Text
+                assert d.Footnotes.Count==1 and "Details" in d.Footnotes(1).Range.Text
+                assert d.InlineShapes(d.InlineShapes.Count).AlternativeText.endswith("![[sample.png|center|80]]")
+                assert d.Paragraphs(2).Range.ParagraphFormat.Alignment!=1
+                assert d.Paragraphs(count+(count+39)//40+1).Range.ParagraphFormat.Alignment==1
+                assert d.Paragraphs(2).Range.ListFormat.ListType!=0
+                assert d.Paragraphs(3).Range.ListFormat.ListType==0
+                assert d.Paragraphs(2).Range.Words(3).Font.Bold
+                if mode=="images":
+                    assert d.InlineShapes(1).AlternativeText.startswith("owb:math:")
+                    assert d.InlineShapes(1).AlternativeText==d.Tables(1).Cell(2,1).Range.InlineShapes(1).AlternativeText
+                    assert d.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1").Count==1
+            verify(doc)
+            assert doc.Undo() and doc.Content.Text=="\r",ascii(doc.Content.Text[:60])
+            assert doc.Redo()
+            verify(doc)
+            saved=fixture/"many.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            doc.Close(0)
+            doc=word.Documents.Open(str(saved),AddToRecentFiles=False)
+            verify(doc)
+            if mode=="images":
+                doc.InlineShapes(1).Range.Select()
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(doc.ActiveWindow.Hwnd),"$x_{0}^2$","-Open"],check=True,timeout=60)
+            print("PASS: many equations, lists, Undo, Redo, reopen")
             raise SystemExit(0)
         if "--long" in sys.argv:
             subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),

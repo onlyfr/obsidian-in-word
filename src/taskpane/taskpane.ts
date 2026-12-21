@@ -264,7 +264,12 @@ if (nativeEditor) {
           richResult={reviewing:true};
           if (!await review.show(missing) || !current()) return cancelled();
           richResult=null;
+          const en=document.documentElement.lang==="en";
+          if(review.scan.equations.length>=24)
+            setStatus(en?"Preparing "+review.scan.equations.length+" equations…":"수식 "+review.scan.equations.length+"개 준비 중…");
           const output=await renderer.renderNativeRich(source,mode,appearance,fonts,review.scan);
+          if(current() && review.scan.equations.length>=24)
+            setStatus(en?"Inserting text and equations into Word…":"Word에 본문과 수식 삽입 중…");
           return current() ? {...output,readId,unchanged} : cancelled();
         };
         render().then(result=>{if(token===generation)richResult=result;})
