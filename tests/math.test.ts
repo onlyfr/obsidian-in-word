@@ -5,6 +5,18 @@ const r = String.raw;
 
 /** [input LaTeX, canonical LaTeX after a round trip through OMML] */
 const CORPUS: [string, string][] = [
+  [r`a~b`,r`a\ b`],
+  [r`\ulcorner P\urcorner\vdash Q`,r`\ulcorner P\urcorner\vdash Q`],
+  [r`A\models B\not\vdash C`,r`A\vDash B\nvdash C`],
+  [r`\left\ulcorner x\right\urcorner`,r`\left\ulcorner x \right\urcorner`],
+  [r`x\not\in A`, r`x\notin A`],
+  [r`x\not \equiv y`, r`x\nequiv y`],
+  [r`x\not=y`, r`x\neq y`],
+  [r`\lvert x\rvert+\lVert y\rVert`, r`|x|+\|y\|`],
+  [r`\left\lvert x\right\rvert`,r`\left| x \right|`],
+  [r`_nC_r`,r`{}_n^{}{C_r}`],
+  [r`^{14}_{6}C`,r`{}_6^{14}{C}`],
+  [r`\mathcal{L}_i+\mathcal A`,r`\mathcal{L}_i+\mathcal{A}`],
   [r`x`, r`x`],
   [r`a+b=c`, r`a+b=c`],
   [r`\frac{a}{b}`, r`\frac{a}{b}`],
@@ -92,4 +104,9 @@ it("preserves Word boxes with extra lines or visible edges", () => {
   expect(xml).toContain("<m:strikeBLTR/>");
   expect(ommlToLatex(xml.replace("<m:hideTop/>", ""))).toBeNull();
   expect(ommlToLatex(xml.replace("<m:hideTop/>", "<m:hideTop/><m:strikeH/>"))).toBeNull();
+});
+
+it("keeps unsupported variants on the picture path",()=>{
+ for(const value of [r`\not\alpha`, r`\not\inside`, r`\mathcal{a}`, r`\mathcal{X+Y}`, r`^2`])
+   expect(latexToOmml(value)).toBeNull();
 });

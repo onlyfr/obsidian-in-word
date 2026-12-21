@@ -29,8 +29,21 @@ const SYMBOLS: Record<string, string> = {
   subseteq: "⊆", supseteq: "⊇", cup: "∪", cap: "∩", setminus: "∖", forall: "∀", exists: "∃", neg: "¬", lnot: "¬",
   land: "∧", wedge: "∧", lor: "∨", vee: "∨", perp: "⊥", parallel: "∥", angle: "∠", triangle: "△", ldots: "…",
   dots: "…", cdots: "⋯", vdots: "⋮", ddots: "⋱", prime: "′", therefore: "∴", because: "∵", degree: "°",
+  vdash: "⊢", dashv: "⊣", vDash: "⊨", models: "⊨", Vdash: "⊩", Vvdash: "⊪",
+  nvdash: "⊬", nvDash: "⊭", nVdash: "⊮",
+  ulcorner: "⌜", urcorner: "⌝", llcorner: "⌞", lrcorner: "⌟",
+  nequiv: "≢", nsubseteq: "⊈", nsupseteq: "⊉", nmid: "∤", nparallel: "∦", nleq: "≰", ngeq: "≱",
+  nless: "≮", ngtr: "≯", nsim: "≁", ncong: "≇", nexists: "∄",
   Box: "□", mid: "∣", sharp: "♯", flat: "♭",
 };
+
+// Only combine relations with a known single-character negation.
+const NEGATED = new Map(Object.entries({
+  "⊢":"⊬", "⊨":"⊭", "⊩":"⊮",
+  "∈":"∉", "=":"≠", "≡":"≢", "⊆":"⊈", "⊇":"⊉", "∣":"∤", "∥":"∦",
+  "≤":"≰", "≥":"≱", "<":"≮", ">":"≯", "∼":"≁", "≅":"≇", "∃":"∄",
+}));
+const BARS:Record<string,string>={vert:"|",lvert:"|",rvert:"|",Vert:"‖",lVert:"‖",rVert:"‖"};
 
 const NARY: Record<string, string> = {
   sum: "∑", prod: "∏", coprod: "∐", int: "∫", iint: "∬", iiint: "∭", oint: "∮", oiint: "∯", bigcup: "⋃",
@@ -61,11 +74,13 @@ const SPACES: Record<string, string> = {
 
 const DELIMS: Record<string, string> = {
   "(": "(", ")": ")", "[": "[", "]": "]", "|": "|", "\\{": "{", "\\}": "}", "\\|": "‖", "\\langle": "⟨",
-  "\\rangle": "⟩", "\\lfloor": "⌊", "\\rfloor": "⌋", "\\lceil": "⌈", "\\rceil": "⌉", "\\vert": "|", "\\Vert": "‖",
+  "\\rangle": "⟩", "\\lfloor": "⌊", "\\rfloor": "⌋", "\\lceil": "⌈", "\\rceil": "⌉", ...Object.fromEntries(Object.entries(BARS).map(([name,char])=>["\\"+name,char])),
+  "\\ulcorner":"⌜", "\\urcorner":"⌝", "\\llcorner":"⌞", "\\lrcorner":"⌟",
   ".": "", "<": "⟨", ">": "⟩", "/": "/", "\\lbrace": "{", "\\rbrace": "}",
 };
 const DELIM_TO_LATEX: Record<string, string> = {
   "(": "(", ")": ")", "[": "[", "]": "]", "|": "|", "{": "\\{", "}": "\\}", "‖": "\\|", "⟨": "\\langle",
+  "⌜":"\\ulcorner", "⌝":"\\urcorner", "⌞":"\\llcorner", "⌟":"\\lrcorner",
   "⟩": "\\rangle", "⌊": "\\lfloor", "⌋": "\\rfloor", "⌈": "\\lceil", "⌉": "\\rceil", "": ".", "/": "/",
 };
 
@@ -154,13 +169,17 @@ function runToLatex(r: Element): Piece {
   const nor = flag(child(rPr, "nor"));
   const sty = valOf(child(rPr, "sty"));
   const scr = valOf(child(rPr, "scr"));
-  if (scr && scr !== "roman") unsupported("script " + scr);
+  if (scr && scr !== "roman" && scr !== "script") unsupported("script " + scr);
   let text = "";
   for (const c of kids(r)) {
     if (c.localName === "t") text += c.textContent ?? "";
     else if (c.localName !== "rPr") unsupported("run child " + c.localName);
   }
   if (!text) return { s: "", atomic: false };
+  if (scr === "script") {
+    if (nor || (sty && sty!=="p") || !/^[A-Z]+$/.test(text)) unsupported("script variant");
+    return { s: "\\mathcal{"+text+"}", atomic:true };
+  }
   if (nor) {
     if (/[\\^~]/.test(text)) unsupported("text with special chars");
     const esc = text.replace(/[{}$%&#_]/g, (c) => "\\" + c);
@@ -421,7 +440,7 @@ export function ommlToLatex(omml: string): MathLatex | null {
 // LaTeX -> OMML
 
 type MNode =
-  | { k: "ch"; c: string; sty?: "p" | "b" | "bi" | "nor" }
+  | { k: "ch"; c: string; sty?: "p" | "b" | "bi" | "nor" | "cal" }
   | { k: "x"; xml: string; nary?: boolean; func?: boolean };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -429,7 +448,8 @@ const RFONT = '<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/><
 const CTRL = `<m:ctrlPr>${RFONT}</m:ctrlPr>`;
 
 function runXml(text: string, sty?: string): string {
-  const pr = sty === "nor" ? "<m:rPr><m:nor/></m:rPr>" : sty ? `<m:rPr><m:sty m:val="${sty}"/></m:rPr>` : "";
+  const pr = sty === "cal" ? '<m:rPr><m:scr m:val="script"/><m:sty m:val="p"/></m:rPr>' :
+    sty === "nor" ? "<m:rPr><m:nor/></m:rPr>" : sty ? `<m:rPr><m:sty m:val="${sty}"/></m:rPr>` : "";
   const sp = /^\s|\s$/.test(text) ? ' xml:space="preserve"' : "";
   return `<m:r>${pr}${RFONT}<m:t${sp}>${esc(text)}</m:t></m:r>`;
 }
@@ -492,7 +512,8 @@ class Parser {
         const cmd = this.peekCmd();
         if (cmd === "\\" || cmd === "right" || cmd === "middle" || cmd === "end") return out;
       }
-      out.push(...this.term());
+      if (!out.length && (c === "_" || c === "^")) out.push(...this.preScripts(true));
+      else out.push(...this.term());
     }
   }
 
@@ -593,26 +614,30 @@ class Parser {
     if (c === "\\") return this.command();
     this.i++;
     if (c === "^" || c === "_" || c === "}" || c === "]" && false) return fail("unexpected " + c);
+    if (c === "~") return [{ k: "ch", c: "\u00a0" }];
     if (c === "-") return [{ k: "ch", c: "−" }];
     return [{ k: "ch", c }];
   }
 
-  private preScripts(): MNode[] {
-    let lo: MNode[] = [];
-    let hi: MNode[] = [];
+  private preScripts(requireBase=false): MNode[] {
+    let lo: MNode[] | undefined;
+    let hi: MNode[] | undefined;
     for (let n = 0; n < 2; n++) {
       this.ws();
       const c = this.s[this.i];
       if (c === "_") {
         this.i++;
+        if (lo) fail("double prescript");
         lo = this.operand();
       } else if (c === "^") {
         this.i++;
+        if (hi) fail("double prescript");
         hi = this.operand();
       }
     }
     const e = this.tail();
-    return [xnode(`<m:sPre><m:sPrePr>${CTRL}</m:sPrePr>${wrapE("sub", lo)}${wrapE("sup", hi)}${wrapE("e", e)}</m:sPre>`)];
+    if (requireBase && (!e.length || (!lo?.length && !hi?.length))) fail("missing prescript base");
+    return [xnode(`<m:sPre><m:sPrePr>${CTRL}</m:sPrePr>${wrapE("sub", lo ?? [])}${wrapE("sup", hi ?? [])}${wrapE("e", e)}</m:sPre>`)];
   }
 
   private expectChar(ch: string) {
@@ -707,8 +732,17 @@ class Parser {
     if (!m) return fail("bad command");
     const name = m[1];
     this.i += m[0].length;
+    if (Object.hasOwn(BARS,name)) return [{ k:"ch", c:BARS[name] }];
+    if (name === "not") {
+      this.ws();
+      const cmd=this.peekCmd();
+      const negated=NEGATED.get(cmd ? SYMBOLS[cmd] : this.s[this.i]);
+      if (!negated) return fail("unsupported negation");
+      this.i+=cmd ? cmd.length+1 : 1;
+      return [{k:"ch", c:negated}];
+    }
     if (name in SPACES) return SPACES[name] ? [{ k: "ch", c: SPACES[name] }] : [];
-    if (/^[{}$%&#_|]$/.test(name)) return [{ k: "ch", c: name }];
+    if (/^[{}$%&#_]$/.test(name)) return [{ k: "ch", c: name }];
     if (name === "|") return [{ k: "ch", c: "‖" }];
     if (name in SYMBOLS) return [{ k: "ch", c: SYMBOLS[name] }];
     if (name in NARY) {
@@ -882,6 +916,13 @@ class Parser {
       case "boldsymbol":
       case "bm":
         return this.styled("bi", false);
+      case "mathcal": {
+        const letters=this.operand();
+        return letters.map(n=>{
+          if (n.k!=="ch" || n.sty || !/^[A-Z]$/.test(n.c)) return fail("unsupported calligraphic operand");
+          return {...n,sty:"cal"};
+        });
+      }
       case "mathbb": {
         const g = this.operand();
         return g.map((n) => (n.k === "ch" && BB[n.c] ? { ...n, c: BB[n.c] } : n));

@@ -157,6 +157,25 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--omml-syntax" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            document.getElementById("math-output").value="hybrid";
+            if(!localStorage.getItem("fixture-syntax-loaded")) {
+              localStorage.setItem("fixture-syntax-loaded","1");
+              const source="Test $x\\not\\in A$ and $\\mathcal{L}_i$ and $\\lvert y\\rvert$ and $_nC_r$ and $\\ulcorner P\\urcorner\\vdash Q$ and $A\\models B$ end";
+              view.dispatch({changes:{from:0,insert:source}});
+              const button=document.createElement("button");
+              button.textContent="시험 수식 수정";
+              button.onclick=()=>{
+                const old=view.state.doc.toString();
+                const revised=old.replace("x\\notin","z\\notin").replace("\\mathcal{L}","\\mathcal{M}").replace("|y|","|w|").replace("C_r","C_k");
+                view.dispatch({changes:{from:0,to:old.length,insert:revised},userEvent:"input.type"});
+              };
+              document.body.prepend(button);
+              document.getElementById("status").textContent="Long input ready";
+            }
+            """,encoding="utf8")
         if "--hybrid-edit" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -709,6 +728,39 @@ with ExitStack() as cleanup:
             assert doc.Undo() and doc.Content.Text=="\r" and doc.Redo()
             verify_bullets()
             print("PASS: bullet and numbered lists with equations",mode)
+            raise SystemExit(0)
+        if "--omml-syntax" in sys.argv:
+            def pane(*args):
+                subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
+                                str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=60)
+            def verify(changed):
+                assert doc.InlineShapes.Count==0 and doc.OMaths.Count==6,ascii(doc.Content.Text)
+                from xml.etree.ElementTree import fromstring
+                xml=fromstring(doc.Content.WordOpenXML)
+                maths=xml.findall(".//{*}body//{*}oMath")
+                def value(eq):
+                    return "".join(t.text or "" for t in eq.findall(".//{*}t"))
+                assert [value(eq) for eq in maths]==(["z∉A","Mi","|w|","nCk"] if changed else ["x∉A","Li","|y|","nCr"])+["⌜P⌝⊢Q","A⊨B"],[ascii(value(eq)) for eq in maths]
+                assert "script" in maths[1].find(".//{*}scr").attrib.values()
+                assert maths[3].find(".//{*}sPre") is not None
+            pane("Long input ready","-Open","-LongInput")
+            verify(False)
+            doc.Paragraphs(1).Range.Select()
+            pane(r"Test $x\notin A$ and $\mathcal{L}_i$ and $|y|$ and ${}_n^{}{C_r}$ and $\ulcorner P\urcorner\vdash Q$ and $A\vDash B$ end","-Equation")
+            verify(True)
+            assert doc.Undo()
+            verify(False)
+            assert doc.Redo()
+            verify(True)
+            saved=fixture/"syntax.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            doc.Close(0)
+            doc=word.Documents.Open(str(saved),AddToRecentFiles=False)
+            verify(True)
+            pane("-Open","-OpenOnly")
+            doc.Paragraphs(1).Range.Select()
+            pane(r"Test $z\notin A$ and $\mathcal{M}_i$ and $|w|$ and ${}_n^{}{C_k}$ and $\ulcorner P\urcorner\vdash Q$ and $A\vDash B$ end")
+            print("PASS: editable negation, script, bars and prescripts, Undo/Redo, reopen")
             raise SystemExit(0)
         if "--hybrid-edit" in sys.argv:
             def pane(*args):

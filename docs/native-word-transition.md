@@ -30,10 +30,12 @@ python -u scripts/native-pane/check.py --embeds
 python -u scripts/native-pane/check.py --lists
 python -u scripts/native-pane/check.py --complex-scopes
 python -u scripts/native-pane/check.py --dense
+python -u scripts/native-pane/check.py --omml-syntax
 python -u scripts/native-pane/check.py --hybrid-edit
 python -u scripts/native-pane/check.py --many-math
 ```
 
+- `--omml-syntax`는 논리 기호, 필기체, 절댓값, 앞첨자를 Word 수식으로 삽입하고 편집·실행 취소·다시 실행·저장 후 재열기와 원문 복원을 확인합니다.
 - `--hybrid-edit`는 한 문단에 Word 수식과 자동으로 그림이 된 수식을 넣고 주변 글, 각 수식, 수식 형식을 변경합니다. 각 단계의 실행 취소와 다시 실행, 두 문서 간 전환, 저장 후 재열기, 긴 그림 수식의 원문 복원과 재편집을 검사합니다.
 - `--many-math`는 합성 수식, 표, 그림, 각주, 목록, 본문 줄바꿈과 표시 수식 정렬을 확인합니다. `OIW_COUNT`는 반복 행 수(기본 400), `OIW_MODE`는 `hybrid` 또는 `images`입니다. 수식은 행 수보다 4개 많습니다. 시간에는 작업창을 열고 적용 완료 표시를 확인하는 과정이 포함됩니다.
 - `--lists`는 실제 글머리표와 숫자 목록, 굵은 글씨와 숨겨진 책갈피를 검사합니다. `--complex-scopes`는 중첩 콘텐츠 컨트롤, 표를 감싸는 책갈피, 변경 추적을 함께 검사합니다.
