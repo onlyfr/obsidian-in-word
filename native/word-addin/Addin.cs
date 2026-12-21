@@ -744,7 +744,10 @@ namespace ObsidianInWord.NativePane
             {
                 // Word discards sizes matching its HTML heading defaults (e.g. H5 at 10pt).
                 // Use a CSS baseline outside all presets so inline sizes survive import.
-                const string headingBase="<style>h1,h2,h3,h4,h5,h6{font-size:8pt}</style>";
+                var fonts=change.TryGetValue("fonts",out var settings) ? settings as Dictionary<string,object> : null;
+                var mode=fonts?["style"] as string;
+                var styles=mode=="dedicated" ? new NoteStyles(fonts) : null;
+                string headingBase=styles?.Css ?? (mode=="document" ? "" : "<style>h1,h2,h3,h4,h5,h6{font-size:1pt}</style>");
                 File.WriteAllText(file,"<html><head><meta charset='utf-8'>"+headingBase+"</head><body>"+(string)change["html"]+"</body></html>",new System.Text.UTF8Encoding(true));
                 dynamic doc=window.Document;
                 Action saveSidecar=PlanSidecar(doc,(string)change["sidecar"]);
@@ -774,6 +777,7 @@ namespace ObsidianInWord.NativePane
                 undo.StartCustomRecord("Markdown 전체 적용");
                 try
                 {
+                    styles?.Ensure(doc);
                     if(batch==null) range.InsertFile(file);
                     else {
                         range.InsertXML(batch);

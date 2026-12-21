@@ -56,12 +56,21 @@
           </fieldset>
           <fieldset id="code-fonts" class="option-group" hidden>
             <legend>Word 글꼴</legend>
+            <label class="option-row" for="word-style">서식 방식<select id="word-style">
+              <option value="dedicated" selected>전용 스타일</option>
+              <option value="direct">직접 서식</option>
+              <option value="document">문서 스타일</option>
+            </select></label>
+            <p class="option-help" id="dedicated-help">이 문서에 이미 있는 OIW 스타일은 유지합니다. 만든 뒤에는 Word 스타일에서 수정하세요.</p>
+            <p class="option-help" id="document-help" hidden>본문과 제목은 현재 문서의 글꼴과 크기를 따릅니다.</p>
             <label class="option-row" for="body-font">기본 글꼴<select id="body-font"></select></label>
             <label class="option-row" for="body-size">본문 크기<select id="body-size">
               <option value="13">크게 (13pt)</option>
               <option value="11" selected>보통 (11pt)</option>
               <option value="9">작게 (9pt)</option>
+              <option value="custom">사용자 지정</option>
             </select></label>
+            <label class="option-row" for="body-custom" hidden>사용자 지정 (pt)<input id="body-custom" type="number" min="6" max="36" step="0.5" required value="11"></label>
             <label class="option-row" for="code-font">고정폭 글꼴(코드)<select id="code-font"></select></label>
           </fieldset>
           <fieldset id="attachments" class="option-group" hidden>

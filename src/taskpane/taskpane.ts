@@ -169,11 +169,33 @@ if (nativeEditor) {
   const bodyFont=document.getElementById("body-font") as HTMLSelectElement;
   const codeFont=document.getElementById("code-font") as HTMLSelectElement;
   const bodySize=document.getElementById("body-size") as HTMLSelectElement;
-  try {
-    const size=localStorage.getItem("oiw:body-size");
-    if(size && Array.from(bodySize.options).some(o=>o.value===size)) bodySize.value=size;
-  } catch { /* session only */ }
-  bodySize.onchange=()=>{try {localStorage.setItem("oiw:body-size",bodySize.value);} catch { /* session only */ }};
+  const styleMode=document.getElementById("word-style") as HTMLSelectElement;
+  const customSize=document.getElementById("body-custom") as HTMLInputElement;
+  const showFormatOptions=()=>{
+    const useDocument=styleMode.value==="document";
+    bodyFont.closest("label")!.hidden=bodySize.closest("label")!.hidden=useDocument;
+    customSize.closest("label")!.hidden=useDocument || bodySize.value!=="custom";
+    document.getElementById("document-help")!.hidden=!useDocument;
+    document.getElementById("dedicated-help")!.hidden=styleMode.value!=="dedicated";
+  };
+  for(const control of [styleMode,bodySize,customSize]) {
+    const key="oiw:"+control.id;
+    try {
+      const saved=localStorage.getItem(key);
+      if(saved && control instanceof HTMLSelectElement && Array.from(control.options).some(o=>o.value===saved))
+        control.value=saved;
+      if(saved && control===customSize) {
+        customSize.value=saved;
+        if(!customSize.validity.valid) customSize.value="11";
+      }
+    } catch { /* session only */ }
+    control.onchange=()=>{
+      showFormatOptions();
+      if(!control.reportValidity()) return;
+      try {localStorage.setItem(key,control.value);} catch { /* session only */ }
+    };
+  }
+  showFormatOptions();
   const wordFonts=()=>({body:bodyFont.value,code:codeFont.value || "Consolas"});
   const pickFolder=document.getElementById("pick-folder")!;
   const clearFolder=document.getElementById("clear-folder")!;
@@ -245,7 +267,12 @@ if (nativeEditor) {
         resumeReview=undefined;
         const draft=submitted;
         const mode=mathOutput.value==="images" ? "images" : "hybrid";
-        const fonts={...wordFonts(),sizePt:Number(bodySize.value)};
+        const style=styleMode.value;
+        const custom=style!=="document" && bodySize.value==="custom";
+        if(custom && !customSize.validity.valid)
+          throw new Error(document.documentElement.lang==="en"?"Enter a body size from 6 to 36 pt in half-point steps.":"본문 크기를 6~36pt 사이에서 0.5pt 단위로 입력하세요.");
+        const fonts={...wordFonts(),style,sizePt:custom ? customSize.valueAsNumber : Number(bodySize.value)};
+        if(style==="document") {fonts.body="";fonts.sizePt=11;}
         const appearance=mode==="images" ? nativeMathAppearance(appearanceSource(mathSource.value),mathAppearance,wordFont,fonts) : mathAppearance;
         const unchanged=draft.eq(syncedDoc);
         const current=()=>token===generation && draft===view.state.doc;
@@ -271,7 +298,7 @@ if (nativeEditor) {
           const output=await renderer.renderNativeRich(source,mode,appearance,fonts,review.scan);
           if(current() && review.scan.equations.length>=24)
             setStatus(en?"Inserting text and equations into Word…":"Word에 본문과 수식 삽입 중…");
-          return current() ? {...output,readId,unchanged} : cancelled();
+          return current() ? {...output,fonts,readId,unchanged} : cancelled();
         };
         render().then(result=>{if(token===generation)richResult=result;})
           .catch(e=>{if(token===generation)richResult={error:String(e)};});

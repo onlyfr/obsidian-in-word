@@ -274,7 +274,14 @@ with ExitStack() as cleanup:
               inline.value="Courier New";block.value="Arial";
               const size=document.getElementById("body-size");
               if(size.value!=="11") throw new Error("Unexpected default size");
-              size.value="SIZE_PT";
+              const mode=document.getElementById("word-style");
+              if(mode.value!=="dedicated") throw new Error("Unexpected default style");
+              mode.value="STYLE_MODE";
+              mode.dispatchEvent(new Event("change"));
+              const custom=document.getElementById("body-custom");
+              size.value=["9","11","13"].includes("SIZE_PT")?"SIZE_PT":"custom";
+              custom.value="SIZE_PT";
+              custom.dispatchEvent(new Event("change"));
               size.dispatchEvent(new Event("change"));
               if(localStorage.getItem("oiw:body-size")!==size.value) throw new Error("Size not stored");
               const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -288,7 +295,7 @@ with ExitStack() as cleanup:
               view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished\n\nFirstLine\nSecondLine\n\nNextParagraph\n\nSee [[Lesson|Details]] here[^n]. Again[^n] and again[^n].\n\n3. ParentOne\n   1. NestedOne\n   2. NestedTwo\n4. ParentTwo\n\n# TitleOne\n\n## TitleTwo\n\n### TitleThree\n\n#### TitleFour\n\n##### TitleFive\n\n###### TitleSix\n\n[^n]: Example note\n    Next line\n\n    Another paragraph"}});
               document.getElementById("status").textContent="Long input ready";
             },50);
-            """.replace("SIZE_PT",os.getenv("OIW_SIZE","11")),encoding="utf8")
+            """.replace("SIZE_PT",os.getenv("OIW_SIZE","11")).replace("STYLE_MODE",os.getenv("OIW_STYLE","dedicated")),encoding="utf8")
         if "--actions" in sys.argv:
             (editor/"fixture-edit.mjs").write_text("""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -893,6 +900,11 @@ with ExitStack() as cleanup:
             print("PASS: isolated display equations and unchanged adjacent text",mode)
             raise SystemExit(0)
         if "--styles" in sys.argv:
+            style=os.getenv("OIW_STYLE","dedicated")
+            if style=="document":
+                doc.Styles(-1).Font.Size=15
+                doc.Styles(-1).Font.Name="Verdana"
+                doc.Styles(-2).Font.Size=26
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=60)
             def locate_style(text):
@@ -902,10 +914,17 @@ with ExitStack() as cleanup:
             print(ascii(doc.Content.Text),locate_style("InlineCode").Font.Name,locate_style("BlockCode").Font.Name)
             assert locate_style("InlineCode").Font.Name=="Courier New"
             assert locate_style("BlockCode").Font.Name=="Courier New"
-            assert locate_style("Text").Font.Name=="Arial"
+            assert locate_style("Text").Font.Name==("Verdana" if style=="document" else "Arial")
+            if style=="document":
+                assert locate_style("Text").Font.Size==15
+                assert locate_style("TitleOne").Font.Size==26
+                assert locate_style("TitleOne").Paragraphs(1).Style.NameLocal==doc.Styles(-2).NameLocal
+                assert doc.Undo() and doc.Redo() and locate_style("Text").Font.Size==15
+                print("PASS: Document Normal and Heading 1, code and Undo/Redo")
+                raise SystemExit(0)
             assert "FirstLine\vSecondLine\rNextParagraph" in doc.Content.Text
             def verify_notes(d):
-                base=int(os.getenv("OIW_SIZE","11"))
+                base=float(os.getenv("OIW_SIZE","11"))
                 sizes=[]
                 for label in ("Text","TitleOne","TitleTwo","TitleThree","TitleFour","TitleFive","TitleSix","InlineCode","BlockCode","ParentOne"):
                     r=d.Content
@@ -913,6 +932,11 @@ with ExitStack() as cleanup:
                     if label.startswith("Title"):
                         assert r.ParagraphFormat.OutlineLevel==len(sizes)
                     sizes.append(r.Font.Size)
+                if style=="dedicated":
+                    for label,name in [("Text","Body"),("TitleOne","Heading 1"),("InlineCode","Code"),("BlockCode","Code Block"),("Confirmed","Callout")]:
+                        r=d.Content
+                        assert r.Find.Execute(label)
+                        assert r.Style.NameLocal=="OIW "+name,(label,r.Style.NameLocal)
                 print("Body, headings, code, list",sizes)
                 assert sizes==[base+i for i in (0,9,6,4,2,1,0,0,0,0)]
                 assert d.Footnotes.Count==1
@@ -946,6 +970,12 @@ with ExitStack() as cleanup:
             try:
                 reopened.Fields.Update()
                 verify_notes(reopened)
+                if style=="dedicated":
+                    reopened.Styles("OIW Body").Font.Size=18
+                    for text in ("Text","InlineCode","BlockCode","ParentOne","Confirmed"):
+                        r=reopened.Content
+                        assert r.Find.Execute(text)
+                        assert r.Font.Size==18,(text,r.Font.Size)
             finally: reopened.Close(0)
             print("PASS: line breaks, native footnotes, links, nested numbering, fonts and callouts")
             raise SystemExit(0)
@@ -961,6 +991,12 @@ with ExitStack() as cleanup:
                     if doc.Content.Text.count(expected)==count: break
                     time.sleep(.1)
                 assert doc.Content.Text.count(expected)==count,repr(doc.Content.Text)
+                if flag=="-ApplyOnly":
+                    doc.Styles("OIW Body").Font.Size=17
+                assert doc.Range(0,1).Font.Size==17
+                if flag=="-InsertOnly":
+                    second=doc.Content.Text.rindex(expected)
+                    assert doc.Range(second,second+1).Font.Size==17
             assert doc.Undo() and doc.Content.Text.count(expected)==1
             import win32gui,win32con
             doc.Content.Text="External change"
@@ -1046,10 +1082,12 @@ with ExitStack() as cleanup:
                     assert d.InlineShapes(1).AlternativeText==d.Tables(1).Cell(2,1).Range.InlineShapes(1).AlternativeText
                     assert d.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1").Count==1
                 assert metrics(d.Styles(-1).Font)==expected
+                assert d.Paragraphs(1).Style.NameLocal=="OIW Heading 2"
+                assert d.Paragraphs(1).Range.Characters(1).Font.Size==17
                 for label in ("한글 문장 123 text","Callout","Line 1 "):
                     r=d.Content
                     assert r.Find.Execute(label)
-                    assert r.Style.NameLocal==d.Styles(-1).NameLocal,(label,r.Style.NameLocal)
+                    assert r.Style.NameLocal==("OIW Callout" if label=="Callout" else "OIW Body"),(label,r.Style.NameLocal)
                     assert metrics(r.Font)==(expected[0],11,*expected[2:]),(label,metrics(r.Font),expected)
             verify(doc)
             assert doc.Undo() and doc.Content.Text=="\r",ascii(doc.Content.Text[:60])

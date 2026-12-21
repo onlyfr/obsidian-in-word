@@ -209,7 +209,7 @@ it("uses Word Normal on generated native paragraphs, including the fast path",as
  }
 });
 
-it.each([9,11,13])("sizes Word paragraphs and six heading levels from %ipt",async sizePt=>{
+it.each([6,9,11,12.5,13,36])("sizes Word paragraphs and six heading levels from %ipt",async sizePt=>{
  const fonts={body:"",code:"Consolas",sizePt};
  const headings=Array.from({length:6},(_,i)=>"#".repeat(i+1)+" Heading");
  for(const source of ["Plain",["Body",...headings,"- List","| A | B |\n|---|---|\n| a | b |"].join("\n\n")]) {
@@ -219,4 +219,22 @@ it.each([9,11,13])("sizes Word paragraphs and six heading levels from %ipt",asyn
    if(source!=="Plain") [9,6,4,2,1,0].forEach((n,i)=>
      expect(doc.querySelector<HTMLElement>("h"+(i+1))?.style.fontSize).toBe((sizePt+n)+"pt"));
  }
+});
+
+it("maps dedicated paragraphs and code to Word styles without inline font overrides",async()=>{
+ const fonts={body:"Arial",code:"Consolas",sizePt:12.5,style:"dedicated"};
+ const source="# Header\n\nText **bold** `inline`\n\n- List\n\n> Quote\n\n> [!tip] Tip\n\n~~~\ncode\n  indent\n~~~";
+ const {html}=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"},fonts);
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ for(const selector of ["p.OiwHeading1","p.OiwBody strong","li.OiwBody","span.OiwCode","p.OiwQuote","p.OiwCallout","p.OiwCodeBlock br"])
+   expect(doc.querySelector(selector),selector).toBeTruthy();
+ expect(html).not.toMatch(/font-(size|family)/);
+ expect((await renderNativeRich("Plain","hybrid",{sizePt:11,color:"#000000"},{...fonts,body:""})).html).toContain("OiwBody");
+});
+
+it("leaves document body and headings to the built-in styles",async()=>{
+ const {html}=await renderNativeRich("# Title\n\nBody","hybrid",{sizePt:11,color:"#000000"},{body:"Arial",code:"Consolas",style:"document"});
+ expect(html).toContain("<h1>");
+ expect(html).toContain('class="MsoNormal"');
+ expect(html).not.toMatch(/font-(size|family)|OiwBody/);
 });

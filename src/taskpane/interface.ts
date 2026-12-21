@@ -1,5 +1,13 @@
 const english:Record<string,string> = {
   "Word 글꼴":"Word fonts",
+  "서식 방식":"Formatting",
+  "전용 스타일":"Dedicated styles",
+  "직접 서식":"Direct formatting",
+  "문서 스타일":"Document styles",
+  "이 문서에 이미 있는 OIW 스타일은 유지합니다. 만든 뒤에는 Word 스타일에서 수정하세요.":"Existing OIW styles are preserved. Edit them in Word after creation.",
+  "본문과 제목은 현재 문서의 글꼴과 크기를 따릅니다.":"Body and headings use this document’s fonts and sizes.",
+  "사용자 지정 (pt)":"Custom size (pt)",
+  "사용자 지정":"Custom",
   "기본 글꼴":"Body font",
   "본문 크기":"Body size",
   "크게 (13pt)":"Large (13pt)",

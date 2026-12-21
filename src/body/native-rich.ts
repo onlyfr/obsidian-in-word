@@ -85,7 +85,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   return {html,objects,sidecar:Array.from(sidecar.entries()).length ? sidecarToXml(sidecar) : ""};
 }
 
-const defaultFonts:{body:string;code:string;sizePt?:number}={body:"",code:"Consolas"};
+const defaultFonts:{body:string;code:string;sizePt?:number;style?:string}={body:"",code:"Consolas"};
 const callouts=[
   ["note","✎","#275DB0","#EAF2FF"],
   ["abstract summary tldr","≡","#126881","#E3F6FA"],
@@ -168,18 +168,22 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     objects.push(note);
     return marker;
   });
-  const size=fonts.sizePt===9 || fonts.sizePt===13 ? fonts.sizePt : 11;
+  const dedicated=fonts.style==="dedicated", useDocument=fonts.style==="document";
+  const pt=fonts.sizePt ?? 11;
+  const size=pt>=6 && pt<=36 && Number.isInteger(pt*2) ? pt : 11;
   if (!display.size && !fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) {
     // Avoid a DOM round trip for long notes containing only normal paragraphs.
     if(!/<(?!p class="MsoNormal">|\/p>|br>)/.test(html))
-      return html.replaceAll('<p class="MsoNormal">','<p class="MsoNormal" style="font-size: '+size+'pt;">');
+      return useDocument ? html : dedicated ? html.replaceAll('<p class="MsoNormal">','<p class="OiwBody">') :
+        html.replaceAll('<p class="MsoNormal">' ,'<p class="MsoNormal" style="font-size: '+size+'pt;">');
   }
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
   for (const code of doc.querySelectorAll("code")) {
     const pre=code.closest("pre");
+    if(dedicated && !code.closest("table")) continue;
     code.style.fontFamily=JSON.stringify(fonts.code);
     // Word gives <code> its own 12pt web default even inside a sized paragraph.
-    code.style.fontSize=size+"pt";
+    if(!useDocument) code.style.fontSize=size+"pt";
     if (pre) pre.style.fontFamily=code.style.fontFamily;
   }
   for (const quote of doc.querySelectorAll("blockquote")) {
@@ -213,6 +217,7 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
       };
       head.prepend(flag(fold));
       head.style.color=color;
+      if(dedicated) head.className="OiwCallout";
       quote.before(head);
       const stop=doc.createElement("p");
       stop.textContent=flag("end");
@@ -230,9 +235,38 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     // Word imports unclassified paragraphs as Normal (Web). Include paragraphs
     // created by splitting display objects and folding callouts, but keep named styles.
     for (const p of doc.querySelectorAll("p:not([class])")) p.className="MsoNormal";
+    if(dedicated) {
+      // Word assigns its built-in HTML styles to pre, code and h1–h6 even with a class.
+      for(const code of doc.querySelectorAll("code")) {
+        if(code.closest("table")) continue;
+        const pre=code.closest("pre");
+        const target=doc.createElement(pre?"p":"span");
+        target.className=pre?"OiwCodeBlock":"OiwCode";
+        if(pre) {
+          const lines=(code.textContent ?? "").replace(/\n$/,"").split("\n");
+          for(const [i,line] of lines.entries()) {
+            if(i) target.append(doc.createElement("br"));
+            target.append(line.replace(/\t/g,"    ").replace(/^ +| {2,}/g,m=>"\u00a0".repeat(m.length)));
+          }
+        } else target.append(...code.childNodes);
+        (pre ?? code).replaceWith(target);
+      }
+    }
     const offsets=[9,6,4,2,1,0];
     for(const block of doc.querySelectorAll<HTMLElement>("p,li,td,th,pre,h1,h2,h3,h4,h5,h6")) {
       const heading=block.tagName.startsWith("H");
+      if(useDocument) continue;
+      if(dedicated && !block.closest("table")) {
+        if(heading) {
+          const p=doc.createElement("p");
+          p.className="OiwHeading"+block.tagName[1];
+          p.append(...block.childNodes);
+          block.replaceWith(p);
+        } else if(block.className==="MsoNormal" || block.className==="MsoListParagraph") {
+          block.className=block.closest("blockquote") ? (block.style.borderLeft ? "OiwCallout" : "OiwQuote") : "OiwBody";
+        }
+        continue;
+      }
       const offset=heading ? offsets[Number(block.tagName[1])-1] : 0;
       // Preserve the compact rule separator and the dedicated code face.
       if(!block.style.fontSize) block.style.fontSize=(size+offset)+"pt";

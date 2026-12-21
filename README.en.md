@@ -49,7 +49,15 @@ Paragraphs containing charts, SmartArt or embedded OLE objects stay in Word. A b
 
 ## Fonts and callouts
 
-In **Settings → Options → Word fonts**, choose **Body font** and **Monospace (code)**. The defaults are the document font and Consolas. Inline code and fenced code blocks share the code font. Changes take effect the next time you apply. Choose **Body size** from Large (13pt), Medium (11pt, default), or Small (9pt). Heading levels 1–6 add 9, 6, 4, 2, 1, and 0 points to the body size, respectively. Lists and code use the body size.
+Choose **Settings → Options → Word fonts → Formatting** for new insertions and full Markdown conversions.
+
+| Mode | Behavior |
+| --- | --- |
+| Dedicated styles (default) | Creates or reuses `OIW Body`, `OIW Heading 1` through `6`, `OIW Quote`, `OIW Callout`, `OIW Code` and `OIW Code Block`. Edit `OIW Body` in Word to update body text and lists together. Existing styles keep your edits. |
+| Direct formatting | Applies your chosen font and size to the converted range on each conversion. |
+| Document styles | Uses the current document’s Normal and heading styles, including their fonts and sizes. |
+
+When creating dedicated styles or applying direct formatting, **Body size** offers Large (13pt), Medium (11pt, default), Small (9pt), and Custom (6–36pt in half-point steps). Heading levels 1–6 initially add 9, 6, 4, 2, 1, and 0 points. Body text defaults to the document font. Inline and fenced code default to Consolas. Table cells skip dedicated styles to keep simple cells editable.
 
 Character spacing follows the document’s **Normal** style. Word’s **Condensed** value specifies how much space to subtract. Reducing it from 1 pt to 0.25 pt makes the text wider.
 
