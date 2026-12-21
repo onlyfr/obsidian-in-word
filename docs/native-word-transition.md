@@ -50,3 +50,15 @@ ZIP으로도 검사하려면 먼저 `$env:OIW_NATIVE_PACKAGE`에 압축을 푼 `
 Word가 설치된 새 Windows 계정에서 최초 등록, 리본 표시, 편집 및 저장, Word 재시작, 등록 해제를 순서대로 확인합니다. 이 검사는 별도 환경 준비 전까지 보류합니다.
 
 [검사 스크립트](../scripts/native-pane/check.py) · [날짜별 시험 기록](testing/README.md)
+
+## Pandoc으로 수식 비교
+
+개발 환경에 Python 3, 프로젝트의 Node 의존성, Pandoc이 있을 때 저장소 루트에서 실행한다. Pandoc이 PATH에 없으면 환경 변수 `PANDOC`에 실행 파일 경로를 지정한다. Word 추가 기능에는 Pandoc을 설치할 필요가 없다.
+
+```powershell
+python scripts/bench/pandoc.py "sample.md"
+```
+
+작업창의 사전 검사가 찾은 수식을 인라인·블록 구분과 함께 양쪽 변환기에 넣는다. Pandoc에는 수식 노드만 전달하고 DOCX를 메모리에서 검사한다. 결과는 두 변환기 모두 성공, Pandoc만 성공, 자체 변환기만 성공, 양쪽 모두 미지원으로 나눠 출현 횟수와 중복 제거 건수를 출력한다. 문법별 출현 횟수는 중복될 수 있다.
+
+이 비교는 OMML 생성 여부를 측정한다. 수식의 시각적 일치, 의미 보존, Word 재편집 가능성은 실제 Word에서 별도로 확인한다. 두 경로가 같은 사전 검사를 사용하므로 Markdown 단계에서 빠진 수식도 별도로 검사한다.
