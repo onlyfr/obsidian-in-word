@@ -1,0 +1,493 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "BlockEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "first": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "last": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "text": {
+          "type": "string"
+        },
+        "remove": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "first",
+        "last",
+        "text"
+      ]
+    },
+    "CellEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "column": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "oldText": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "xml": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "row",
+        "column",
+        "oldText",
+        "text"
+      ]
+    },
+    "RunEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "strike": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "bold",
+        "italic",
+        "strike",
+        "code"
+      ]
+    },
+    "RenderFonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string"
+        },
+        "sizePt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "body",
+        "code",
+        "style",
+        "sizePt"
+      ]
+    },
+    "RenderItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "marker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "xml": {
+          "type": "string"
+        },
+        "equationRef": {
+          "type": "string"
+        },
+        "fold": {
+          "type": "string"
+        },
+        "footnote": {
+          "type": "string"
+        },
+        "noteRef": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "align": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "height": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "marker",
+        "xml"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "xml": {
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "equationRef"
+          ],
+          "properties": {
+            "xml": {
+              "const": ""
+            }
+          }
+        },
+        {
+          "required": [
+            "fold"
+          ],
+          "properties": {
+            "xml": {
+              "const": ""
+            }
+          }
+        },
+        {
+          "required": [
+            "footnote"
+          ],
+          "properties": {
+            "xml": {
+              "const": ""
+            }
+          }
+        },
+        {
+          "required": [
+            "noteRef"
+          ],
+          "properties": {
+            "xml": {
+              "const": ""
+            }
+          }
+        },
+        {
+          "required": [
+            "file"
+          ],
+          "properties": {
+            "xml": {
+              "const": ""
+            }
+          }
+        }
+      ],
+      "dependentRequired": {
+        "file": [
+          "source",
+          "align",
+          "width",
+          "height"
+        ]
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "partial"
+        },
+        "readId": {
+          "type": "string"
+        },
+        "partial": {
+          "$ref": "#/$defs/BlockEdit"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId",
+        "partial"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "blocks"
+        },
+        "readId": {
+          "type": "string"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlockEdit"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId",
+        "blocks"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "mixed"
+        },
+        "readId": {
+          "type": "string"
+        },
+        "pieces": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId",
+        "pieces"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "cells"
+        },
+        "readId": {
+          "type": "string"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellEdit"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId",
+        "cells"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "runs"
+        },
+        "readId": {
+          "type": "string"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/RunEdit"
+            }
+          }
+        },
+        "body": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "caret": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "unchanged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId",
+        "paragraphs",
+        "body",
+        "code",
+        "unchanged"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "rich"
+        },
+        "readId": {
+          "type": "string"
+        },
+        "fonts": {
+          "$ref": "#/$defs/RenderFonts"
+        },
+        "html": {
+          "type": "string"
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RenderItem"
+          }
+        },
+        "sidecar": {
+          "type": "string"
+        },
+        "unchanged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId",
+        "fonts",
+        "html",
+        "objects",
+        "sidecar",
+        "unchanged"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "files"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "files"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "review"
+        },
+        "open": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "open"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "error"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "error"
+      ]
+    }
+  ]
+}

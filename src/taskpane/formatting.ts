@@ -1,32 +1,33 @@
+import {ui,type MessageKey} from "./interface";
 import {EditorSelection,EditorState,StateEffect} from "@codemirror/state";
 import {EditorView,keymap} from "@codemirror/view";
 import {isolateHistory} from "@codemirror/commands";
 
-const tools:[string,string,string,string|null,string?][]=[
-  ["B","굵게","Bold","**"],
-  ["I","기울임","Italic","*"],
-  ["U","밑줄","Underline","<u>","</u>"],
-  ["S","취소선","Strikethrough","~~"],
-  ["ƒ𝑥","인라인 수식","Inline equation","$"],
-  ["","번호 각주 삽입","Insert numbered footnote",null],
-  ["","인라인 각주","Inline footnote","^[","]"],
-  ["","주석","Comment","%%"],
-  ["","접힌 노트","Collapsed note","> [!note]-\n> ",""],
-  ["","내부 링크","Internal link","[[","]]"],
-  ["","인라인 코드","Inline code","`"],
-  ["","형광펜","Highlight","=="],
-  ["","독립 수식","Display equation","$$\n","\n$$"],
-  ["","코드 블록","Code block","```\n","\n```"],
-  ["","제목 1","Heading 1","# ",""],
-  ["","제목 2","Heading 2","## ",""],
-  ["","제목 3","Heading 3","### ",""],
-  ["","글머리 목록","Bullet list","- ",""],
-  ["","할 일 목록","Task list","- [ ] ",""],
-  ["","번호 목록","Numbered list","1. ",""],
-  ["","인용","Quote","> ",""],
-  ["","노트","Note","> [!note]\n> ",""],
-  ["","체크","Check","> [!check]\n> ",""],
-  ["","경고","Warning","> [!warning]\n> ",""],
+const tools:[string,MessageKey,string|null,string?][]=[
+  ["B","굵게","**"],
+  ["I","기울임","*"],
+  ["U","밑줄","<u>","</u>"],
+  ["S","취소선","~~"],
+  ["ƒ𝑥","인라인 수식","$"],
+  ["","번호 각주 삽입",null],
+  ["","인라인 각주","^[","]"],
+  ["","주석","%%"],
+  ["","접힌 노트","> [!note]-\n> ",""],
+  ["","내부 링크","[[","]]"],
+  ["","인라인 코드","`"],
+  ["","형광펜","=="],
+  ["","독립 수식","$$\n","\n$$"],
+  ["","코드 블록","```\n","\n```"],
+  ["","제목 1","# ",""],
+  ["","제목 2","## ",""],
+  ["","제목 3","### ",""],
+  ["","글머리 목록","- ",""],
+  ["","할 일 목록","- [ ] ",""],
+  ["","번호 목록","1. ",""],
+  ["","인용","> ",""],
+  ["","노트","> [!note]\n> ",""],
+  ["","체크","> [!check]\n> ",""],
+  ["","경고","> [!warning]\n> ",""],
 ];
 
 export function formatSelection(state:EditorState,left:string,right=left) {
@@ -124,8 +125,8 @@ export function numberedFootnote(state:EditorState) {
 export function initFormatting(view:EditorView) {
   const bar=document.getElementById("format-tools")!;
   const enabled=document.getElementById("toolbar-enabled") as HTMLInputElement;
-  const actions=()=>tools.map(([icon,ko,en,left,right])=>({
-    icon,name:document.documentElement.lang==="en"?en:ko,
+  const actions=()=>tools.map(([icon,ko,left,right])=>({
+    icon,name:ui(ko),
     run:()=>{
       if(view.composing || view.state.readOnly) return false;
       const edit=left===null ? numberedFootnote(view.state) : formatSelection(view.state,left,right);
@@ -135,10 +136,9 @@ export function initFormatting(view:EditorView) {
     }
   }));
   function render() {
-    const en=document.documentElement.lang==="en";
-    bar.setAttribute("aria-label",en?"Formatting":"서식");
+    bar.setAttribute("aria-label",ui("서식"));
     const more=document.createElement("select");
-    more.setAttribute("aria-label",en?"More formatting":"서식 더보기");
+    more.setAttribute("aria-label",ui("서식 더보기"));
     more.add(new Option("•••",""));
     const items=actions();
     bar.replaceChildren();

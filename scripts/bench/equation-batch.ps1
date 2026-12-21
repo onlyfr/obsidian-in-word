@@ -11,6 +11,15 @@ if($Revision) {
 }
 $expand=!$source.Contains('bool IsEquation(')
 $source=$source.Replace("internal static","public static")
+$typed=$source.Contains('RenderItem[]')
+if($typed) {
+    foreach($file in 'Wire.cs','Apply.generated.cs'){
+        $relative="native/word-addin/$file"
+        $part=if($Revision){ (git show "${Revision}:$relative") -join "`n" }else{ Get-Content -LiteralPath "$PSScriptRoot/../../$relative" -Raw }
+        $source+="`n"+$part.Substring($part.IndexOf('namespace ObsidianInWord')).Replace('internal sealed class RenderItem','public sealed class RenderItem')
+    }
+    $source="using System.Collections; using static ObsidianInWord.NativePane.Wire;`n"+$source
+}
 Add-Type -TypeDefinition $source
 $n=$Count
 $w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -20,18 +29,19 @@ $base="<pkg:package xmlns:pkg='$p' xmlns:w='$w' xmlns:r='$r'><pkg:part pkg:name=
 $tail="</w:body></pkg:part></pkg:package>"
 $png="a"*20000
 $one=$base+'<w:p><w:r><wp:docPr id="1" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"/><w:drawing r:embed="foo"/></w:r></w:p><pkg:binaryData>'+$png+'</pkg:binaryData>'+$tail
-$items=[Collections.Generic.Dictionary[string,object][]]::new($n)
+$itemType=if($typed){[ObsidianInWord.NativePane.RenderItem]}else{[Collections.Generic.Dictionary[string,object]]}
+$items=[Array]::CreateInstance($itemType,$n)
 $body=for($i=0;$i -lt $n;$i++){
     $m="OWBNATIVEMATH${i}END"
-    $items[$i]=[Collections.Generic.Dictionary[string,object]]::new()
-    $items[$i]["marker"]=$m
-    $items[$i]["xml"]=if($i){""}else{$one}
-    if($i){$items[$i]["equationRef"]="OWBNATIVEMATH0END"}
+    $items[$i]=$itemType::new()
+    $items[$i].marker=$m
+    $items[$i].xml=if($i){""}else{$one}
+    if($i){$items[$i].equationRef="OWBNATIVEMATH0END"}
     "<w:p><w:r><w:t>$m</w:t></w:r></w:p>"
 }
 $xml=$base+($body -join "")+$tail
 foreach($round in 1..6){
-    if($expand){for($i=1;$i -lt $n;$i++){$items[$i]["xml"]=""}}
+    if($expand){for($i=1;$i -lt $n;$i++){$items[$i].xml=""}}
     $mem=[GC]::GetAllocatedBytesForCurrentThread()
     $sw=[Diagnostics.Stopwatch]::StartNew()
     if($expand){[ObsidianInWord.NativePane.EquationBatch]::ExpandReferences($items)}

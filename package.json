@@ -5,12 +5,14 @@
   "description": "Unofficial Word add-in to edit Obsidian-flavored Markdown inside Word (PoC)",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "build": "npm run generate && tsc --noEmit && vite build",
+    "test": "npm run check:generated && vitest run",
     "test:word": "npm run build && dotnet build native/word-addin/NativePane.csproj -c Release && python scripts/native-pane/check.py",
     "bench:math-svg": "node scripts/bench/math-svg.mjs",
     "bench:objects": "node scripts/bench/object-scan.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "generate": "node scripts/generate-contract.mjs",
+    "check:generated": "npm run generate -- --check"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.2.0",

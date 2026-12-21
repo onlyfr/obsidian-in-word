@@ -16,37 +16,38 @@ namespace ObsidianInWord.NativePane
         private static readonly XNamespace Rel="http://schemas.openxmlformats.org/package/2006/relationships";
 
         private static readonly XNamespace Wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
-        internal static bool IsEquation(Dictionary<string,object> item) =>
-            item.ContainsKey("equationRef") || !string.IsNullOrEmpty((string)item["xml"]);
+        internal static bool IsEquation(RenderItem item) =>
+            item.equationRef!=null || !string.IsNullOrEmpty(item.xml);
 
         // Only the one-at-a-time fallback needs a complete XML package per occurrence.
-        internal static void ExpandReferences(Dictionary<string,object>[] items)
+        internal static void ExpandReferences(RenderItem[] items)
         {
-            if(!items.Any(item=>item.ContainsKey("equationRef"))) return;
-            var originals=items.Where(item=>!string.IsNullOrEmpty((string)item["xml"]))
-                .ToDictionary(item=>(string)item["marker"],item=>(string)item["xml"]);
+            if(!items.Any(item=>item.equationRef!=null)) return;
+            var originals=items.Where(item=>!string.IsNullOrEmpty(item.xml))
+                .ToDictionary(item=>item.marker,item=>item.xml);
             for(int i=0;i<items.Length;i++) {
-                if(!items[i].TryGetValue("equationRef",out var key)) continue;
+                var key=items[i].equationRef;
+                if(key==null) continue;
                 string xml=originals[(string)key];
                 // Word needs unique drawing IDs even when two runs share a PNG.
-                items[i]["xml"]=Regex.Replace(xml,"<wp:docPr id=\"[0-9]+\"",
+                items[i].xml=Regex.Replace(xml,"<wp:docPr id=\"[0-9]+\"",
                     "<wp:docPr id=\""+(items.Length+i+1)+"\"");
             }
         }
 
-        internal static string Prepare(string source,Dictionary<string,object>[] equations)
+        internal static string Prepare(string source,RenderItem[] equations)
         {
             var package=XDocument.Parse(source,LoadOptions.PreserveWhitespace);
             var parts=package.Root.Elements(P+"part").ToDictionary(e=>(string)e.Attribute(P+"name"));
             var body=parts["/word/document.xml"].Descendants(W+"body").Single();
             if(!parts.TryGetValue("/word/_rels/document.xml.rels",out var links)) return null;
             var relationships=links.Descendants(Rel+"Relationships").Single();
-            var lookup=equations.ToDictionary(e=>(string)e["marker"]);
+            var lookup=equations.ToDictionary(e=>e.marker);
             var pattern=new Regex(@"OWBNATIVEMATHX*[0-9]+END",RegexOptions.CultureInvariant);
             var media=new Dictionary<string,string>();
             // Keep only the resolved run, never the source package or base64 payload.
-            var repeated=new HashSet<string>(equations.Where(e=>e.ContainsKey("equationRef"))
-                .Select(e=>(string)e["equationRef"]));
+            var repeated=new HashSet<string>(equations.Where(e=>e.equationRef!=null)
+                .Select(e=>e.equationRef));
             var templates=new Dictionary<string,XElement>();
             int seen=0;
             // HTML soft breaks and tabs can share a run with several text nodes.
@@ -75,12 +76,12 @@ namespace ObsidianInWord.NativePane
                     if(!lookup.TryGetValue(match.Value,out var item)) continue;
                     if(seen==equations.Length || equations[seen++]!=item) return null;
                     XElement element;
-                    if(item.TryGetValue("equationRef",out var key)) {
+                    if(item.equationRef is string key) {
                         if(!templates.TryGetValue((string)key,out var template)) return null;
                         element=new XElement(template);
                         element.Descendants(Wp+"docPr").SingleOrDefault()?.SetAttributeValue("id",equations.Length+seen);
                     } else {
-                        var part=XDocument.Parse((string)item["xml"],LoadOptions.PreserveWhitespace);
+                        var part=XDocument.Parse(item.xml,LoadOptions.PreserveWhitespace);
                         var para=part.Descendants(W+"body").Single().Element(W+"p");
                         element=para?.Elements().SingleOrDefault(e=>e.Name!=W+"pPr");
                         if(element==null) return null;

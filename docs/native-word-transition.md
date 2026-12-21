@@ -11,7 +11,10 @@ npm.cmd ci
 npm.cmd test
 npm.cmd run build
 dotnet build native/word-addin/NativePane.csproj -c Release
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/native-pane/check-contract.ps1
 ```
+
+`npm.cmd test`는 생성 결과가 정의와 다르면 실패합니다. `npm.cmd run build`는 생성부터 실행합니다. 마지막 PowerShell 명령은 Word를 실행하지 않고 빌드한 DLL에서 정상 응답 9종과 잘못된 응답 9건을 검사합니다. [계약 변경 방법](implementation-plan.md#적용-응답-계약)
 
 출력 폴더는 `native/word-addin/bin/Release/net48`입니다. 등록 스크립트와 DLL, `editor`, `runtimes`를 함께 배포합니다.
 

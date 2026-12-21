@@ -178,10 +178,9 @@ function useInlineRuns(source:string) {
     bridge.postMessage("attachments:pick");
   };
   clearFolder.onclick=async()=>{
-    const en=document.documentElement.lang==="en";
     if (await askConfirm(document.getElementById("attachments")!,
-      en?"Disconnect this folder? Files will stay on disk.":"폴더 연결을 해제할까요? 파일은 그대로 유지됩니다.",
-      en?"Disconnect":"연결 해제",en?"Cancel":"취소")) bridge.postMessage("attachments:clear");
+      "폴더 연결을 해제할까요? 파일은 그대로 유지됩니다.",
+      "연결 해제","취소")) bridge.postMessage("attachments:clear");
   };
   const drafts=trackDrafts(view,()=>syncedDoc,setStatus);
   setStatus("빈 문서에는 바로 적용하고, 기존 본문은 불러오거나 새로 삽입하세요.");
@@ -191,16 +190,15 @@ function useInlineRuns(source:string) {
   async function planChange({direct,partial,wordFont,signal,checkFiles,review}:ApplyContext):Promise<ApplyPlan> {
     const current=selection;
     const {readId,markdown}=current;
-    const en=document.documentElement.lang==="en";
     if(!direct && (current.mode==="empty" || current.mode==="locked"))
-      throw new Error(en?"Reload the selection before applying.":"적용할 본문이나 일반 표 전체를 다시 읽으세요.");
+      throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
     submitted=view.state.doc;
     const draft=submitted;
-    if(draft.length>200_000) throw new Error(en?"Markdown is limited to 200,000 characters.":"마크다운은 최대 200,000자까지 적용할 수 있습니다.");
+    if(draft.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
     let source=draft.toString();
     if(direct && !source || !direct && current.mode!=="direct" && current.mode!=="text" && source===markdown)
-      throw new Error(en?"No changes. Edit the text before applying.":"변경한 내용이 없습니다.");
-    setStatus(en?"Applying to Word…":"Word에 적용 중…");
+      throw new Error("변경한 내용이 없습니다.");
+    setStatus("Word에 적용 중…");
     if(partial && (direct || current.mode!=="blocks"))
       throw new Error("일반 문단을 포함하는 영역을 다시 읽으세요.");
     if(direct && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source))
@@ -246,7 +244,7 @@ function useInlineRuns(source:string) {
     function validate() {
       signal.throwIfAborted();
       if(current!==selection || draft!==view.state.doc)
-        throw new Error(en?"Draft changed. Apply again.":"편집 내용이 변경되었습니다. 다시 적용하세요.");
+        throw new Error("편집 내용이 변경되었습니다. 다시 적용하세요.");
     }
     const [renderer,checker]=await Promise.all([import("../body/native-rich"),import("./preflight")]);
     validate();
@@ -255,14 +253,14 @@ function useInlineRuns(source:string) {
     validate();
     review(true);
     try {
-      if(!await note.show(missing)) throw new Error(en?"Apply cancelled.":"적용을 취소했습니다.");
+      if(!await note.show(missing)) throw new Error("적용을 취소했습니다.");
     } finally { review(false); }
     validate();
     const count=note.scan.equations.length;
-    if(count>=24) setStatus(en?"Preparing "+count+" equations…":"수식 "+count+"개 준비 중…");
+    if(count>=24) setStatus("수식 "+count+"개 준비 중…");
     const output=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan);
     validate();
-    if(count>=24) setStatus(en?"Inserting text and equations into Word…":"Word에 본문과 수식 삽입 중…");
+    if(count>=24) setStatus("Word에 본문과 수식 삽입 중…");
     return {kind:"rich",...output,fonts,readId,unchanged};
   }
   bridge.addEventListener("message", async event => {
@@ -293,7 +291,11 @@ function useInlineRuns(source:string) {
         selection={mode:"direct",readId:data.readId,markdown:submitted.toString()};
         showTableCopies();
       }
-      syncedDoc=submitted; drafts.save(); setStatus(data.missing ? (document.documentElement.lang==="en" ? "Images kept as text: "+data.missing : "적용 완료 · 이미지 "+data.missing+"개는 원문으로 유지했습니다.") : "선택한 본문을 적용했습니다."); return; }
+      syncedDoc=submitted;
+      drafts.save();
+      setStatus(data.missing ? "적용 완료 · 이미지 "+data.missing+"개는 원문으로 유지했습니다." : "선택한 본문을 적용했습니다.");
+      return;
+    }
     if (data?.kind === "cell-applied") { syncedDoc = submitted; drafts.save(); setStatus("수정한 셀을 적용했습니다."); return; }
     if (data?.kind === "read-error") { setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
@@ -356,12 +358,8 @@ function useInlineRuns(source:string) {
       showTableCopies(table?.copies,!!table?.planPlain,table?.nestedCells);
       if(newBlocks) {
         const count=newBlocks.filter(block=>block.kind).length;
-        if(newBlocks.some(block=>block.prefix)) return [document.documentElement.lang==="en"
-          ? "Edit list text only. Keep numbering, bullets and Word markers unchanged."
-          : "목록의 글만 수정하세요. 번호·글머리표·Word 원본 표식은 유지하세요."];
-        return [document.documentElement.lang==="en"
-          ? `${count} Word originals protected. Edit plain paragraphs only.`
-          : `Word 원본 ${count}개 보존 · 표식은 그대로 두고 일반 문단의 글만 수정하세요.`];
+        if(newBlocks.some(block=>block.prefix)) return ["목록의 글만 수정하세요. 번호·글머리표·Word 원본 표식은 유지하세요."];
+        return [`Word 원본 ${count}개 보존 · 표식은 그대로 두고 일반 문단의 글만 수정하세요.`];
       }
     });
   });

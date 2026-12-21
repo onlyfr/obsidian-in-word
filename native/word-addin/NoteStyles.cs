@@ -14,11 +14,11 @@ namespace ObsidianInWord.NativePane
         private readonly float size;
         public string Css { get; }
 
-        public NoteStyles(Dictionary<string,object> fonts)
+        public NoteStyles(RenderFonts fonts)
         {
-            body=(string)fonts["body"];
-            code=(string)fonts["code"];
-            size=Convert.ToSingle(fonts["sizePt"]);
+            body=fonts.body;
+            code=fonts.code;
+            size=Convert.ToSingle(fonts.sizePt);
             if(!(size>=6 && size<=36 && size*2==Math.Floor(size*2)))
                 throw new ArgumentException("본문 크기가 올바르지 않습니다.");
             var css=new StringBuilder("<style>");

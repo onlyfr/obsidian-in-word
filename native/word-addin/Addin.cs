@@ -131,13 +131,20 @@ namespace ObsidianInWord.NativePane
             }
             return xml==expected && (listPrefixes[index]==null || ListPrefix(target)==listPrefixes[index]);
         }
+        private static readonly Lazy<Dictionary<string,string>> Messages = new Lazy<Dictionary<string,string>>(() => {
+            using var stream=typeof(EditorControl).Assembly.GetManifestResourceStream("Oiw.Messages");
+            using var reader=new StreamReader(stream);
+            return new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(reader.ReadToEnd());
+        });
         private bool english;
+        private string Ui(string label) =>
+            english && Messages.Value.TryGetValue(label,out var text) ? text : label;
         private void UpdateButtons(bool dark)
         {
-            read.Text = english ? "Load" : "불러오기";
-            insert.Text = english ? "Insert" : "새로 삽입";
-            partial.Text = english ? "Apply one paragraph" : "한 문단만 적용";
-            apply.Text = english ? "Apply" : "적용";
+            read.Text = Ui("불러오기");
+            insert.Text = Ui("새로 삽입");
+            partial.Text = Ui("한 문단만 적용");
+            apply.Text = Ui("적용");
             foreach (var button in new[] { read, apply, insert, partial })
             {
                 button.FlatStyle = FlatStyle.Flat;
@@ -367,25 +374,28 @@ namespace ObsidianInWord.NativePane
               catch (UnauthorizedAccessException) { return null; }
         }
 
-        private static bool InsertPicture(dynamic doc,dynamic target,string folder,Dictionary<string,object> item)
+        private static bool InsertPicture(dynamic doc,dynamic target,string folder,RenderItem item)
         {
-            var path=AttachmentPath(folder,(string)item["file"]);
+            var path=AttachmentPath(folder,item.file);
             if (path==null) return false;
-            bool standalone=((string)target.Paragraphs[1].Range.Text).Trim(' ','\r','\a','\t')==(string)item["marker"];
+            bool standalone=((string)target.Paragraphs[1].Range.Text).Trim(' ','\r','\a','\t')==item.marker;
             dynamic anchor=target.Duplicate;
             dynamic picture;
             try { picture=doc.InlineShapes.AddPicture(path,false,true,anchor); }
             catch (COMException) { return false; }
 
-            dynamic remaining=picture.Range.Paragraphs[1].Range.Duplicate;
+            dynamic pictureRange=picture.Range;
+            dynamic paragraph=pictureRange.Paragraphs[1];
+            dynamic remaining=paragraph.Range.Duplicate;
             remaining.Find.ClearFormatting();
-            if ((bool)remaining.Find.Execute((string)item["marker"],true,false,false,false,false,true,0))
+            if ((bool)remaining.Find.Execute(item.marker,true,false,false,false,false,true,0))
                 remaining.Text="";
-            picture.AlternativeText="owb:attachment:"+(string)item["source"];
-            dynamic paragraph=picture.Range.Paragraphs[1];
-            float available=(float)picture.Range.PageSetup.PageWidth-(float)picture.Range.PageSetup.LeftMargin-(float)picture.Range.PageSetup.RightMargin;
-            if (picture.Range.Tables.Count>0 && !(bool)picture.Range.Tables[1].AllowAutoFit) available=Math.Min(available,(float)picture.Range.Cells[1].Width-12);
-            int width=(int)item["width"],height=(int)item["height"];
+            picture.AlternativeText="owb:attachment:"+item.source;
+            dynamic page=pictureRange.PageSetup;
+            float available=(float)page.PageWidth-(float)page.LeftMargin-(float)page.RightMargin;
+            dynamic tables=pictureRange.Tables;
+            if (tables.Count>0 && !(bool)tables[1].AllowAutoFit) available=Math.Min(available,(float)pictureRange.Cells[1].Width-12);
+            int width=item.width.Value,height=item.height.Value;
             float requested=width>0 ? width*0.75f : (float)picture.Width;
             picture.LockAspectRatio=-1;
             picture.Width=Math.Max(1f,Math.Min(available,requested));
@@ -393,7 +403,7 @@ namespace ObsidianInWord.NativePane
                 picture.LockAspectRatio=0;
                 picture.Height=Math.Min(1584f,(float)picture.Width*height/width);
             }
-            string align=(string)item["align"];
+            string align=item.align;
             if (align!="" && standalone)
                 paragraph.Alignment=align=="center" ? 1 : align=="right" ? 2 : 0;
             return true;
@@ -407,7 +417,7 @@ namespace ObsidianInWord.NativePane
             foreach (dynamic heading in folds) heading.Paragraphs[1].CollapsedState=true;
         }
 
-        private static int InsertRich(dynamic window,dynamic range,System.Collections.Generic.Dictionary<string,object> change,List<dynamic> folds)
+        private int InsertRich(dynamic window,dynamic range,RichReply change,List<dynamic> folds)
         {
             int missing=0;
             string folder=AttachmentFolder();
@@ -416,21 +426,21 @@ namespace ObsidianInWord.NativePane
             {
                 // Word discards sizes matching its HTML heading defaults (e.g. H5 at 10pt).
                 // Use a CSS baseline outside all presets so inline sizes survive import.
-                var fonts=change.TryGetValue("fonts",out var settings) ? settings as Dictionary<string,object> : null;
-                var mode=fonts?["style"] as string;
+                var fonts=change.fonts;
+                var mode=fonts.style;
                 var styles=mode=="dedicated" ? new NoteStyles(fonts) : null;
                 string headingBase=styles?.Css ?? (mode=="document" ? "" : "<style>h1,h2,h3,h4,h5,h6{font-size:1pt}</style>");
-                File.WriteAllText(file,"<html><head><meta charset='utf-8'>"+headingBase+"</head><body>"+(string)change["html"]+"</body></html>",new System.Text.UTF8Encoding(true));
+                File.WriteAllText(file,"<html><head><meta charset='utf-8'>"+headingBase+"</head><body>"+change.html+"</body></html>",new System.Text.UTF8Encoding(true));
                 dynamic doc=window.Document;
-                Action saveSidecar=PlanSidecar(doc,(string)change["sidecar"]);
-                int start=range.Start,tail=doc.Content.End-range.End;
+                Action saveSidecar=PlanSidecar(doc,change.sidecar);
+                int start=range.Start,stop=range.End,tail=doc.Content.End-stop;
                 // InsertFile supplies its own final paragraph mark. A selection that stops
                 // just before the existing mark must not gain an empty paragraph per edit.
-                bool preserveTerminator=tail>0 && range.End>start &&
-                    (string)doc.Range(range.End,range.End+1).Text=="\r" &&
-                    (string)doc.Range(range.End-1,range.End).Text!="\r" &&
-                    ((string)change["html"]).TrimEnd().EndsWith("</p>",StringComparison.OrdinalIgnoreCase);
-                var items=((System.Collections.IEnumerable)change["objects"]).Cast<Dictionary<string,object>>().ToArray();
+                bool preserveTerminator=tail>0 && stop>start &&
+                    (string)doc.Range(stop,stop+1).Text=="\r" &&
+                    (string)doc.Range(stop-1,stop).Text!="\r" &&
+                    (change.html).TrimEnd().EndsWith("</p>",StringComparison.OrdinalIgnoreCase);
+                var items=change.objects;
                 var equations=items.Where(EquationBatch.IsEquation).ToArray();
                 string batch=null;
                 if(equations.Length>=24 && !doc.TrackRevisions && range.Tables.Count==0) {
@@ -446,7 +456,7 @@ namespace ObsidianInWord.NativePane
                 }
                 if(batch==null) EquationBatch.ExpandReferences(items);
                 dynamic undo=window.Application.UndoRecord;
-                undo.StartCustomRecord("Markdown 전체 적용");
+                undo.StartCustomRecord(Ui("Markdown 전체 적용"));
                 try
                 {
                     styles?.Ensure(doc);
@@ -455,16 +465,18 @@ namespace ObsidianInWord.NativePane
                         range.InsertXML(batch);
                         items=items.Where(item=>!EquationBatch.IsEquation(item)).ToArray();
                     }
-                    int nextMarker=start;
-                    var locations=new List<Tuple<int,int,Dictionary<string,object>>>();
+                    // No Word edits during the forward scan. All replacements run in reverse.
+                    int nextMarker=start, searchEnd=items.Length==0 ? start : (int)doc.Content.End-tail;
+                    var locations=new List<Tuple<int,int,RenderItem>>();
                     foreach (var item in items)
                     {
-                        dynamic search=doc.Range(nextMarker,doc.Content.End-tail);
-                        search.Find.ClearFormatting();
-                        if (!(bool)search.Find.Execute((string)item["marker"],true,false,false,false,false,true,0))
+                        dynamic search=doc.Range(nextMarker,searchEnd);
+                        dynamic find=search.Find;
+                        find.ClearFormatting();
+                        if (!(bool)find.Execute(item.marker,true,false,false,false,false,true,0))
                             throw new InvalidOperationException("삽입할 개체 위치를 찾지 못했습니다.");
-                        locations.Add(Tuple.Create((int)search.Start,(int)search.End,item));
                         nextMarker=search.End;
+                        locations.Add(Tuple.Create((int)search.Start,nextMarker,item));
                     }
                     // Later references are inserted first. Resolve fields once the
                     // original footnote exists and Word has assigned all numbers.
@@ -472,9 +484,9 @@ namespace ObsidianInWord.NativePane
                     var noteFields=new List<dynamic>();
                     foreach (var location in locations.AsEnumerable().Reverse())
                     {
-                        int at=location.Item1,oldLength=doc.Content.End,count=location.Item2-at;
+                        int at=location.Item1,count=location.Item2-at;
                         var item=location.Item3;
-                        if (item.TryGetValue("fold",out var fold)) {
+                        if (item.fold is string fold) {
                             dynamic marker=doc.Range(at,location.Item2);
                             dynamic heading=marker.Paragraphs[1];
                             marker.Delete();
@@ -489,7 +501,7 @@ namespace ObsidianInWord.NativePane
                             }
                             continue;
                         }
-                        if (item.TryGetValue("noteRef",out var firstNote)) {
+                        if (item.noteRef is string firstNote) {
                             string key=(string)firstNote;
                             if(!noteTargets.TryGetValue(key,out var bookmark))
                                 noteTargets[key]=bookmark="_Oiw"+Guid.NewGuid().ToString("N");
@@ -498,23 +510,24 @@ namespace ObsidianInWord.NativePane
                             noteFields.Add(field);
                             continue;
                         }
-                        if (item.TryGetValue("footnote",out var note)) {
+                        if (item.footnote is string note) {
                             doc.Range(at,location.Item2).Delete();
                             string text=((string)note).Replace("\n\n","\r").Replace("\n","\v");
                             dynamic added=doc.Footnotes.Add(doc.Range(at,at));
                             added.Range.Text=text;
-                            if(noteTargets.TryGetValue((string)item["marker"],out var targetName))
+                            if(noteTargets.TryGetValue(item.marker,out var targetName))
                                 doc.Bookmarks.Add(targetName,added.Reference);
                             continue;
                         }
-                        if (item.ContainsKey("file")) {
+                        if (item.file!=null) {
                             dynamic target=doc.Range(at,location.Item2);
                             if (!InsertPicture(doc,target,folder,item)) {
-                                target.Text=(string)item["source"];
+                                target.Text=item.source;
                                 missing++;
                             }
                             continue;
                         }
+                        int oldLength=doc.Content.End;
                         bool standalone=(at==0 || (string)doc.Range(at-1,at).Text=="\r") &&
                             (string)doc.Range(location.Item2,location.Item2+1).Text=="\r";
                         // InsertXML imports an entire paragraph, including its list properties.
@@ -525,7 +538,7 @@ namespace ObsidianInWord.NativePane
                         // A standalone equation imports its own paragraph properties.
                         // Keep the marker's alignment local to that paragraph.
                         int alignment=standalone ? equationRange.ParagraphFormat.Alignment : -1;
-                        equationRange.InsertXML((string)item["xml"]);
+                        equationRange.InsertXML(item.xml);
                         if (alignment>=0 && alignment!=9999999)
                             doc.Range(at,at+1).ParagraphFormat.Alignment=alignment;
                         int end=at+doc.Content.End-oldLength+count;
@@ -562,6 +575,7 @@ namespace ObsidianInWord.NativePane
             try
             {
                 dynamic window = OwnerWindow;
+                dynamic doc=window.Document;
                 dynamic range = window.Selection.Range.Duplicate;
                 int caret=-1;
                 if (range.Start==range.End && range.StoryType==1 && range.Tables.Count==0)
@@ -598,7 +612,7 @@ namespace ObsidianInWord.NativePane
                 var shapePositions=new System.Collections.Generic.SortedSet<int>();
                 if(!wholeTable)
                 {
-                    foreach(dynamic shape in window.Document.Shapes)
+                    foreach(dynamic shape in doc.Shapes)
                     {
                         dynamic anchor=shape.Anchor;
                         int position=anchor.Start;
@@ -623,6 +637,7 @@ namespace ObsidianInWord.NativePane
                     var spans=new System.Collections.Generic.List<Tuple<int,int,string>>();
                     var snapshots=new List<string>();
                     var prefixes=new Dictionary<int,string>();
+                    var editable=new Dictionary<int,object>();
                     // A table, wrapper or clipped run falls back to Word ranges.
                     var root=XElement.Parse(snapshot,LoadOptions.PreserveWhitespace);
                     var flat=root.Elements().All(e=>e.Name==WordNs+"p" || e.Name==WordNs+"sectPr")
@@ -663,28 +678,35 @@ namespace ObsidianInWord.NativePane
                             at=limit;
                             continue;
                         }
-                        dynamic cursor=window.Document.Range(at,at);
-                        if(cursor.Tables.Count>0 && cursor.Tables[1].Range.End>at)
-                        {
-                            dynamic t=cursor.Tables[1].Range;
-                            if(t.Start!=at || t.End>range.End)throw new InvalidOperationException("표 안을 읽으려면 표 전체를 선택하세요.");
-                            Preserve(at,(int)t.End,"표");at=t.End;continue;
+                        dynamic cursor=doc.Range(at,at);
+                        dynamic tables=cursor.Tables;
+                        if(tables.Count>0) {
+                            dynamic tableRange=tables[1].Range;
+                            int tableEnd=tableRange.End;
+                            if(tableEnd>at) {
+                                if(tableRange.Start!=at || tableEnd>selectionEnd)
+                                    throw new InvalidOperationException("표 안을 읽으려면 표 전체를 선택하세요.");
+                                Preserve(at,tableEnd,"표");
+                                at=tableEnd;
+                                continue;
+                            }
                         }
-                        int end=Math.Min(selectionEnd,(int)cursor.Paragraphs[1].Range.End);
+                        dynamic para=cursor.Paragraphs[1].Range;
+                        int paraEnd=para.End;
+                        int end=Math.Min(selectionEnd,paraEnd);
                         if(end<=at)throw new InvalidOperationException("문단 경계를 확인할 수 없습니다.");
                         if(Preserve(at,end,null)) { at=end; continue; }
-                        dynamic p=window.Document.Range(at,end);
+                        dynamic p=doc.Range(at,end);
                         string kind=shapePositions.GetViewBetween(at,end-1).Any() ? "부동 개체 문단" : null;
                         bool hasObjects=p.InlineShapes.Count>0 || p.OMaths.Count>0 || p.Fields.Count>0;
                         string markup=null;
                         if(kind==null && (special || !hasObjects))
                             markup=SelectionMarkup((string)p.WordOpenXML,out kind,true);
                         if((kind==null && hasLists) || kind=="목록") {
-                            dynamic para=cursor.Paragraphs[1].Range;
                             if(para.ListFormat.ListType!=0) {
                                 string prefix=ListPrefix(para);
                                 string value=((string)p.Text ?? "").TrimEnd('\r');
-                                if(prefix!=null && !hasObjects && at==para.Start && end>=para.End-1 &&
+                                if(prefix!=null && !hasObjects && at==para.Start && end>=paraEnd-1 &&
                                    !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl)) {
                                     prefixes[spans.Count]=prefix;
                                     kind=null;
@@ -693,13 +715,16 @@ namespace ObsidianInWord.NativePane
                         }
                         if(kind==null && hasObjects)
                             kind="개체 문단";
+                        if(kind==null) editable.Add(at,(object)p);
                         snapshots.Add(kind==null ? markup : null);
                         spans.Add(Tuple.Create(at,end,kind));at=end;
                     }
                     blocks=spans.ToArray();
                     listPrefixes=new string[blocks.Length];
                     foreach(var pair in prefixes) listPrefixes[pair.Key]=pair.Value;
-                    trackedParagraphs=blocks.Select(b=>b.Item3==null ? (object)window.Document.Range(b.Item1,b.Item2) : null).ToArray();
+                    // Keep live Word ranges for partial edits. Reuse the exact range already read.
+                    trackedParagraphs=blocks.Select(b=>b.Item3!=null ? null :
+                        editable.TryGetValue(b.Item1,out var cached) ? cached : (object)doc.Range(b.Item1,b.Item2)).ToArray();
                     paragraphMarkup=snapshots.ToArray();
 
                 }
@@ -720,10 +745,14 @@ namespace ObsidianInWord.NativePane
                     {
                         string alt = shape.Type == 3 ? (string)shape.AlternativeText : "";
                         if(alt.StartsWith("owb:math:",StringComparison.Ordinal) && alt.Length>=17) mathIds.Add(alt.Substring(9,8));
-                        objects.Add(new {start=(int)shape.Range.Start,end=(int)shape.Range.End,alt});
+                        dynamic imageRange=shape.Range;
+                        objects.Add(new {start=(int)imageRange.Start,end=(int)imageRange.End,alt});
                     }
                     foreach (dynamic math in range.OMaths)
-                        objects.Add(new {start=(int)math.Range.Start,end=(int)math.Range.End,math=true});
+                    {
+                        dynamic mathRange=math.Range;
+                        objects.Add(new {start=(int)mathRange.Start,end=(int)mathRange.End,math=true});
+                    }
                     if (mathIds.Count>0)
                     {
                         var selected=new Dictionary<string,object>();
@@ -752,7 +781,7 @@ namespace ObsidianInWord.NativePane
                             descriptions.Add(new {kind=block.Item3,text=text.Substring(block.Item1-selectionStart,block.Item2-block.Item1),start=block.Item1});
                             continue;
                         }
-                        dynamic part=window.Document.Range(block.Item1,block.Item2);
+                        dynamic part=trackedParagraphs[index] ?? (object)doc.Range(block.Item1,block.Item2);
                         bool preview=block.Item3=="개체 문단" && first<next && part.Fields.Count==0;
                         descriptions.Add(new {kind=block.Item3,prefix=listPrefixes[index],text=(string)part.Text,start=block.Item1,
                             xml=preview ? XDocument.Parse((string)part.WordOpenXML)
@@ -763,10 +792,10 @@ namespace ObsidianInWord.NativePane
                     blockData=descriptions.ToArray();
                 }
                 anchors=blockMode ? Array.Empty<Tuple<int,int>>() : objects.Cast<dynamic>().Select(o=>Tuple.Create((int)o.start,(int)o.end)).OrderBy(o=>o.Item1).ToArray();
-                plainPieces=blockMode ? Array.Empty<string>() : Enumerable.Range(0,anchors.Length+1).Select(j=>{
-                    int left=j==0 ? (int)range.Start : anchors[j-1].Item2;
-                    int right=j==anchors.Length ? (int)range.End : anchors[j].Item1;
-                    return right>=left ? (string)window.Document.Range(left,right).Text ?? "" : "";
+                plainPieces=anchors.Length==0 ? Array.Empty<string>() : Enumerable.Range(0,anchors.Length+1).Select(j=>{
+                    int left=j==0 ? selectionStart : anchors[j-1].Item2;
+                    int right=j==anchors.Length ? selectionEnd : anchors[j].Item1;
+                    return right>=left ? (string)doc.Range(left,right).Text ?? "" : "";
                 }).ToArray();
                 textSelection = !wholeTable && (pictureAlt==null || pictureAlt.StartsWith("owb:math:"));
                 caretPosition=caret;
@@ -779,7 +808,7 @@ namespace ObsidianInWord.NativePane
                 partial.Visible=blocks!=null;
                 apply.Enabled=true;
                 appliedXml=null;
-                result = new {documentName=(string)window.Document.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(window.Document),blockData,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                result = new {documentName=(string)doc.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(doc),blockData,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error)
             {
@@ -836,8 +865,8 @@ namespace ObsidianInWord.NativePane
                                     dynamic picker=window.Application.FileDialog(4); // msoFileDialogFolderPicker
                                     pickingFolder=true;
                                     try {
-                                        picker.Title=english ? "Choose attachment folder" : "첨부파일 폴더 선택";
-                                        picker.ButtonName=english ? "Select folder" : "폴더 선택";
+                                        picker.Title=Ui("첨부파일 폴더 선택");
+                                        picker.ButtonName=Ui("폴더 선택");
                                         string current=AttachmentFolder();
                                         picker.InitialFileName=Directory.Exists(current) && current.Length<255
                                             ? current.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar : "";
@@ -871,7 +900,7 @@ namespace ObsidianInWord.NativePane
                 core.NewWindowRequested += (_,args) => args.Handled=true;
                 core.Navigate(EditorUrl);
             }
-            catch (Exception error) { if (!IsDisposed) { var label = new Label {Dock=DockStyle.Fill,Text="편집기를 열 수 없습니다. "+error.Message}; Controls.Add(label); label.BringToFront(); } }
+            catch (Exception error) { if (!IsDisposed) { var label = new Label {Dock=DockStyle.Fill,Text=Ui("편집기를 열 수 없습니다. ")+error.Message}; Controls.Add(label); label.BringToFront(); } }
         }
     }
 }

@@ -1,3 +1,4 @@
+import {ui} from "./interface";
 import {StateEffect,type Text} from "@codemirror/state";
 import {EditorView} from "@codemirror/view";
 import {askConfirm} from "./confirm";
@@ -10,14 +11,13 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
   let restoring=false;
   let timer:number|undefined;
   let saved:string|null=null;
-  const english=()=>document.documentElement.lang==="en";
   function save() {
     clearTimeout(timer);
     if (!key || restoring) return;
     try {
       const current=storage.getItem(key);
       if (current!==saved) {
-        status(english()?"Draft changed in another window. Copy your edits before reloading.":"다른 창의 초안이 변경돼 저장을 멈췄습니다. 현재 편집 내용을 복사하세요.");
+        status(ui("다른 창의 초안이 변경돼 저장을 멈췄습니다. 현재 편집 내용을 복사하세요."));
         return;
       }
       if (view.state.doc.eq(synced())) {
@@ -31,7 +31,7 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
       storage.setItem(key,value);
       saved=value;
     } catch {
-      status(english()?"Could not save draft.":"초안을 저장하지 못했습니다.");
+      status(ui("초안을 저장하지 못했습니다."));
     }
   }
   view.dispatch({effects:StateEffect.appendConfig.of(EditorView.updateListener.of(update=>{
@@ -57,14 +57,14 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
       const draft=JSON.parse(saved);
       if (draft.baseline!==source || typeof draft.text!=="string") {
         key="";
-        status(english()?"Source changed. Draft kept separately.":"원문이 달라 기존 초안을 보존했습니다.");
+        status(ui("원문이 달라 기존 초안을 보존했습니다."));
         return;
       }
       const original=view.state.doc;
       restoring=true;
       const restore=await askConfirm(document.body,
-        english()?"Restore your saved draft for this selection?":"이 선택 영역의 저장된 초안을 복원할까요?",
-        english()?"Restore":"복원",english()?"Discard":"초안 삭제");
+        ui("이 선택 영역의 저장된 초안을 복원할까요?"),
+        ui("복원"),ui("초안 삭제"));
       restoring=false;
       if (view.state.doc!==original) return;
       if (!restore) { save(); return; }
@@ -74,7 +74,7 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
     } catch {
       restoring=false;
       key="";
-      status(english()?"Could not load draft.":"초안을 읽지 못했습니다.");
+      status(ui("초안을 읽지 못했습니다."));
     }
   }
   const open=document.getElementById("open-drafts")!;
@@ -82,7 +82,6 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
   open.hidden=false;
   open.onclick=()=>{
     save();
-    const en=english();
     const list=document.getElementById("draft-list")!;
     list.replaceChildren();
     for (const store of [localStorage,sessionStorage]) {
@@ -94,9 +93,9 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
         if (typeof draft?.text!=="string" || typeof draft.baseline!=="string") continue;
         const row=document.createElement("details");
         const title=document.createElement("summary");
-        title.textContent=(draft.name || (en?"Document":"문서"))+" · "+draft.text.slice(0,40);
+        title.textContent=(draft.name || (ui("문서")))+" · "+draft.text.slice(0,40);
         row.append(title);
-        for (const [label,text] of [[en?"Original":"원문",draft.baseline],[en?"Draft":"초안",draft.text]]) {
+        for (const [label,text] of [[ui("원문"),draft.baseline],[ui("초안"),draft.text]]) {
           const field=document.createElement("textarea");
           field.readOnly=true;
           field.value=text;
@@ -104,14 +103,14 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
           row.append(label,field);
         }
         const copy=document.createElement("button"),remove=document.createElement("button");
-        copy.textContent=en?"Copy draft":"초안 복사";
+        copy.textContent=ui("초안 복사");
         copy.onclick=async()=>{
-          try { await navigator.clipboard.writeText(draft.text); copy.textContent=en?"Copied":"복사 완료"; }
+          try { await navigator.clipboard.writeText(draft.text); copy.textContent=ui("복사 완료"); }
           catch { row.querySelectorAll("textarea")[1].select(); }
         };
-        remove.textContent=en?"Delete":"삭제";
+        remove.textContent=ui("삭제");
         remove.onclick=async()=>{
-          if (!await askConfirm(dialog,en?"Delete this draft?":"이 초안을 삭제할까요?")) return;
+          if (!await askConfirm(dialog,ui("이 초안을 삭제할까요?"))) return;
           if (store.getItem(id)!==raw) { open.click(); return; }
           store.removeItem(id);
           if (id===key) saved=null;
@@ -121,7 +120,7 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
         list.append(row);
       }
     }
-    if (!list.childElementCount) list.textContent=en?"No saved drafts":"저장된 초안이 없습니다.";
+    if (!list.childElementCount) list.textContent=ui("저장된 초안이 없습니다.");
     if (!dialog.open) dialog.showModal();
   };
   return {save,bind};

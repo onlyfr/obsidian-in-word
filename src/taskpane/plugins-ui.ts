@@ -1,3 +1,4 @@
+import {ui} from "./interface";
 import {isolateHistory} from "@codemirror/commands";
 import {appendSnippets,snippetSettings} from "../plugins/snippets";
 import type { Compartment } from "@codemirror/state";
@@ -22,9 +23,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""):
 /** Wire the Obsidian plugin host to the task pane: file loading, list, commands, hotkeys. */
 export async function initPlugins(view: EditorView, compartment: Compartment, setStatus: (m: string) => void,openPanel:()=>void=()=>{},transferOptions?:TransferUiOptions): Promise<PluginHost> {
   const library = new PluginLibrary();
-  const dataStore=new LocalDataStore(undefined,id=>setStatus(document.documentElement.lang==="en"
-    ? `${id}: Could not save settings. Changes are available only in this pane.`
-    : `${id}: 설정을 저장하지 못했습니다. 변경 내용은 현재 작업창에만 유지됩니다.`));
+  const dataStore=new LocalDataStore(undefined,id=>setStatus(id+": "+ui("설정을 저장하지 못했습니다. 변경 내용은 현재 작업창에만 유지됩니다.")));
   if(transferOptions && hasPendingTransfer())await transferOptions.exclusive(async()=>{if(await recoverTransfer(library))transferOptions.preferencesChanged();});
   const host = new PluginHost(dataStore, (m) => setStatus(m));
   host.activeView = new MarkdownView(new ObsidianEditor(view));
@@ -85,18 +84,17 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     open = { id, tab };
     choice.value = id;
     content.scrollTop = 0;
-    const en = document.documentElement.lang === "en";
     const manifest = plugins.find((p) => p.manifest.id === id)?.manifest;
     const bar = el("div", "", "settings-bar");
-    const back = el("button", en ? "← Plugins" : "← 목록");
+    const back = el("button", ui("← 목록"));
     back.id = "settings-back";
     back.onclick = () => closeSettings(`plugin-settings-btn-${id}`);
-    const title = el("strong", `${manifest?.name ?? id} ${en ? "settings" : "설정"}`);
+    const title = el("strong", `${manifest?.name ?? id} ${ui("설정")}`);
     title.setAttribute("role", "heading");
     bar.append(back, title);
     if (tabs.length > 1) {
       const sel = el("select");
-      sel.setAttribute("aria-label", en ? "Settings tab" : "설정 탭");
+      sel.setAttribute("aria-label", ui("설정 탭"));
       tabs.forEach((t, i) => sel.append(Object.assign(document.createElement("option"), { value: String(i), textContent: t.name || `탭 ${i + 1}` })));
       sel.value = String(index);
       sel.onchange = () => openSettings(id, Number(sel.value));
@@ -168,7 +166,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     for (const {manifest} of active) {
       const option = new Option(manifest.name, manifest.id);
       option.disabled = !host.settingTabs(manifest.id).length;
-      if (option.disabled) option.text += document.documentElement.lang === "en" ? " · No settings page" : " · 자체 설정 없음";
+      if (option.disabled) option.text += ui(" · 자체 설정 없음");
       choice.add(option);
     }
     choice.value = open?.id ?? "";

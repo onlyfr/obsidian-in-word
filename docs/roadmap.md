@@ -8,6 +8,8 @@ Windows x64 Word의 작업창에서 마크다운을 편집하고 Word 문서에�
 
 Windows 빌드는 Word 추가 기능과 편집기만 패키징합니다. 적용 요청은 [WebView2 메시지](implementation-plan.md)로 주고받습니다. Office.js 작업창과 별도 앱, 본문 자동 전환 실험은 [보관 브랜치](https://github.com/onlyfr/obsidian-in-word/tree/archive/office-js)에 있습니다.
 
+작업창 적용 응답의 타입·JSON Schema·C# DTO 생성과 한국어·영어 공통 문구 관리, Word 문단 범위 재사용을 적용했습니다. [코드 구조와 변경 절차](implementation-plan.md)
+
 ## 다음 작업 순서
 
 1. **목록 확장** — 다단계 번호의 시작값과 이어 번호를 유지할 수 있는지 검사한다. 계층이 불명확한 항목은 보호한다.

@@ -1,3 +1,4 @@
+import type {RenderItem} from "../taskpane/apply.generated";
 import type {checkNote} from "./preflight";
 import {frontMatterLength,parseAttachment} from "./note-syntax";
 import {markdownToHtml,noteCodeRanges} from "../convert/obsidian";
@@ -26,7 +27,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   }
   if (!source.trim()) throw new Error("출력할 본문이 없습니다. 주석과 문서 속성은 Word에 표시되지 않습니다.");
   const sidecar=new MemorySidecar();
-  const objects:{marker:string;xml:string}[]=[];
+  const objects:RenderItem[]=[];
   let prefix="OWBNATIVEMATH";
   while(source.includes(prefix)) prefix+="X";
   let start=0,markdown="";
@@ -148,7 +149,7 @@ function isolateDisplayObjects(doc:Document,prefix:string,display:Set<string>,al
 }
 
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
-export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string,fonts=defaultFonts,display=new Set<string>()) {
+export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,fonts=defaultFonts,display=new Set<string>()) {
   const named=new Map<string,string>();
   const html=markdownToHtml(source,undefined,true,(text,id)=>{
     if (text.includes(prefix)) throw new Error("각주 안의 수식은 본문으로 옮겨 주세요.");

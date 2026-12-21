@@ -29,6 +29,27 @@ describe("native task pane", () => {
     expect((bridge as import('../src/taskpane/apply-protocol').Bridge).postMessage).toHaveBeenCalledWith("fonts:get");
     expect(document.getElementById("status")!.textContent).toContain("마크다운 언어 지원을 불러오지 못했습니다");
   });
+  it("retranslates Word errors and toolbar commands without translating the draft",async()=>{
+    await import("../src/taskpane/taskpane");
+    await settle();
+    const language=document.querySelector<HTMLSelectElement>("#ui-language")!;
+    const status=document.getElementById("status")!;
+    const editor=EditorView.findFromDOM(document.querySelector(".cm-content")!)!;
+    const message="선택 영역이 이동했습니다. 다시 적용하세요.";
+    editor.dispatch({changes:{from:0,insert:message}});
+    language.value="en";
+    language.dispatchEvent(new Event("change"));
+    send({kind:"read-error",message});
+    await vi.waitFor(()=>expect(status.textContent).toBe("The selection moved. Apply again."));
+    expect(document.querySelector("#format-tools button")?.getAttribute("aria-label")).toBe("Bold");
+    expect(editor.contentDOM.textContent).toBe(message);
+    language.value="ko";
+    language.dispatchEvent(new Event("change"));
+    expect(status.textContent).toBe(message);
+    expect(document.querySelector("#format-tools button")?.getAttribute("aria-label")).toBe("굵게");
+    expect(editor.state.doc.toString()).toBe(message);
+  });
+
   it("keeps edits made while confirming a new selection",async()=>{
     await import("../src/taskpane/taskpane");
     const editor=EditorView.findFromDOM(document.querySelector(".cm-content")!)!;

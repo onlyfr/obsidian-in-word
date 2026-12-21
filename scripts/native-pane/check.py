@@ -786,7 +786,20 @@ with ExitStack() as cleanup:
                 subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                                 str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=60)
             long=r"\boxed{"+r"\,x"*41+"+a}"
-            def verify(left,right,mid):
+            # Retry only reads rejected while Word finishes processing a pane click.
+            def verify(*args):
+                import time
+                import pywintypes
+                deadline=time.monotonic()+3
+                while True:
+                    try:
+                        return inspect_equations(*args)
+                    except pywintypes.com_error as error:
+                        if error.hresult not in (-2147418111,-2147417846) or time.monotonic()>=deadline:
+                            raise
+                        time.sleep(.1)
+
+            def inspect_equations(left,right,mid):
                 pictures=[(obj.Range.Start,obj.AlternativeText) for obj in doc.InlineShapes]
                 equations=[(eq.Range.Start,eq.Range.Text) for eq in doc.OMaths]
                 objects=sorted(pictures+equations)

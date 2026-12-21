@@ -53,7 +53,7 @@ export function initWordFonts() {
     const style=styleMode.value;
     const custom=style!=="document" && bodySize.value==="custom";
     if(custom && !customSize.validity.valid)
-      throw new Error(document.documentElement.lang==="en"?"Enter a body size from 6 to 36 pt in half-point steps.":"본문 크기를 6~36pt 사이에서 0.5pt 단위로 입력하세요.");
+      throw new Error("본문 크기를 6~36pt 사이에서 0.5pt 단위로 입력하세요.");
     const sizePt=style==="document" ? 11 : custom ? customSize.valueAsNumber : Number(bodySize.value);
     return {...wordFonts(),style,sizePt};
   }

@@ -1,3 +1,4 @@
+import {ui} from "./interface";
 import {initFormatting} from "./formatting";
 import {openSearchPanel,search,searchKeymap} from "@codemirror/search";
 import { StateEffect, type Text } from "@codemirror/state";
@@ -80,14 +81,13 @@ export function initEditorTools(view:EditorView, openSettings:()=>void) {
   const run=document.getElementById("plugin-run") as HTMLButtonElement;
   let index=0;
   function render() {
-    const en=document.documentElement.lang==="en";
     const actions=[
-      {name:en?"Find":"찾기",run:()=>find()},
-      {name:en?"Replace":"바꾸기",run:()=>find(true)},
-      {name:en?"Undo":"실행 취소",run:()=>undo(view)},
-      {name:en?"Redo":"다시 실행",run:()=>redo(view)},
-      {name:en?"Settings":"설정",run:openSettings},
-      {name:en?"Toggle equation preview":"수식 미리보기 전환",run:()=>enabled.click()},
+      {name:ui("찾기"),run:()=>find()},
+      {name:ui("바꾸기"),run:()=>find(true)},
+      {name:ui("실행 취소"),run:()=>undo(view)},
+      {name:ui("다시 실행"),run:()=>redo(view)},
+      {name:ui("설정"),run:openSettings},
+      {name:ui("수식 미리보기 전환"),run:()=>enabled.click()},
       ...formatting(),
       ...Array.from(plugins.options,option=>({name:option.textContent+" · "+option.value.split(":")[0],run:()=>{
         plugins.value=option.value;
@@ -102,7 +102,7 @@ export function initEditorTools(view:EditorView, openSettings:()=>void) {
       button.onclick=()=>{dialog.close();view.focus();action.run();};
       results.append(button);
     }
-    if (!actions.length) results.textContent=en?"No commands found":"일치하는 명령이 없습니다.";
+    if (!actions.length) results.textContent=ui("일치하는 명령이 없습니다.");
     results.firstElementChild?.classList.add("current");
   }
   function open() {

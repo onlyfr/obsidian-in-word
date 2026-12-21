@@ -1,7 +1,12 @@
+import {ui,formatMessage,translateLabel} from "./interface";
 import {inspectRelease,newerVersion,downloadCommunityPlugin,fetchCommunityCatalog,searchCommunityPlugins,type CommunityPlugin} from '../plugins/community';
 import type {StoredPlugin} from '../plugins/storage';
 
 const PAGE_SIZE=20;
+function detail(error:unknown) {
+  const message=error instanceof Error ? error.message : String(error);
+  return document.documentElement.lang==="en" ? translateLabel(message)??message : message;
+}
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text='')=>{
   const element=document.createElement(tag);element.textContent=text;return element;
 };
@@ -22,9 +27,8 @@ export function initCommunityBrowser(options:{
   const check=get<HTMLButtonElement>("check-updates");
   const updates=get("plugin-updates");
   if (check) check.onclick=()=>options.runOperation(async()=>{
-    const en=document.documentElement.lang==="en";
     updates.replaceChildren();
-    status.textContent=en?"Checking releases…":"릴리스 확인 중…";
+    status.textContent=ui("릴리스 확인 중…");
     const official=new Map((await fetchCommunityCatalog()).map(item=>[item.id,item]));
     for (const plugin of options.installed()) {
       const item=official.get(plugin.manifest.id);
@@ -32,7 +36,7 @@ export function initCommunityBrowser(options:{
       row.append(title);
       updates.append(row);
       if (!item || (plugin.source && plugin.source.repo!==item.repo)) {
-        title.textContent+=en?" · Check source":" · 출처 확인 필요";
+        title.textContent+=ui(" · 출처 확인 필요");
         continue;
       }
       try {
@@ -42,20 +46,20 @@ export function initCommunityBrowser(options:{
         row.append(node("p",notes));
         if (!manifest.version || !newerVersion(manifest.version,old)) continue;
         row.open=true;
-        const install=node("button",en?"Update":"업데이트");
+        const install=node("button",ui("업데이트"));
         install.onclick=()=>options.runOperation(async()=>{
           if (!options.installed().includes(plugin)) throw new Error("설치 목록이 변경되었습니다. 다시 확인하세요.");
           const bundle=await downloadCommunityPlugin(item);
           if (bundle.manifest.version!==manifest.version || bundle.source?.tag!==tag) throw new Error("릴리스가 변경되었습니다. 다시 확인하세요.");
           if (await options.install(bundle)) {
             row.remove();
-            status.textContent=en?"Updated. Enable the plugin below.":"업데이트 완료. 설치 목록에서 켜세요.";
+            status.textContent=ui("업데이트 완료. 설치 목록에서 켜세요.");
           }
         });
         row.append(install);
-      } catch { title.textContent+=en?" · Check failed":" · 확인 실패"; }
+      } catch { title.textContent+=ui(" · 확인 실패"); }
     }
-    status.textContent=en?"Release check complete.":"업데이트 확인 완료";
+    status.textContent=ui("업데이트 확인 완료");
   });
   const render=()=>{
     if (check) check.disabled=busy || fetching;
@@ -84,10 +88,10 @@ export function initCommunityBrowser(options:{
             const bundle=await downloadCommunityPlugin(item);
             const installed=await options.install(bundle);
             status.textContent=installed?`${item.name} 다운로드 완료. 설치 목록에서 ‘켜기’로 적용하세요.`:'교체를 취소했습니다. 기존 설치를 유지합니다.';
-          }catch(error){status.textContent=`${item.name} 다운로드 실패: ${(error as Error).message}`;}
+          }catch(error){status.textContent=formatMessage("{0} 다운로드 실패: {1}",item.name,detail(error));}
         });
         row.append(title,author,description,link);
-        if(installed)row.append(node('p',`설치됨: ${installed.manifest.version??'버전 미상'}`));
+        if(installed)row.append(node("p",formatMessage("설치됨: {0}",installed.manifest.version??ui("버전 미상"))));
         row.append(button);results.append(row);
       }
       get('community-page').textContent=`${filtered.length}개 · ${page+1} / ${totalPages}`;
@@ -99,7 +103,7 @@ export function initCommunityBrowser(options:{
     if(fetching || busy)return;
     fetching=true;status.textContent='공식 Obsidian 플러그인 목록을 불러오는 중…';render();
     try{catalog=await fetchCommunityCatalog();hasCatalog=true;page=0;status.textContent=`공식 목록 ${catalog.length}개. 이름·설명·제작자로 검색하세요.`;}
-    catch(error){status.textContent=`목록을 불러오지 못했습니다: ${(error as Error).message} 목록 버튼으로 다시 시도할 수 있습니다.`;}
+    catch(error){status.textContent=formatMessage("목록을 불러오지 못했습니다: {0} 목록 버튼으로 다시 시도할 수 있습니다.",detail(error));}
     finally{fetching=false;render();}
   };
   search.oninput=()=>{page=0;render();};

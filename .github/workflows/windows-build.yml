@@ -24,6 +24,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build native/word-addin/NativePane.csproj -c Release
+      - name: Verify generated reply parser
+        shell: powershell
+        run: ./scripts/native-pane/check-contract.ps1
       - name: Package native add-in
         shell: pwsh
         run: |
