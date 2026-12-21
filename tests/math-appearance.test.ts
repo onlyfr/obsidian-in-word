@@ -1,5 +1,5 @@
 import {afterEach,expect,it} from 'vitest';
-import {normalizeMathAppearance,mathAppearanceKey,selectionMathAppearance} from '../src/convert/math-appearance';
+import {nativeMathAppearance,normalizeMathAppearance,mathAppearanceKey,selectionMathAppearance} from '../src/convert/math-appearance';
 import {loadMathAppearance,saveMathAppearance,loadMathAppearanceSource,saveMathAppearanceSource} from '../src/taskpane/preferences';
 import {MemorySidecar} from '../src/convert/sidecar';
 import {renderWithSidecar} from '../src/convert/obsidian';
@@ -33,4 +33,15 @@ it('keeps source identity while separating size/colour caches and reuses the sel
  expect([...first.pictures.values()][0].body).not.toBe([...next.pictures.values()][0].body);
  await applyMathImages(q.html,q.equations,sc,loader,'images',{sizePt:16,color:'#123456'});expect(renders).toBe(2);
  expect([...sc.entries()].map(([,entry])=>entry.latex)).toEqual(['x^2','x^2']);
+});
+
+it("uses current Word values independently and falls back on direct or mixed input",()=>{
+ const body={body:"Pretendard Variable",sizePt:13},manual={sizePt:16,color:"#123456"};
+ const mixed={size:9999999,color:null,name:""};
+ expect(nativeMathAppearance("manual",manual,mixed,body)).toEqual(manual);
+ expect(nativeMathAppearance("selection",manual,null,body)).toEqual({sizePt:13,color:"#000000"});
+ expect(nativeMathAppearance("document",manual,mixed,body)).toEqual({sizePt:13,color:"#000000",fontFamily:body.body});
+ expect(nativeMathAppearance("document",manual,{size:18.5,color:null,name:"Arial"},body)).toEqual({sizePt:18.5,color:"#000000",fontFamily:"Arial"});
+ expect(nativeMathAppearance("selection",manual,{size:48,color:"#ABCDEF",name:"Arial"},body)).toEqual({sizePt:13,color:"#abcdef"});
+ expect(nativeMathAppearance("document",manual,{name:"+Body"},{...body,body:""})).toEqual({sizePt:13,color:"#000000"});
 });

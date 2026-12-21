@@ -2,7 +2,7 @@ import {askConfirm} from "./confirm";
 import {trackDrafts} from "./drafts";
 import {initEditorTools} from "./editor-tools";
 import {initInterface} from "./interface";
-import {selectionMathAppearance,documentFontName} from "../convert/math-appearance";
+import {nativeMathAppearance,type WordMathFont} from "../convert/math-appearance";
 import {wordObjectLabels} from "./object-labels";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
@@ -192,14 +192,13 @@ if (nativeEditor) {
   for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("빈 문서에는 바로 적용하고, 기존 본문은 불러오거나 새로 삽입하세요.");
   let originalSelection: {readId:string;markdown:string} | undefined;
-  const nativeWindow = window as unknown as Window & {planCellChange?:(partial?:boolean,direct?:boolean)=>unknown; chrome:{webview:EventTarget}};
+  const nativeWindow = window as unknown as Window & {planCellChange?:(partial?:boolean,direct?:boolean,font?:WordMathFont|null)=>unknown; chrome:{webview:EventTarget}};
   let planBlocks:typeof import("../body/native-port").nativeBlockChanges | undefined;
   let mapCaret:typeof import("../body/caret-map").sourceCaret|undefined;
   let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
   let mixed: ((md:string)=>(string|null)[]) | undefined;
   let richResult:unknown;
   let resumeReview:((missing:string[])=>void)|undefined;
-  let selectedFont:{size:number;color:string;name:string} | undefined;
   let generation=0;
   let onlyMath=false;
   let preservedMath:string[]=[];
@@ -212,7 +211,7 @@ if (nativeEditor) {
   let initial=true;
   let directDraft=false;
   let submitted = view.state.doc;
-  nativeWindow.planCellChange = (partial=false,direct=false) => {
+  nativeWindow.planCellChange = (partial=false,direct=false,wordFont) => {
     try {
       const insert=direct || (initial && !partial);
       if (busy || (!insert && (!originalSelection || (!planCell && !directDraft)))) throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
@@ -244,14 +243,10 @@ if (nativeEditor) {
         const readId=original.readId;
         richResult=null;
         resumeReview=undefined;
-        let appearance=mathAppearance;
-        if (mathOutput.value==="images" && mathSource.value!=="manual") {
-          appearance=selectionMathAppearance(selectedFont ?? {});
-          if(mathSource.value==="document") appearance.fontFamily=documentFontName(selectedFont?.name);
-        }
         const draft=submitted;
         const mode=mathOutput.value==="images" ? "images" : "hybrid";
         const fonts={...wordFonts(),sizePt:Number(bodySize.value)};
+        const appearance=mode==="images" ? nativeMathAppearance(appearanceSource(mathSource.value),mathAppearance,wordFont,fonts) : mathAppearance;
         const unchanged=draft.eq(syncedDoc);
         const current=()=>token===generation && draft===view.state.doc;
         const cancelled=()=>({error:document.documentElement.lang==="en"?"Apply cancelled.":"적용을 취소했습니다."});
@@ -393,7 +388,6 @@ if (nativeEditor) {
       initial=false;
       directDraft=false;
       blocks=newBlocks;
-      selectedFont=data.appearance;
       preservedMath=preserved;
       generation++;
       const unique=uniqueObjects(markdown,preserved);

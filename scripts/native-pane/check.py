@@ -218,10 +218,11 @@ with ExitStack() as cleanup:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.getElementById("math-output").value="MODE";
+            document.getElementById("math-appearance-source").value="PROFILE";
             const source="Intro\n**Before**\n$$\nx^2\n$$\nAfter\nTail\n\nLeft\n$$y$$\n$$z$$\nRight\n\nInline $w$ end";
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById("status").textContent="Long input ready";
-            """.replace("MODE",mode),encoding="utf8")
+            """.replace("MODE",mode).replace("PROFILE",os.getenv("OIW_PROFILE","manual")),encoding="utf8")
         if "--styles" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const timer=setInterval(()=>{
@@ -685,6 +686,29 @@ with ExitStack() as cleanup:
             assert doc.Undo() and doc.Content.Text=="\r" and doc.Redo()
             verify_bullets()
             print("PASS: bullet and numbered lists with equations",mode)
+            raise SystemExit(0)
+        if "--mixed-math-font" in sys.argv:
+            from urllib.parse import unquote
+            from xml.etree.ElementTree import fromstring
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
+            doc.Content.Text="Before y after"
+            doc.OMaths.Add(doc.Range(7,8))
+            doc.Content.Font.Name="Cambria Math"
+            doc.Content.Font.Size=17
+            doc.Range(0,3).Font.Size=22
+            doc.Range(0,3).Font.Color=255
+            doc.Content.Select()
+            assert doc.Content.Font.Size==9999999 and doc.Content.Font.Color==9999999
+            before=doc.Content.Text
+            subprocess.run([*pane,"$y$","-Raster"],check=True,timeout=60)
+            assert doc.InlineShapes.Count==1 and doc.OMaths.Count==0
+            parts=doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1")
+            entries=json.loads(unquote(fromstring(parts.Item(1).XML).text))
+            entry=next(e for e in entries.values() if e.get("latex")=="x^2")
+            assert entry["renderProfile"]=="pt=11;rgb=000000;native1=Cambria%20Math",entry.get("renderProfile")
+            assert doc.Undo() and doc.Content.Text==before and doc.Redo()
+            print("PASS: mixed size and color, retained document font, Undo/Redo")
             raise SystemExit(0)
         if "--alignment" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
@@ -1354,7 +1378,7 @@ with ExitStack() as cleanup:
         def restart_owned_word():
             global word,process_handle
             word.Quit(0)
-            assert win32event.WaitForSingleObject(process_handle,15000)==win32event.WAIT_OBJECT_0
+            assert win32event.WaitForSingleObject(process_handle,45000)==win32event.WAIT_OBJECT_0
             word=win32com.client.DispatchEx("Word.Application")
             word.Visible=True
             bootstrap=word.Documents.Add()
@@ -1427,7 +1451,7 @@ with ExitStack() as cleanup:
     finally:
         word.Quit(0)
         del word
-        if process_handle and win32event.WaitForSingleObject(process_handle,15000) != win32event.WAIT_OBJECT_0:
+        if process_handle and win32event.WaitForSingleObject(process_handle,45000) != win32event.WAIT_OBJECT_0:
             raise RuntimeError("Owned Word process did not finish closing")
 
 for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",

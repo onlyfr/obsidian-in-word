@@ -267,6 +267,18 @@ namespace ObsidianInWord.NativePane
 
         private bool applying;
         public EditorControl() { Controls.Add(partial); Controls.Add(insert); Controls.Add(apply); Controls.Add(read); }
+        // Read at apply time, including direct paste and insertion without a prior read.
+        private static object MathFont(dynamic range)
+        {
+            try {
+                dynamic font=range.Font;
+                int rgb=(int)font.Color;
+                string color=rgb==-16777216 ? "#000000" : rgb>=0 && rgb<=0xffffff && rgb!=9999999 ?
+                    string.Format("#{0:x2}{1:x2}{2:x2}",rgb&255,(rgb>>8)&255,(rgb>>16)&255) : null;
+                return new {size=(double)font.Size,color,name=(string)font.Name};
+            } catch (System.Runtime.InteropServices.COMException) { return null; }
+        }
+
         private async void ApplyCell(CoreWebView2 core,bool partialOnly=false,bool insertOnly=false)
         {
             if (applying || core.Source != "https://editor.oiw.invalid/index.html") return;
@@ -295,7 +307,8 @@ namespace ObsidianInWord.NativePane
                 int clickedStart=window.Selection.Start,clickedEnd=window.Selection.End;
                 int directStart=range.Start,directEnd=range.End;
                 string directXml=direct ? SelectionMarkup((string)range.WordOpenXML) : null;
-                var reply = await core.ExecuteScriptAsync(direct ? "window.planCellChange(false,true)" : partialOnly ? "window.planCellChange?.(true)" : "window.planCellChange?.()");
+                string args=(partialOnly?"true":"false")+","+(direct?"true":"false")+","+json.Serialize(MathFont(range));
+                var reply = await core.ExecuteScriptAsync("window.planCellChange?.("+args+")");
                 var change = json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(reply);
                 if(change!=null && change.ContainsKey("pending"))
                 {
@@ -1073,12 +1086,7 @@ namespace ObsidianInWord.NativePane
                 partial.Visible=blocks!=null;
                 apply.Enabled=true;
                 appliedXml=null;
-                dynamic font=range.Font;
-                int rgb=(int)font.Color;
-                string color=rgb==-16777216 ? "#000000" : rgb>=0 && rgb<=0xffffff && rgb!=9999999 ?
-                    string.Format("#{0:x2}{1:x2}{2:x2}",rgb&255,(rgb>>8)&255,(rgb>>16)&255) : null;
-                var appearance=new {size=(double)font.Size,color,name=(string)font.Name};
-                result = new {documentName=(string)window.Document.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(window.Document),blockData,appearance,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                result = new {documentName=(string)window.Document.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(window.Document),blockData,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error)
             {

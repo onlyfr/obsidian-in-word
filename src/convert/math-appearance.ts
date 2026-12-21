@@ -27,3 +27,25 @@ export function mathAppearanceKey(value?:Partial<MathAppearance>):string{
   const {sizePt,color}=normalizeMathAppearance(value);
   return sizePt===11 && color==='#000000' && !value?.fontFamily?'':`pt=${sizePt};rgb=${color.slice(1)}${value?.fontFamily ? ";native1="+encodeURIComponent(value.fontFamily) : ""}`;
 }
+
+export interface WordMathFont {size?:number;color?:string|null;name?:string|null}
+
+// Word reports mixed attributes independently (wdUndefined, null or empty).
+// Preserve each usable attribute even if another one is missing.
+export function nativeMathAppearance(source:MathAppearanceSource, manual:MathAppearance,
+  font:WordMathFont|null|undefined, body:{sizePt:number;body:string}):MathAppearance {
+  if(source==="manual") return manual;
+  const size=font?.size;
+  const style=normalizeMathAppearance({
+    sizePt:typeof size==="number" && size>=6 && size<=36 && Number.isInteger(size*2) ? size : body.sizePt,
+    color:font?.color??undefined,
+  });
+  if(source==="document") {
+    for(const name of [font?.name,body.body]) {
+      if(!name) continue;
+      try { style.fontFamily=documentFontName(name); break; }
+      catch { /* Word theme aliases are not usable CSS font families. */ }
+    }
+  }
+  return style;
+}

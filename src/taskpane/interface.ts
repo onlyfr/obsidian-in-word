@@ -65,7 +65,7 @@ const english:Record<string,string> = {
   "Word 크기·색 + 문서 글꼴 우선": "Use Word font, size and color",
   "수식 그림 크기 (pt)": "Size (pt)",
   "수식 그림 색": "Color",
-  "‘모두 그림’의 다음 적용부터 사용합니다. Word 선택 영역에서 가져오면 적용할 때마다 통일된 크기(6–36pt)·RGB 색을 읽으며, 서식이 섞여 있으면 직접 지정을 안내합니다. 문서 글꼴 우선은 선택 영역의 글꼴을 사용하고, 없는 수학 기호는 수학 글꼴로 표시합니다. 직접 지정의 기본값은 11pt·검정이며, 표 등 원본 보존 개체는 그대로 유지합니다.": "Applies next time you use All as images. Use a selection with a single size (6–36 pt) and RGB color, or choose Custom. Missing glyphs use a math font. Defaults to 11 pt and black.",
+  "‘모두 그림’에서 Word 서식을 선택하면 적용 시점의 크기(6–36pt)와 색을 사용합니다. 크기가 섞이거나 범위를 벗어나면 본문 크기, 색이 섞이면 검정을 사용합니다. 문서 글꼴을 확인할 수 없으면 설정한 본문 글꼴, 그다음 MathJax TeX를 사용합니다.": "For image output, Word formatting uses the current size (6–36pt) and color. Mixed or unsupported sizes use the body size. Mixed colors use black. If the Word font is unavailable, the selected body font or MathJax TeX is used.",
   "작업창 에디터": "Editor",
   "아래 옵션은 작업창의 마크다운 에디터에 적용됩니다.": "These options apply to the Markdown editor in this pane.",
   "줄 번호 표시": "Show line numbers",
