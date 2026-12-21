@@ -263,3 +263,20 @@ it("keeps protected previews on one line and rejects changed or moved previews",
  for(const draft of [original.replace("body","new"),original.replace(a,b),original.replace(a,""),original+"\n\n"+a])
    expect(()=>nativeBlockChanges(blocks,original,draft)).toThrow();
 });
+
+it("updates native list text without duplicating labels or rewriting protected items",()=>{
+ const blocks=[{kind:null,text:"Top",prefix:"- "},{kind:"목록",text:"Nested"},{kind:null,text:"Three",prefix:"3. "}];
+ const original="- Top\n\n[Word 원본 목록 2] Nested\n\n3. Three";
+ expect(nativeBlockChanges(blocks,original,original.replace("Top","New").replace("Three","Edited"))).toEqual([
+   {first:0,last:0,text:"New"},{first:2,last:2,text:"Edited"}]);
+ for(const replacement of ["4. Three","Three","3. ","3. Three\n\n4. Added","3. Three\nNext","3. A\tB"])
+   expect(()=>nativeBlockChanges(blocks,original,original.replace("3. Three",replacement))).toThrow();
+ expect(()=>nativeBlockChanges(blocks,original,original.replace("- Top\n\n",""))).toThrow();
+ expect(()=>nativeBlockChanges(blocks,original,original.replace("Nested","rewrite"))).toThrow();
+});
+
+it("keeps literal prefixes in list text and permits independent plain edits",()=>{
+ const blocks=[{kind:null,text:"plain"},{kind:null,text:"- literal",prefix:"- "},{kind:null,text:"next",prefix:"5) "}];
+ expect(nativeBlockChanges(blocks,"plain\n\n- - literal\n\n5) next","edited\n\n- - kept\n\n5) next")).toEqual([
+  {first:0,last:0,text:"edited"},{first:1,last:1,text:"- kept"}]);
+});

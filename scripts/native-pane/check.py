@@ -147,7 +147,11 @@ with ExitStack() as cleanup:
             if(old.includes("Book start") && (!old.includes("Book start Book middle Book end") ||
                 !old.includes("Note start Note middle Note end") || !old.includes("Box start Box middle Box end"))) return;
             if(label==='그림 출력') {const option=document.querySelector('#math-output');option.value='images';option.dispatchEvent(new Event('change'));const source=document.querySelector('#math-appearance-source');source.value='document';source.dispatchEvent(new Event('change'));}
-            const text=old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?old+' changed':
+            if(old.includes("Outer begin") && (!old.includes("Outer begin Inner text Outer end") ||
+                !old.includes("Table before CellOne Table after"))) return;
+            if(old.includes("Bullet alpha") && (!old.includes("- Bullet alpha") || !old.includes("1. Number first") ||
+                !old.includes("2. Number second") || !old.includes("Hidden start Hidden middle Hidden end"))) return;
+            const text=old.includes("Bullet alpha") ? old.replace("Bullet alpha","Bullet changed").replace("Number second","Number edited") : old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?(old.endsWith(' changed')?old:old+' changed'):
               old.replace('[1행 3열] Plain','[1행 3열] Revised').replace('[3행 3열] Plain','[3행 3열] Changed').replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             if(old.startsWith("한글") && v.state.selection.main.head!==7) throw Error("caret read");
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
@@ -325,6 +329,101 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--complex-scopes" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+            doc.Content.Text="First edit\rOuter begin\rInner text\rOuter end\rTable before\rTable after\rTracked start\rTracked end\rLast edit"
+            def span(a,b):
+                return doc.Range(doc.Paragraphs(a).Range.Start,doc.Paragraphs(b).Range.End-1)
+            doc.ContentControls.Add(0,span(2,4)).Title="Outer"
+            doc.ContentControls.Add(0,span(3,3)).Title="Inner"
+            doc.TrackRevisions=True
+            span(7,8).InsertBefore("Revised ")
+            doc.TrackRevisions=False
+            pos=span(6,6).Start
+            table=doc.Tables.Add(doc.Range(pos,pos),2,2)
+            table.Cell(1,1).Range.InsertBefore("CellOne")
+            doc.Bookmarks.Add("AcrossTable",doc.Range(span(5,5).Start,table.Range.End+11))
+            original=doc.Content.Text
+            table.Range.Select()
+            subprocess.run([*pane,"[Word 원본 책갈피"],check=True,timeout=60)
+            doc.Content.Select()
+            subprocess.run([*pane,"[Word 원본 변경 추적","-Blocks"],check=True,timeout=75)
+            def verify(text):
+                assert doc.Content.Text==text,ascii(doc.Content.Text)
+                assert sorted(x.Title for x in doc.ContentControls)==["Inner","Outer"]
+                assert "CellOne" in doc.Bookmarks("AcrossTable").Range.Text
+                assert doc.Revisions.Count==1 and doc.Revisions(1).Range.Text=="Revised "
+            expected=original.replace("First edit","Changed first").replace("Last edit","Changed last")
+            verify(expected)
+            assert doc.Undo()
+            verify(original)
+            assert doc.Redo()
+            verify(expected)
+            print("PASS: nested controls, bookmark spanning table, tracked change")
+            raise SystemExit(0)
+        if "--lists" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+            doc.Content.Text="First edit\rBullet alpha\rBullet beta\rBetween\rNumber first\rNumber second\rHidden start\rHidden middle\rHidden end\rLast edit"
+            def span(a,b):
+                return doc.Range(doc.Paragraphs(a).Range.Start,doc.Paragraphs(b).Range.End-1)
+            span(2,3).ListFormat.ApplyBulletDefault()
+            span(5,6).ListFormat.ApplyNumberDefault()
+            span(2,2).Words(1).Font.Bold=True
+            doc.Bookmarks.Add("_HiddenFixture",span(7,9))
+            doc.Bookmarks.ShowHidden=False
+            original=doc.Content.Text
+            span(8,8).Select()
+            subprocess.run([*pane,"[Word 원본 책갈피"],check=True,timeout=60)
+            doc.Content.Select()
+            subprocess.run([*pane,"Bullet alpha","-Blocks"],check=True,timeout=60)
+            expected=original.replace("Bullet alpha","Bullet changed").replace("Number second","Number edited")
+            def verify(d,text):
+                assert d.Content.Text==text,ascii(d.Content.Text)
+                assert d.Paragraphs(2).Range.Words(1).Font.Bold
+                assert d.Paragraphs(2).Range.ListFormat.ListType==2
+                assert [d.Paragraphs(i).Range.ListFormat.ListString for i in (5,6)]==["1.","2."]
+                assert d.Bookmarks("_HiddenFixture").Range.Text=="Hidden start\rHidden middle\rHidden end"
+            verify(doc,expected)
+            assert not doc.Bookmarks.ShowHidden
+            assert doc.Undo()
+            verify(doc,original)
+            assert doc.Redo()
+            verify(doc,expected)
+            saved=fixture/"lists.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            snapshot=fixture/"check-lists.docx"
+            shutil.copyfile(saved,snapshot)
+            reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+            try: verify(reopened,expected)
+            finally: reopened.Close(0)
+            print("PASS: native bullet and numbered text, hidden bookmark, bold, undo, redo and reopen")
+            raise SystemExit(0)
+        if "--dense" in sys.argv:
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+            prefix="outside text\r"*1100
+            body="Before fixture\rRemove me\r"+"".join(f"Row {i:04} unchanged\r" for i in range(300))+"Tail fixture\r"
+            doc.Content.Text=prefix+body+"other text\r"*16000
+            for i in range(1000):
+                doc.Bookmarks.Add(f"Outer{i}",doc.Range(i*13,i*13+5))
+            start=len(prefix)
+            doc.Bookmarks.Add("Inside",doc.Range(start+25,start+31))
+            original=doc.Content.Text
+            for _ in range(3):
+                doc.Range(start,start+len(body)).Select()
+                subprocess.run([*pane,"Before fixture","-DeleteBlock"],check=True,timeout=90)
+                assert doc.Content.Text==original.replace("Remove me\r","")
+                assert doc.Bookmarks("Inside").Range.Text=="Row 00"
+                assert doc.Undo() and doc.Content.Text==original
+            doc.Range(start,start+len(body)).Select()
+            subprocess.run([*pane,"Before fixture","-PartialDraft"],check=True,timeout=60)
+            subprocess.run([*pane,"선택한 본문을 적용했습니다.","-PartialApply"],check=True,timeout=60)
+            assert doc.Content.Text==original.replace("Before fixture","Local fixture")
+            assert doc.Undo() and doc.Content.Text==original
+            print("PASS: dense document",len(original),"characters",doc.Bookmarks.Count,"bookmarks")
+            raise SystemExit(0)
         if "--embeds" in sys.argv:
             from zipfile import ZipFile
             from xml.etree import ElementTree as ET
@@ -718,10 +817,12 @@ with ExitStack() as cleanup:
             print("PASS: earlier native build opened in Word, upgraded in place and edited the saved document")
         doc.Content.Text = "Before normal bold end\r\rsecond line after"
         doc.Range(14,18).Font.Bold = True
+        pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+        subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
         doc.Range(7,35).Select()
         before = (doc.Content.Text, doc.Range(14,18).Font.Bold, word.Selection.Start, word.Selection.End, doc.Saved)
         subprocess.run(["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd)], check=True, timeout=45)
+                        str(doc.ActiveWindow.Hwnd),"-ReadOnly"], check=True, timeout=45)
         assert before == (doc.Content.Text, doc.Range(14,18).Font.Bold, word.Selection.Start, word.Selection.End, doc.Saved)
         subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                         str(doc.ActiveWindow.Hwnd),"normal **bold** end","-EditText"],check=True,timeout=30)
@@ -793,9 +894,10 @@ with ExitStack() as cleanup:
                 second = word.Documents.Add()
                 second.Content.Text = "Second window draft"
                 second.Range(7,13).Font.Bold = True
+                subprocess.run([*pane[:-1],str(second.ActiveWindow.Hwnd),"-Open","-OpenOnly"],check=True,timeout=45)
                 second.Content.Select()
                 subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                                str(second.ActiveWindow.Hwnd),"Second **window** draft","-Open"],check=True,timeout=45)
+                                str(second.ActiveWindow.Hwnd),"Second **window** draft"],check=True,timeout=45)
                 first.Activate()
                 subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                                 str(first.Hwnd),"**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com","-Existing"],check=True,timeout=30)
@@ -1187,8 +1289,9 @@ with ExitStack() as cleanup:
         links=image_links(before_file)
         assert [alt for alt,_ in links]==["owb:math:feedabcd x","ordinary","owb:math:feedabcd x"]
         assert len(set(digest for _,digest in links))==3
+        subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
         doc.Paragraphs(2).Range.Select()
-        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->","-Open"],check=True,timeout=30)
+        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->"],check=True,timeout=30)
         doc.Content.Select()
         baseline=doc.Content.Text
         subprocess.run([*pane,"$x$<!-- Word 개체 3 -->","-Blocks"],check=True,timeout=30)
@@ -1207,9 +1310,11 @@ with ExitStack() as cleanup:
         assert doc.Content.Text==edited and doc.Shapes.Count==1 and doc.Tables.Count==1
         assert doc.Shapes(1).TextFrame.TextRange.Text.rstrip("\r")=="Mixed box"
         assert doc.Tables(1).Cell(1,1).Range.Text=="Merged cell\r\x07"
+        # Opening the pane after a Word restart can collapse the selection.
+        subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
         doc.InlineShapes(1).Range.Paragraphs(1).Range.Select()
         assert word.Selection.InlineShapes.Count==3
-        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->","-Open"],check=True,timeout=45)
+        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->"],check=True,timeout=45)
         # Read a different unique range after reopening to exclude a stale WebView result.
         doc.Paragraphs(1).Range.Select()
         subprocess.run([*pane,"Added","-EditText"],check=True,timeout=30)

@@ -124,7 +124,7 @@ First citation[^a] and another reference to the same source[^a].
 
 - **••• → Numbered list** and **Bullet list** replace existing markers. Indent child items to nest them. Parent numbering resumes afterward. Choosing the same list type again removes its markers.
 
-When loading from Word, paragraphs with native footnotes, lists or hyperlinks may be protected to preserve the original.
+**Load a Word list** by selecting complete items and clicking **Load**. Top-level bullets appear as `- Item` and decimal labels as `3. Item` or `3) Item`. Edit the text and click **Apply** to keep Word's numbering and bullet style. Change numbering, nesting and item count in Word. Nested, partially selected and object-bearing items remain protected, as do paragraphs containing footnotes or links.
 
 ## Highlights and tasks
 

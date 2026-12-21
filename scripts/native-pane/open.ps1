@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft,[switch]$LongInput,[switch]$InsertOnly,[switch]$Revise,[switch]$OpenOnly)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft,[switch]$LongInput,[switch]$InsertOnly,[switch]$Revise,[switch]$OpenOnly,[switch]$ReadOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -6,7 +6,7 @@ function Find-Name($name) {
     $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name)
     $root.FindAll(4,$condition) | Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
 }
-if (!$Expected -or $Open -or $Existing) {
+if ((!$Expected -and !$ReadOnly) -or $Open -or $Existing) {
 $deadline = [DateTime]::UtcNow.AddSeconds(15)
 do { $button = Find-Name '네이티브 편집기'; if ($button) { break }; Start-Sleep -Milliseconds 200 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$button) {throw 'Native ribbon command not found'}
@@ -93,7 +93,7 @@ do {
     }
     if ($LongInput -and (Find-Name "바꿀 범위를 선택하거나 새로 삽입을 누르세요.")) {throw "Expected empty document"}
     if ($LongInput -and (Find-Name "범위를 편집할 수 없습니다.")) {throw "Word rejected equation range"}
-    if ($PartialDraft) { $confirm=Find-Name "바꿔서 불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
+    if ($PartialDraft -or ($Expected -and !$ApplyOnly -and !$PartialApply -and !$InsertOnly -and (Find-Name "시험 본문 수정"))) { $confirm=Find-Name "바꿔서 불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
     if ($Expected) {
         if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)}) {
             if ($PartialDraft) {Press-Button (Find-Name "시험 부분 수정");return}

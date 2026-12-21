@@ -27,8 +27,13 @@ python -u scripts/native-pane/check.py --notes
 python -u scripts/native-pane/check.py --protected
 python -u scripts/native-pane/check.py --boundaries
 python -u scripts/native-pane/check.py --embeds
+python -u scripts/native-pane/check.py --lists
+python -u scripts/native-pane/check.py --complex-scopes
+python -u scripts/native-pane/check.py --dense
 ```
 
+- `--lists`는 실제 글머리표와 숫자 목록, 굵은 글씨와 숨겨진 책갈피를 검사합니다. `--complex-scopes`는 중첩 콘텐츠 컨트롤, 표를 감싸는 책갈피, 변경 추적을 함께 검사합니다.
+- `--dense`는 196,039자와 책갈피 1,001개가 있는 문서에서 303문단을 세 번 읽고 한 문단을 삭제한 뒤 실행 취소합니다. 마지막에는 한 문단만 적용합니다. 시간에는 작업창 UI 응답 대기가 포함됩니다.
 - `--notes`는 임시 이미지와 합성 문장을 사용해 본문·표 안 이미지, 크기·정렬, 인라인 서식 왕복 및 원본 파일 삭제 후 재열기를 확인합니다.
 - `--long`은 200,001자 거부와 빈 문서에 200,000자 적용, 제목·표·수식·코드 보존 및 실행 취소와 다시 실행을 검사합니다.
 - 기본 검사는 문단 서식, 수식과 그림, 병합·중첩 표, 외부 수정 충돌, 실행 취소와 다시 실행, 저장 후 재열기를 확인합니다. 대형 문서에서는 선택 영역을 세 번 수정하고 주변 개체와 서식을 비교합니다.

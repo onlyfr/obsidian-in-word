@@ -201,7 +201,7 @@ if (nativeEditor) {
     const at=text.indexOf(item);
     return at>=0 && text.indexOf(item,at+item.length)<0;
   });
-  let blocks: {kind:string|null;text:string}[] | undefined;
+  let blocks: {kind:string|null;text:string;prefix?:string|null}[] | undefined;
   let planPlain: ReturnType<typeof import("../body/native-port").readNativeTable>["planPlain"];
   let initial=true;
   let directDraft=false;
@@ -363,7 +363,7 @@ if (nativeEditor) {
       const preserved:string[]=[];
       const newBlocks=data.blockData as typeof blocks;
       const markdown = newBlocks?.map((block,index)=>{
-        if (!block.kind) return (block.text??"").replace(/\r$/,"");
+        if (!block.kind) return (block.prefix??"")+(block.text??"").replace(/\r$/,"");
         const label=protectedPreview(block.kind,index,block.text??"");
         const preview=data.blockData[index];
         if (!preview.xml) return label;
@@ -412,6 +412,9 @@ if (nativeEditor) {
       showTableCopies(table?.copies,!!planPlain,table?.nestedCells);
       if(newBlocks) {
         const count=newBlocks.filter(block=>block.kind).length;
+        if(newBlocks.some(block=>block.prefix)) return [document.documentElement.lang==="en"
+          ? "Edit list text only. Keep numbering, bullets and Word markers unchanged."
+          : "목록의 글만 수정하세요. 번호·글머리표·Word 원본 표식은 유지하세요."];
         return [document.documentElement.lang==="en"
           ? `${count} Word originals protected. Edit plain paragraphs only.`
           : `Word 원본 ${count}개 보존 · 표식은 그대로 두고 일반 문단의 글만 수정하세요.`];

@@ -129,7 +129,7 @@ export function protectedPreview(kind:string,index:number,text:string) {
   return !value ? label : label+" "+(value.length>160 ? value.slice(0,159)+"…" : value);
 }
 
-export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],original:string,draft:string) {
+export function nativeBlockChanges(blocks:{kind:string|null;text:string;prefix?:string|null}[],original:string,draft:string) {
   const previous=original.split("\n\n"), next=draft.split("\n\n");
   const changes:{first:number;last:number;text:string;remove?:true}[]=[];
   // Index only protected lines. A duplicate anywhere in the draft makes the anchor ambiguous.
@@ -146,10 +146,16 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string}[],origi
     const end=i===blocks.length ? next.length : anchors.get(previous[i])!;
     if(end<from) throw new Error("Word 원본 표식과 순서를 유지하세요.");
     const old=previous.slice(first,i), fresh=next.slice(from,end);
+    // Native list labels are presentation only. Never write them into the run.
+    const hasList=blocks.slice(first,i).some(b=>b.prefix);
+    if(hasList && old.length!==fresh.length) throw new Error("목록이 포함된 구간은 항목 수를 유지하세요.");
     if(old.length===fresh.length) {
       for(let j=0;j<old.length;j++) {
         if(old[j]===fresh[j])continue;
-        const text=fresh[j];
+        const prefix=blocks[first+j].prefix??"";
+        const text=fresh[j].slice(prefix.length);
+        if(prefix && (!fresh[j].startsWith(prefix) || !text.trim() || text.includes("\t")))
+          throw new Error("목록 번호와 글머리표를 유지하고 항목 내용만 수정하세요.");
         if(/[\x00-\x08\x0a-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
         changes.push({first:first+j,last:first+j,text});
       }
