@@ -1,6 +1,6 @@
 import {EditorState,EditorSelection} from "@codemirror/state";
 import {expect,it} from "vitest";
-import {formatSelection} from "../src/taskpane/formatting";
+import {formatSelection,numberedFootnote} from "../src/taskpane/formatting";
 
 it("toggles formatting while preserving selection direction",()=>{
  const state=EditorState.create({doc:"한글",selection:EditorSelection.single(2,0)});
@@ -38,4 +38,13 @@ it("indents two-space children enough for numbered Markdown",()=>{
  const doc="- top\n  - nested\n- last";
  const state=EditorState.create({doc,selection:EditorSelection.single(0,doc.length)});
  expect(state.update(formatSelection(state,"1. ","")).state.doc.toString()).toBe("1. top\n   1. nested\n2. last");
+});
+
+it("appends unused numbered definitions and moves each cursor to its own body",()=>{
+ const state=EditorState.create({doc:"한글 A[^1]",extensions:EditorState.allowMultipleSelections.of(true),
+   selection:EditorSelection.create([EditorSelection.range(2,0),EditorSelection.cursor(8)],1)});
+ const result=state.update(numberedFootnote(state)).state;
+ expect(result.doc.toString()).toBe("한글[^2] A[^1][^3]\n\n[^2]: \n[^3]: ");
+ expect(result.selection.main.head).toBe(result.doc.length);
+ expect(result.selection.ranges.map(r=>result.doc.lineAt(r.head).text)).toEqual(["[^2]: ","[^3]: "]);
 });

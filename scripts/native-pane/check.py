@@ -226,7 +226,14 @@ with ExitStack() as cleanup:
               clearInterval(timer);
               inline.value="Courier New";block.value="Arial";
               const view=document.querySelector('.cm-content').cmTile.root.view;
-              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished\n\nFirstLine\nSecondLine\n\nNextParagraph\n\nSee [[Lesson|Details]] here[^n].\n\n3. ParentOne\n   1. NestedOne\n   2. NestedTwo\n4. ParentTwo\n\n[^n]: Example note"}});
+              const menu=document.querySelector("#format-tools select");
+              const action=Array.from(menu.options).find(o=>o.textContent==="번호 각주 삽입");
+              menu.value=action.value;
+              menu.dispatchEvent(new Event("change"));
+              if(view.state.doc.toString()!=="[^1]\n\n[^1]: " || view.state.selection.main.head!==view.state.doc.length)
+                throw new Error("Numbered note command failed");
+              view.dispatch({changes:{from:0,to:view.state.doc.length,insert:""}});
+              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished\n\nFirstLine\nSecondLine\n\nNextParagraph\n\nSee [[Lesson|Details]] here[^n]. Again[^n] and again[^n].\n\n3. ParentOne\n   1. NestedOne\n   2. NestedTwo\n4. ParentTwo\n\n[^n]: Example note\n    Next line\n\n    Another paragraph"}});
               document.getElementById("status").textContent="Long input ready";
             },50);
             """,encoding="utf8")
@@ -589,7 +596,13 @@ with ExitStack() as cleanup:
             assert locate_style("BlockCode").Font.Name=="Courier New"
             assert locate_style("Text").Font.Name=="Arial"
             assert "FirstLine\vSecondLine\rNextParagraph" in doc.Content.Text
-            assert doc.Footnotes.Count==1 and "Example note" in doc.Footnotes(1).Range.Text
+            def verify_notes(d):
+                assert d.Footnotes.Count==1
+                assert "Example note\vNext line\rAnother paragraph" in d.Footnotes(1).Range.Text,ascii(d.Footnotes(1).Range.Text)
+                refs=[f for f in d.Fields if "NOTEREF" in f.Code.Text]
+                assert len(refs)==2 and all(f.Result.Text=="1" for f in refs),ascii(d.Content.Text)
+                assert "Next line" not in d.Content.Text and "NOTE" not in d.Content.Text
+            verify_notes(doc)
             assert "Details" in doc.Content.Text and doc.Hyperlinks.Count==1
             assert doc.Hyperlinks(1).Address.replace("open/?","open?")=="obsidian://open?file=Lesson"
             for name,number,level in [("ParentOne","3.",1),("NestedOne","1.",2),("NestedTwo","2.",2),("ParentTwo","4.",1)]:
@@ -605,7 +618,17 @@ with ExitStack() as cleanup:
             assert locate_style("Check").Font.Color!=locate_style("Warning").Font.Color
             assert "Confirmed" in doc.Content.Text and "Careful" in doc.Content.Text and "[!" not in doc.Content.Text
             assert doc.Undo() and doc.Content.Text=="\r"
-            assert doc.Footnotes.Count==0
+            assert doc.Footnotes.Count==0 and doc.Redo()
+            verify_notes(doc)
+            saved=fixture/"notes.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            snapshot=fixture/"check-notes.docx"
+            shutil.copyfile(saved,snapshot)
+            reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+            try:
+                reopened.Fields.Update()
+                verify_notes(reopened)
+            finally: reopened.Close(0)
             print("PASS: line breaks, native footnotes, links, nested numbering, fonts and callouts")
             raise SystemExit(0)
         if "--actions" in sys.argv:

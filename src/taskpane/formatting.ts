@@ -2,12 +2,13 @@ import {EditorSelection,EditorState,StateEffect} from "@codemirror/state";
 import {EditorView,keymap} from "@codemirror/view";
 import {isolateHistory} from "@codemirror/commands";
 
-const tools=[
+const tools:[string,string,string,string|null,string?][]=[
   ["B","굵게","Bold","**"],
   ["I","기울임","Italic","*"],
   ["U","밑줄","Underline","<u>","</u>"],
   ["S","취소선","Strikethrough","~~"],
   ["ƒ𝑥","인라인 수식","Inline equation","$"],
+  ["","번호 각주 삽입","Insert numbered footnote",null],
   ["","인라인 각주","Inline footnote","^[","]"],
   ["","주석","Comment","%%"],
   ["","접힌 노트","Collapsed note","> [!note]-\n> ",""],
@@ -100,6 +101,26 @@ export function formatSelection(state:EditorState,left:string,right=left) {
   });
 }
 
+export function numberedFootnote(state:EditorState) {
+  const source=state.doc.toString();
+  const used=new Set(Array.from(source.matchAll(/\[\^(\d+)\]/g),m=>m[1]));
+  let id=1;
+  const markers=state.selection.ranges.map(({to})=>{
+    while(used.has(String(id))) id++;
+    return {from:to,insert:"[^"+(id++)+"]"};
+  });
+  const gap=source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n";
+  const definitions=markers.map(m=>m.insert+": ");
+  const changes=state.changes([...markers,{from:source.length,insert:gap+definitions.join("\n")}]);
+  let pos=changes.newLength;
+  const cursors=definitions.reverse().map(text=>{
+    const cursor=EditorSelection.cursor(pos);
+    pos-=text.length+1;
+    return cursor;
+  });
+  return {changes,selection:EditorSelection.create(cursors.reverse(),state.selection.mainIndex)};
+}
+
 export function initFormatting(view:EditorView) {
   const bar=document.getElementById("format-tools")!;
   const enabled=document.getElementById("toolbar-enabled") as HTMLInputElement;
@@ -107,7 +128,8 @@ export function initFormatting(view:EditorView) {
     icon,name:document.documentElement.lang==="en"?en:ko,
     run:()=>{
       if(view.composing || view.state.readOnly) return false;
-      view.dispatch({...formatSelection(view.state,left,right),annotations:isolateHistory.of("full"),scrollIntoView:true});
+      const edit=left===null ? numberedFootnote(view.state) : formatSelection(view.state,left,right);
+      view.dispatch({...edit,annotations:isolateHistory.of("full"),scrollIntoView:true});
       view.focus();
       return true;
     }

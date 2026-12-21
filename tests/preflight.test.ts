@@ -79,3 +79,12 @@ it("does not show a clean review, pages warnings, and refuses stale approvals",a
    view.destroy();
  }
 });
+
+it("recognizes indented footnote bodies without consuming an unindented paragraph",()=>{
+ const s="A[^a] B[^b] C[^c]\n\n[^a]:\n    ok\n[^b]:\n\talso ok\n[^c]:\nnot a note";
+ expect(checkNote(s).issues.map(i=>s.slice(i.from,i.to))).toEqual(["[^c]","[^c]"]);
+});
+
+it("does not reject duplicate-looking definitions hidden inside comments during scanning",()=>{
+ expect(()=>checkNote("A[^a]\n\n[^a]: one\n    two\n%%\n[^a]: hidden\n%%")).not.toThrow();
+});

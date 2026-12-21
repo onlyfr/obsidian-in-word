@@ -30,7 +30,7 @@ export function checkNote(source:string) {
       const attachment=parseAttachment(match[1]);
       if(attachment) images.push({from,to,file:attachment.file});
       else issues.push({from,to,kind:"embed"});
-    } else if (/^:[ \t]+\S/.test(body.slice(to-offset)) && (pos<4 ? /^ *$/.test(body.slice(0,pos)) : /\n {0,3}$/.test(body.slice(pos-4,pos)))) {
+    } else if (/^:(?:[ \t]+\S|[ \t]*\r?\n(?:[ \t]*\r?\n)*(?: {4}| {0,3}\t)[ \t]*\S)/.test(body.slice(to-offset)) && (pos<4 ? /^ *$/.test(body.slice(0,pos)) : /\n {0,3}$/.test(body.slice(pos-4,pos)))) {
       definitions.add(match[2]);
     } else references.push({from,to,kind:"reference",id:match[2]});
   }

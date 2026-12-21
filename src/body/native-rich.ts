@@ -142,10 +142,13 @@ function isolateDisplayObjects(doc:Document,prefix:string,display:Set<string>,al
 
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
 export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[],prefix:string,fonts=defaultFonts,display=new Set<string>()) {
-  const html=markdownToHtml(source,undefined,true,text=>{
+  const named=new Map<string,string>();
+  const html=markdownToHtml(source,undefined,true,(text,id)=>{
     if (text.includes(prefix)) throw new Error("각주 안의 수식은 본문으로 옮겨 주세요.");
     const marker=prefix+"NOTE"+objects.length+"END";
-    const note={marker,xml:"",footnote:text};
+    const first=id && named.get(id);
+    if(id && !first) named.set(id,marker);
+    const note=first ? {marker,xml:"",noteRef:first} : {marker,xml:"",footnote:text};
     objects.push(note);
     return marker;
   });

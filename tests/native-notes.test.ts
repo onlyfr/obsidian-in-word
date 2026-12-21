@@ -157,3 +157,26 @@ it("keeps prose between horizontal rules and ignores delimiters in code",async()
  expect(html).toContain("Example: keep");
  expect(html).toContain("#tag ^[note] %%literal%%");
 });
+
+it("shares a named note across references and keeps inline notes independent",async()=>{
+ const source="첫째[^한글] ^[같은 설명] 둘째[^한글] 셋째[^한글]\n\n[^한글]: 같은 설명\n    다음 줄\n\n\t두 번째 문단\n\n본문";
+ const {html,objects}=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
+ expect(objects).toMatchObject([{footnote:"같은 설명\n다음 줄\n\n두 번째 문단"},{footnote:"같은 설명"},{noteRef:objects[0].marker},{noteRef:objects[0].marker}]);
+ expect(html).toContain("본문");
+ expect(html).not.toContain("다음 줄");
+ expect(html).not.toContain("&nbsp;");
+});
+
+it("supports an indented definition after a colon and preserves unused lines",async()=>{
+ const {html,objects}=await renderNativeRich("A[^a]\r\n\r\n[^a]:\r\n    first\r\n    second\r\n[^unused]: keep\r\n    more\r\nnext","hybrid",{sizePt:11,color:"#000000"});
+ expect(objects).toMatchObject([{footnote:"first\nsecond"}]);
+ expect(html).toContain("[^unused]: keep<br>    more");
+ expect(html).toContain("next");
+});
+
+it("keeps code literal and rejects duplicate definitions or math in continuations",async()=>{
+ const render=(s:string)=>renderNativeRich(s,"hybrid",{sizePt:11,color:"#000000"});
+ expect((await render("    [^code]: sample\n\nsee [^code]")).objects).toEqual([]);
+ await expect(render("a[^x]\n\n[^x]: a\n    b\n[^x]: c")).rejects.toThrow("중복");
+ await expect(render("a[^x]\n\n[^x]: a\n    $x$")).rejects.toThrow("각주 안");
+});

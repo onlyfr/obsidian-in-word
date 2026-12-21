@@ -41,7 +41,7 @@ export function preprocessCallouts(src: string): string {
 interface StyleEnv extends Record<string,unknown> {
   nativeNotes?: boolean;
   notes?: Map<string,string>;
-  addFootnote?:(text:string)=>string;
+  addFootnote?:(text:string,id?:string)=>string;
   styles?: Map<string, string>;
   images?: {sidecar:Sidecar;missing:string[]};
 }
@@ -105,23 +105,35 @@ md.block.ruler.before("paragraph","native_empty_paragraph",(state,line,_end,sile
   return true;
 });
 
-md.block.ruler.before("reference","note_definition",(state,line,_end,silent)=>{
+md.block.ruler.before("reference","note_definition",(state,line,end,silent)=>{
   const env=state.env as StyleEnv;
   if (!env.addFootnote || state.parentType!=="root" || state.sCount[line]>=4) return false;
   const raw=state.src.slice(state.bMarks[line]+state.tShift[line],state.eMarks[line]);
-  const match=/^\[\^([^\s\[\]]+)\]:[ \t]+(.+)$/.exec(raw);
+  const match=/^\[\^([^\s\[\]]+)\]:(?:[ \t]+(.*))?$/.exec(raw);
   if (!match) return false;
-  if (silent) return true;
+  const parts:string[]=[];
+  if (match[2]?.trim()) parts.push(match[2]);
+  let next=line+1;
+  for(let i=next;i<end;i++) {
+    if(state.isEmpty(i)) continue;
+    if(state.sCount[i]<4) break;
+    if(parts.length && i>next) parts.push("");
+    parts.push(state.getLines(i,i+1,4,false));
+    next=i+1;
+  }
+  if(!parts.length) return false;
+  if(silent) return true;
   const notes=env.notes??=new Map();
-  if (notes.has(match[1])) throw new Error("중복된 각주 이름입니다: "+match[1]);
-  notes.set(match[1],match[2]);
+  if (!env.scanOnly && notes.has(match[1])) throw new Error("중복된 각주 이름입니다: "+match[1]);
+  notes.set(match[1],parts.join("\n"));
   const token=state.push("note_definition","",0);
-  token.content=raw;
+  token.content=state.src.slice(state.bMarks[line],state.eMarks[next-1]);
+  token.map=[line,next];
   token.meta={id:match[1]};
-  state.line=line+1;
+  state.line=next;
   return true;
 },{alt:["paragraph"]});
-md.renderer.rules.note_definition=(tokens,i)=>tokens[i].hidden?"":"<p>"+md.utils.escapeHtml(tokens[i].content)+"</p>\n";
+md.renderer.rules.note_definition=(tokens,i)=>tokens[i].hidden?"":"<p>"+md.utils.escapeHtml(tokens[i].content).replace(/\n/g,"<br>")+"</p>\n";
 
 md.inline.ruler.before("link","note_reference",(state,silent)=>{
   const {src,pos}=state;
@@ -159,7 +171,7 @@ md.core.ruler.after("inline","note_references",state=>{
     if(token.type!=="note_reference") continue;
     used.add(token.content);
     token.type="text";
-    token.content=env.addFootnote(env.notes!.get(token.content)!);
+    token.content=env.addFootnote(env.notes!.get(token.content)!,token.content);
   }
   for(const block of state.tokens) if(block.type==="note_definition") block.hidden=used.has(block.meta!.id as string);
 });
@@ -284,7 +296,7 @@ export function noteCodeRanges(source:string) {
   const starts=[0];
   for(let pos=source.indexOf("\n");pos>=0;pos=source.indexOf("\n",pos+1)) starts.push(pos+1);
   const tokens:ReturnType<typeof md.parse>=[];
-  md.block.parse(source,md,{},tokens);
+  md.block.parse(source,md,{addFootnote:()=>"",scanOnly:true},tokens);
   for (const token of tokens) {
     if ((token.type==="fence" || token.type==="code_block") && token.map)
       ranges.push({start:starts[token.map[0]],end:starts[token.map[1]]??source.length});

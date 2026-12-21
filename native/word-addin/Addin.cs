@@ -672,6 +672,10 @@ namespace ObsidianInWord.NativePane
                         locations.Add(Tuple.Create((int)search.Start,(int)search.End,item));
                         nextMarker=search.End;
                     }
+                    // Later references are inserted first. Resolve fields once the
+                    // original footnote exists and Word has assigned all numbers.
+                    var noteTargets=new Dictionary<string,string>();
+                    var noteFields=new List<dynamic>();
                     foreach (var location in locations.AsEnumerable().Reverse())
                     {
                         int at=location.Item1,oldLength=doc.Content.End,count=location.Item2-at;
@@ -691,10 +695,22 @@ namespace ObsidianInWord.NativePane
                             }
                             continue;
                         }
+                        if (item.TryGetValue("noteRef",out var firstNote)) {
+                            string key=(string)firstNote;
+                            if(!noteTargets.TryGetValue(key,out var bookmark))
+                                noteTargets[key]=bookmark="_Oiw"+Guid.NewGuid().ToString("N");
+                            dynamic field=doc.Fields.Add(doc.Range(at,location.Item2),-1,
+                                "NOTEREF "+bookmark+@" \f \h",false);
+                            noteFields.Add(field);
+                            continue;
+                        }
                         if (item.TryGetValue("footnote",out var note)) {
-                            dynamic reference=doc.Range(at,location.Item2);
-                            reference.Delete();
-                            doc.Footnotes.Add(doc.Range(at,at),Type.Missing,(string)note);
+                            doc.Range(at,location.Item2).Delete();
+                            string text=((string)note).Replace("\n\n","\r").Replace("\n","\v");
+                            dynamic added=doc.Footnotes.Add(doc.Range(at,at));
+                            added.Range.Text=text;
+                            if(noteTargets.TryGetValue((string)item["marker"],out var targetName))
+                                doc.Bookmarks.Add(targetName,added.Reference);
                             continue;
                         }
                         if (item.ContainsKey("file")) {
@@ -724,6 +740,9 @@ namespace ObsidianInWord.NativePane
                         }
 
                     }
+                    foreach(dynamic field in noteFields)
+                        if(!(bool)field.Update())
+                            throw new InvalidOperationException("각주 상호 참조를 갱신할 수 없습니다.");
                     if (preserveTerminator) {
                         int limit=doc.Content.End-tail;
                         if (limit>start && (string)doc.Range(limit-1,limit+1).Text=="\r\r" &&
