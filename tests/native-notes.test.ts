@@ -118,7 +118,7 @@ it("renders tags, inline footnotes, section links, extra blank lines and horizon
  expect(html).toContain("<code");
  expect(html).toContain("border-bottom");
  expect(html).toContain(encodeURIComponent("강의#개요"));
- expect(html).toContain('class="MsoNormal">&nbsp;</p>');
+ expect(html).toMatch(/class="MsoNormal"[^>]*>&nbsp;<\/p>/);
  expect(objects).toMatchObject([{footnote:"추가 설명"}]);
 });
 it("keeps nested style runs stable through repeated Word reads and writes",async()=>{
@@ -206,5 +206,17 @@ it("uses Word Normal on generated native paragraphs, including the fast path",as
    const doc=new DOMParser().parseFromString(html,"text/html");
    expect(doc.querySelectorAll("p").length).toBeGreaterThan(1);
    expect(doc.querySelectorAll("p:not(.MsoNormal)")).toHaveLength(0);
+ }
+});
+
+it.each([9,11,13])("sizes Word paragraphs and six heading levels from %ipt",async sizePt=>{
+ const fonts={body:"",code:"Consolas",sizePt};
+ const headings=Array.from({length:6},(_,i)=>"#".repeat(i+1)+" Heading");
+ for(const source of ["Plain",["Body",...headings,"- List","| A | B |\n|---|---|\n| a | b |"].join("\n\n")]) {
+   const {html}=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"},fonts);
+   const doc=new DOMParser().parseFromString(html,"text/html");
+   for(const el of doc.querySelectorAll<HTMLElement>("p,li,td,th")) expect(el.style.fontSize).toBe(sizePt+"pt");
+   if(source!=="Plain") [9,6,4,2,1,0].forEach((n,i)=>
+     expect(doc.querySelector<HTMLElement>("h"+(i+1))?.style.fontSize).toBe((sizePt+n)+"pt"));
  }
 });

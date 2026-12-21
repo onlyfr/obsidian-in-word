@@ -85,7 +85,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   return {html,objects,sidecar:Array.from(sidecar.entries()).length ? sidecarToXml(sidecar) : ""};
 }
 
-const defaultFonts={body:"",code:"Consolas"};
+const defaultFonts:{body:string;code:string;sizePt?:number}={body:"",code:"Consolas"};
 const callouts=[
   ["note","✎","#275DB0","#EAF2FF"],
   ["abstract summary tldr","≡","#126881","#E3F6FA"],
@@ -168,11 +168,18 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     objects.push(note);
     return marker;
   });
-  if (!display.size && !fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) return html;
+  const size=fonts.sizePt===9 || fonts.sizePt===13 ? fonts.sizePt : 11;
+  if (!display.size && !fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) {
+    // Avoid a DOM round trip for long notes containing only normal paragraphs.
+    if(!/<(?!p class="MsoNormal">|\/p>|br>)/.test(html))
+      return html.replaceAll('<p class="MsoNormal">','<p class="MsoNormal" style="font-size: '+size+'pt;">');
+  }
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
   for (const code of doc.querySelectorAll("code")) {
     const pre=code.closest("pre");
     code.style.fontFamily=JSON.stringify(fonts.code);
+    // Word gives <code> its own 12pt web default even inside a sized paragraph.
+    code.style.fontSize=size+"pt";
     if (pre) pre.style.fontFamily=code.style.fontFamily;
   }
   for (const quote of doc.querySelectorAll("blockquote")) {
@@ -216,11 +223,6 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
       paragraph.setAttribute("style",`border-left:3pt solid ${color};background:${background};padding:6pt 10pt;margin:0 0 4pt`);
     }
   }
-  if (fonts.body) {
-    for (const block of doc.querySelectorAll<HTMLElement>("p,li,td,th,h1,h2,h3,h4,h5,h6")) {
-      block.style.fontFamily=JSON.stringify(fonts.body);
-    }
-  }
   const aligned=new Map<string,string>();
   const finish=()=>{
     if(aligned.size) doc.body.normalize();
@@ -228,6 +230,14 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     // Word imports unclassified paragraphs as Normal (Web). Include paragraphs
     // created by splitting display objects and folding callouts, but keep named styles.
     for (const p of doc.querySelectorAll("p:not([class])")) p.className="MsoNormal";
+    const offsets=[9,6,4,2,1,0];
+    for(const block of doc.querySelectorAll<HTMLElement>("p,li,td,th,pre,h1,h2,h3,h4,h5,h6")) {
+      const heading=block.tagName.startsWith("H");
+      const offset=heading ? offsets[Number(block.tagName[1])-1] : 0;
+      // Preserve the compact rule separator and the dedicated code face.
+      if(!block.style.fontSize) block.style.fontSize=(size+offset)+"pt";
+      if(fonts.body && block.tagName!=="PRE") block.style.fontFamily=JSON.stringify(fonts.body);
+    }
     return doc.body.innerHTML;
   };
   // Most notes only need fonts and callouts. Skip token processing and object sorting in that case.

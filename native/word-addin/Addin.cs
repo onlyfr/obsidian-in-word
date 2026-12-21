@@ -712,7 +712,10 @@ namespace ObsidianInWord.NativePane
             string file=Path.Combine(Path.GetTempPath(),"oiw-"+Guid.NewGuid().ToString("N")+".html");
             try
             {
-                File.WriteAllText(file,"<html><head><meta charset='utf-8'></head><body>"+(string)change["html"]+"</body></html>",new System.Text.UTF8Encoding(true));
+                // Word discards sizes matching its HTML heading defaults (e.g. H5 at 10pt).
+                // Use a CSS baseline outside all presets so inline sizes survive import.
+                const string headingBase="<style>h1,h2,h3,h4,h5,h6{font-size:8pt}</style>";
+                File.WriteAllText(file,"<html><head><meta charset='utf-8'>"+headingBase+"</head><body>"+(string)change["html"]+"</body></html>",new System.Text.UTF8Encoding(true));
                 dynamic doc=window.Document;
                 Action saveSidecar=PlanSidecar(doc,(string)change["sidecar"]);
                 int start=range.Start,tail=doc.Content.End-range.End;
@@ -729,6 +732,9 @@ namespace ObsidianInWord.NativePane
                 if(equations.Length>=24 && !doc.TrackRevisions && range.Tables.Count==0) {
                     dynamic scratch=window.Application.Documents.Add(Visible:false);
                     try {
+                        // Word omits explicit sizes equal to the scratch Normal style
+                        // when exporting XML. Match the destination before importing.
+                        scratch.Styles[-1].Font.Size=doc.Styles[-1].Font.Size;
                         scratch.Range(0,0).InsertFile(file);
                         dynamic imported=scratch.Range(0,scratch.Content.End-1);
                         batch=EquationBatch.Prepare((string)imported.WordOpenXML,equations);

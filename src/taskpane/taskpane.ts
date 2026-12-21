@@ -168,6 +168,12 @@ if (nativeEditor) {
   const bridge=(window as any).chrome.webview;
   const bodyFont=document.getElementById("body-font") as HTMLSelectElement;
   const codeFont=document.getElementById("code-font") as HTMLSelectElement;
+  const bodySize=document.getElementById("body-size") as HTMLSelectElement;
+  try {
+    const size=localStorage.getItem("oiw:body-size");
+    if(size && Array.from(bodySize.options).some(o=>o.value===size)) bodySize.value=size;
+  } catch { /* session only */ }
+  bodySize.onchange=()=>{try {localStorage.setItem("oiw:body-size",bodySize.value);} catch { /* session only */ }};
   const wordFonts=()=>({body:bodyFont.value,code:codeFont.value || "Consolas"});
   const pickFolder=document.getElementById("pick-folder")!;
   const clearFolder=document.getElementById("clear-folder")!;
@@ -245,7 +251,7 @@ if (nativeEditor) {
         }
         const draft=submitted;
         const mode=mathOutput.value==="images" ? "images" : "hybrid";
-        const fonts=wordFonts();
+        const fonts={...wordFonts(),sizePt:Number(bodySize.value)};
         const unchanged=draft.eq(syncedDoc);
         const current=()=>token===generation && draft===view.state.doc;
         const cancelled=()=>({error:document.documentElement.lang==="en"?"Apply cancelled.":"적용을 취소했습니다."});

@@ -229,6 +229,11 @@ with ExitStack() as cleanup:
               if(!inline.options.length)return;
               clearInterval(timer);
               inline.value="Courier New";block.value="Arial";
+              const size=document.getElementById("body-size");
+              if(size.value!=="11") throw new Error("Unexpected default size");
+              size.value="SIZE_PT";
+              size.dispatchEvent(new Event("change"));
+              if(localStorage.getItem("oiw:body-size")!==size.value) throw new Error("Size not stored");
               const view=document.querySelector('.cm-content').cmTile.root.view;
               const menu=document.querySelector("#format-tools select");
               const action=Array.from(menu.options).find(o=>o.textContent==="번호 각주 삽입");
@@ -237,10 +242,10 @@ with ExitStack() as cleanup:
               if(view.state.doc.toString()!=="[^1]\n\n[^1]: " || view.state.selection.main.head!==view.state.doc.length)
                 throw new Error("Numbered note command failed");
               view.dispatch({changes:{from:0,to:view.state.doc.length,insert:""}});
-              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished\n\nFirstLine\nSecondLine\n\nNextParagraph\n\nSee [[Lesson|Details]] here[^n]. Again[^n] and again[^n].\n\n3. ParentOne\n   1. NestedOne\n   2. NestedTwo\n4. ParentTwo\n\n[^n]: Example note\n    Next line\n\n    Another paragraph"}});
+              view.dispatch({changes:{from:0,insert:"Text `InlineCode` here\n\n~~~js\nBlockCode\n~~~\n\n> [!check] Good\n> Confirmed\n\n> [!warning]- Watch\n> Careful\n\n==Bright **Bold**==\n\n- [ ] Pending\n- [x] Finished\n\nFirstLine\nSecondLine\n\nNextParagraph\n\nSee [[Lesson|Details]] here[^n]. Again[^n] and again[^n].\n\n3. ParentOne\n   1. NestedOne\n   2. NestedTwo\n4. ParentTwo\n\n# TitleOne\n\n## TitleTwo\n\n### TitleThree\n\n#### TitleFour\n\n##### TitleFive\n\n###### TitleSix\n\n[^n]: Example note\n    Next line\n\n    Another paragraph"}});
               document.getElementById("status").textContent="Long input ready";
             },50);
-            """,encoding="utf8")
+            """.replace("SIZE_PT",os.getenv("OIW_SIZE","11")),encoding="utf8")
         if "--actions" in sys.argv:
             (editor/"fixture-edit.mjs").write_text("""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -710,6 +715,16 @@ with ExitStack() as cleanup:
             assert locate_style("Text").Font.Name=="Arial"
             assert "FirstLine\vSecondLine\rNextParagraph" in doc.Content.Text
             def verify_notes(d):
+                base=int(os.getenv("OIW_SIZE","11"))
+                sizes=[]
+                for label in ("Text","TitleOne","TitleTwo","TitleThree","TitleFour","TitleFive","TitleSix","InlineCode","BlockCode","ParentOne"):
+                    r=d.Content
+                    assert r.Find.Execute(label)
+                    if label.startswith("Title"):
+                        assert r.ParagraphFormat.OutlineLevel==len(sizes)
+                    sizes.append(r.Font.Size)
+                print("Body, headings, code, list",sizes)
+                assert sizes==[base+i for i in (0,9,6,4,2,1,0,0,0,0)]
                 assert d.Footnotes.Count==1
                 assert "Example note\vNext line\rAnother paragraph" in d.Footnotes(1).Range.Text,ascii(d.Footnotes(1).Range.Text)
                 refs=[f for f in d.Fields if "NOTEREF" in f.Code.Text]
@@ -843,7 +858,7 @@ with ExitStack() as cleanup:
                     r=d.Content
                     assert r.Find.Execute(label)
                     assert r.Style.NameLocal==d.Styles(-1).NameLocal,(label,r.Style.NameLocal)
-                    assert metrics(r.Font)==expected,(label,metrics(r.Font),expected)
+                    assert metrics(r.Font)==(expected[0],11,*expected[2:]),(label,metrics(r.Font),expected)
             verify(doc)
             assert doc.Undo() and doc.Content.Text=="\r",ascii(doc.Content.Text[:60])
             assert doc.Redo()

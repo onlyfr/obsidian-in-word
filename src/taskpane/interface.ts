@@ -1,6 +1,10 @@
 const english:Record<string,string> = {
   "Word 글꼴":"Word fonts",
   "기본 글꼴":"Body font",
+  "본문 크기":"Body size",
+  "크게 (13pt)":"Large (13pt)",
+  "보통 (11pt)":"Medium (11pt)",
+  "작게 (9pt)":"Small (9pt)",
   "고정폭 글꼴(코드)":"Monospace (code)",
   "문서 기본값":"Document default",
   "첨부파일":"Attachments",
