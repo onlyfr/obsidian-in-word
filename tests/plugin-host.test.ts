@@ -237,3 +237,24 @@ it("merges arrays, allows the same trigger in different modes and rejects duplic
   expect(()=>snippetSettings(JSON.stringify([item,item]))).toThrow(/중복/);
   expect(()=>snippetSettings(JSON.stringify({snippets:JSON.stringify([item,item])}))).toThrow(/중복/);
 });
+
+it.each([true,false])("ignores a superseded asynchronous plugin load (reject=%s)",async reject=>{
+ const host=new PluginHost();
+ const late=host.load(manifest,`module.exports=class extends require("obsidian").Plugin {
+   async onload(){
+     await Promise.resolve();
+     this.addCommand({id:"stale",name:"Stale"});
+     this.registerEditorExtension([]);
+     this.addSettingTab({display(){}});
+     if(${reject}) throw new Error("old load failed");
+   }
+ }`,".stale{}");
+ const active=await host.load(manifest,toy);
+ expect((await late).loaded).toBe(false);
+ expect(active.loaded).toBe(true);
+ expect(host.commands().map(c=>c.id)).toEqual(["toy:hello"]);
+ expect(host.extensions()).toHaveLength(1);
+ expect(host.settingTabs("toy")).toHaveLength(0);
+ expect(document.querySelector('style[data-plugin="toy"]')).toBeNull();
+ host.unload("toy");
+});

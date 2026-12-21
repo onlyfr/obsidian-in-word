@@ -759,8 +759,7 @@ namespace ObsidianInWord.NativePane
                     (string)doc.Range(range.End-1,range.End).Text!="\r" &&
                     ((string)change["html"]).TrimEnd().EndsWith("</p>",StringComparison.OrdinalIgnoreCase);
                 var items=((System.Collections.IEnumerable)change["objects"]).Cast<Dictionary<string,object>>().ToArray();
-                EquationBatch.ExpandReferences(items);
-                var equations=items.Where(item=>!string.IsNullOrEmpty((string)item["xml"])).ToArray();
+                var equations=items.Where(EquationBatch.IsEquation).ToArray();
                 string batch=null;
                 if(equations.Length>=24 && !doc.TrackRevisions && range.Tables.Count==0) {
                     dynamic scratch=window.Application.Documents.Add(Visible:false);
@@ -773,6 +772,7 @@ namespace ObsidianInWord.NativePane
                         batch=EquationBatch.Prepare((string)imported.WordOpenXML,equations);
                     } finally { scratch.Close(0); }
                 }
+                if(batch==null) EquationBatch.ExpandReferences(items);
                 dynamic undo=window.Application.UndoRecord;
                 undo.StartCustomRecord("Markdown 전체 적용");
                 try
@@ -781,7 +781,7 @@ namespace ObsidianInWord.NativePane
                     if(batch==null) range.InsertFile(file);
                     else {
                         range.InsertXML(batch);
-                        items=items.Where(item=>string.IsNullOrEmpty((string)item["xml"])).ToArray();
+                        items=items.Where(item=>!EquationBatch.IsEquation(item)).ToArray();
                     }
                     int nextMarker=start;
                     var locations=new List<Tuple<int,int,Dictionary<string,object>>>();

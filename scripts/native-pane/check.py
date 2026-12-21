@@ -181,7 +181,7 @@ with ExitStack() as cleanup:
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.getElementById("math-output").value="hybrid";
             const long="\\boxed{"+"\\,x".repeat(41)+"+a}";
-            const source="Start $y$ middle $\\boxed{a}$ end";
+            const source=REPEATED_EDIT ? "Start $y$ middle $y$ end" : "Start $y$ middle $\\boxed{a}$ end";
             view.dispatch({changes:{from:0,insert:source}});
             for(const [label,from,to] of [
               ["혼합 수정","middle","edited"],
@@ -198,7 +198,7 @@ with ExitStack() as cleanup:
               document.body.prepend(button);
             }
             document.getElementById("status").textContent="Long input ready";
-            """,encoding="utf8")
+            """.replace("REPEATED_EDIT",json.dumps(bool(os.getenv("OIW_EDIT_DUPLICATES")))),encoding="utf8")
         if "--preflight" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -330,6 +330,9 @@ with ExitStack() as cleanup:
             const rows=Array.from({length:COUNT},(_,i)=>
               (i%40===0?'## Chapter '+i+'\n\n':'')+(i%5===0?'- ':'')+
               'Line '+i+' **bold** $x_{'+(i%765)+'}^2$ after '+ 'word '.repeat(5));
+            if(REPEAT_EQUATIONS) {
+              for(let i=0;i<rows.length;i++) rows[i]=rows[i].replace(/x_\{\d+\}/,"x_{0}");
+            }
             // A dangling backtick may not consume equations through a later code span.
             rows[0]+=' `tag` stray`';
             const source=rows.join('\n\n')+'\n\n$$z^2$$\n\n'+
@@ -339,7 +342,7 @@ with ExitStack() as cleanup:
               '![[sample.png|center|80]]\n\n'.repeat(Math.ceil(COUNT/30))+'EndMarker\n\n한글 문장 123 text\n\n> [!note] Test\n> Callout';
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById('status').textContent='Long input ready';
-            """.replace("COUNT",str(int(os.getenv("OIW_COUNT","400")))).replace("MODE",os.getenv("OIW_MODE","hybrid")),encoding="utf8")
+            """.replace("REPEAT_EQUATIONS",json.dumps(bool(os.getenv("OIW_REPEAT")))).replace("COUNT",str(int(os.getenv("OIW_COUNT","400")))).replace("MODE",os.getenv("OIW_MODE","hybrid")),encoding="utf8")
         if "--long" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -790,7 +793,7 @@ with ExitStack() as cleanup:
                             key=actual.split(":",2)[2].split(" ")[0]
                             parts=doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1")
                             entries=json.loads(unquote(fromstring(parts.Item(1).XML).text))
-                            assert entries[key]["latex"]==expected
+                            assert entries[key]["latex"]==expected and "png" not in entries[key]
                         else:
                             assert actual.endswith(" "+expected),actual
                     elif expected.startswith(r"\frac"):
@@ -808,6 +811,18 @@ with ExitStack() as cleanup:
             def select():
                 doc.Paragraphs(1).Range.Select()
             pane("Long input ready","-Open","-LongInput")
+            if os.getenv("OIW_EDIT_DUPLICATES"):
+                verify("y","y","middle")
+                select()
+                pane("Start $y$","-Equation")
+                verify("z","y","middle")
+                assert "Word 개체" not in doc.Content.Text
+                assert doc.Undo()
+                verify("y","y","middle")
+                assert doc.Redo()
+                verify("z","y","middle")
+                print("PASS: edit one repeated equation without exposing internal labels")
+                raise SystemExit(0)
             state=("y",r"\boxed{a}","middle")
             for flag,after in [
                 ("-Mixed",("y",r"\boxed{a}","edited")),
@@ -1078,6 +1093,11 @@ with ExitStack() as cleanup:
                 assert d.Paragraphs(3).Range.ListFormat.ListType==0
                 assert d.Paragraphs(2).Range.Words(3).Font.Bold
                 if mode=="images":
+                    if os.getenv("OIW_REPEAT"):
+                        import re
+                        ids=re.findall(r'<wp:docPr id="(\d+)"',d.Content.WordOpenXML)
+                        assert len(set(ids))==len(ids)==d.InlineShapes.Count
+                        assert d.InlineShapes(1).AlternativeText==d.InlineShapes(count).AlternativeText
                     assert d.InlineShapes(1).AlternativeText.startswith("owb:math:")
                     assert d.InlineShapes(1).AlternativeText==d.Tables(1).Cell(2,1).Range.InlineShapes(1).AlternativeText
                     assert d.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1").Count==1

@@ -442,16 +442,28 @@ export async function replaceSelectionWithMarkdown(
       const ops: (() => void)[] = [];
       const styleOps: (() => void)[] = [];
       // insertHtml may ignore class/mso-style-name (e.g. built-in Quote), so set styles explicitly by name.
-      const used = new Set<number>();
+      const byText=new Map<string,number[]>(),markers=new Map<string,number>();
+      // Fill from the end so pop() consumes equal paragraphs in document order.
+      if(styled.length || floats.length || tables.length || active.some(q=>q.display)) {
+        for(let i=paras.length-1;i>=0;i--) {
+          const text=paras[i].text;
+          if(styled.length) {
+            const key=norm(text);
+            const positions=byText.get(key);
+            if(positions) positions.push(i);
+            else byText.set(key,[i]);
+          }
+          if(text.trim().startsWith("OWB")) markers.set(text.trim(),i);
+        }
+      }
       for (const spec of styled) {
-        const idx = paras.findIndex((p, i) => !used.has(i) && norm(p.text) === norm(spec.text));
-        if (idx < 0) continue;
-        used.add(idx);
+        const idx=byText.get(norm(spec.text))?.pop();
+        if(idx===undefined) continue;
         styleOps.push(() => (paras[idx].style = spec.style));
       }
       // Floating objects: replace each marker paragraph with the object's original OOXML.
       floats.forEach((f, n) => {
-        const idx = paras.findIndex((p) => p.text.trim() === f.marker);
+        const idx = markers.get(f.marker) ?? -1;
         if (idx < 0) throw new Error(`부동 개체 위치를 찾을 수 없습니다 (${f.marker})`);
         ops.push(() => paras[idx].insertOoxml(ooxml[n], Word.InsertLocation.replace));
         if(f.table){
@@ -461,7 +473,7 @@ export async function replaceSelectionWithMarkdown(
       });
       // Tables: each replaces its marker paragraph (the original table, or one rebuilt from the markdown).
       tables.forEach((t) => {
-        const idx = paras.findIndex((p) => p.text.trim() === t.marker);
+        const idx = markers.get(t.marker) ?? -1;
         if (idx < 0) throw new Error(`표 위치를 찾을 수 없습니다 (${t.marker})`);
         const tp = wrapPackage(t.ooxml, t.rels);
         ops.push(() => paras[idx].insertOoxml(tp, Word.InsertLocation.replace));
@@ -475,7 +487,7 @@ export async function replaceSelectionWithMarkdown(
         const pic = pictures.get(q.marker);
         const pkg = pic ? wrapPackage(pic.body, pic.rels, pic.parts) : equationPackage(q.omml);
         if (q.display) {
-          const idx = paras.findIndex((p) => p.text.trim() === q.marker);
+          const idx = markers.get(q.marker) ?? -1;
           if (idx < 0) throw new Error(`수식 위치를 찾을 수 없습니다 (${q.marker})`);
           ops.push(() => paras[idx].insertOoxml(pkg, Word.InsertLocation.replace));
         } else {

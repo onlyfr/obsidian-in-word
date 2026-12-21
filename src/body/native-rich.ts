@@ -31,45 +31,36 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   while(source.includes(prefix)) prefix+="X";
   let start=0,markdown="";
   const style=normalizeMathAppearance(mode==="images" ? appearance : undefined);
-  const ommlCache=new Map<string,string>();
   const spans=scan?.equations??(source.includes("$") ? findMath(source,undefined,noteCodeRanges(source)) : []);
+  const compact=spans.length>=24;
+  const first=new Map<string,{omml:string;marker:string}>();
   const equations=spans.map((span,i)=>{
+    const marker=prefix+i+"END";
     const key=(span.display?"D":"I")+span.latex;
-    let omml=ommlCache.get(key);
-    if(omml===undefined) {
-      omml=mode==="images" ? "" : latexToOmml(span.latex,span.display) || "";
-      ommlCache.set(key,omml);
-    }
-    return {...span,omml,img:!omml,marker:prefix+i+"END"};
+    const previous=first.get(key);
+    const omml=previous?.omml ?? (mode==="images" ? "" : latexToOmml(span.latex,span.display) || "");
+    if(!previous) first.set(key,{omml,marker});
+    return {...span,marker,omml,equationRef:compact ? previous?.marker : undefined};
   });
-  const images=await resolveMathImages(equations.filter(e=>e.img),sidecar,
+  // Repeated references don't need a rasterizer result or another image package.
+  const images=await resolveMathImages(equations.filter(e=>!e.omml && !e.equationRef),sidecar,
     ()=>mathRasterizerFor(style),Date.now,mathAppearanceKey(style));
-  // Send one package per distinct equation across the WebView boundary.
-  const packages=new Map<string,string>();
-  const compact=equations.length>=24;
   let imageIndex=0;
   for(const span of equations) {
-    const {marker,omml}=span;
-    let xml:string;
-    const previous=compact && packages.get((span.display?"D":"I")+span.latex);
-    if(previous) {
-      if(!omml) imageIndex++;
-      const repeated={marker,xml:"",equationRef:previous};
+    const {marker,omml,equationRef}=span;
+    markdown+=source.slice(start,span.start)+marker;
+    start=span.end;
+    if(equationRef) {
+      const repeated={marker,xml:"",equationRef};
       objects.push(repeated);
-      markdown+=source.slice(start,span.start)+marker;
-      start=span.end;
-      continue;
-    }
-    if(compact) packages.set((span.display?"D":"I")+span.latex,marker);
-    if(omml) xml=wrapPackage("<w:p>"+omml+"</w:p>");
-    else {
+    } else if(omml) {
+      objects.push({marker,xml:wrapPackage("<w:p>"+omml+"</w:p>")});
+    } else {
       const result=images[imageIndex++];
       if(result.kind!=="image") throw new Error("수식 그림 생성 실패: "+result.reason);
       const image=mathImagePackageParts(result.id,result.entry,objects.length+1,span.display);
-      xml=wrapPackage(image.body,image.rels,image.parts);
+      objects.push({marker,xml:wrapPackage(image.body,image.rels,image.parts)});
     }
-    markdown+=source.slice(start,span.start)+marker;
-    start=span.end;objects.push({marker,xml});
   }
   const display=new Set(equations.filter(eq=>eq.display).map(eq=>eq.marker));
   const html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts,display);
@@ -81,8 +72,8 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   }
   // Word embeds the PNG in the media part. Reopening needs the source and
   // rendering profile only, never a second copy of the image in custom XML.
-  if(compact) for(const [,entry] of sidecar.entries()) delete entry.png;
-  return {html,objects,sidecar:Array.from(sidecar.entries()).length ? sidecarToXml(sidecar) : ""};
+  for(const [,entry] of sidecar.entries()) delete entry.png;
+  return {html,objects,sidecar:images.length ? sidecarToXml(sidecar) : ""};
 }
 
 const defaultFonts:{body:string;code:string;sizePt?:number;style?:string}={body:"",code:"Consolas"};
@@ -175,7 +166,7 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
     // Avoid a DOM round trip for long notes containing only normal paragraphs.
     if(!/<(?!p class="MsoNormal">|\/p>|br>)/.test(html))
       return useDocument ? html : dedicated ? html.replaceAll('<p class="MsoNormal">','<p class="OiwBody">') :
-        html.replaceAll('<p class="MsoNormal">' ,'<p class="MsoNormal" style="font-size: '+size+'pt;">');
+        html.replaceAll('<p class="MsoNormal">','<p class="MsoNormal" style="font-size: '+size+'pt;">');
   }
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
   for (const code of doc.querySelectorAll("code")) {

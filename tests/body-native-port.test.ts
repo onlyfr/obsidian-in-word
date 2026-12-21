@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {protectedPreview,NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeBlockChanges,nativeCellChange,nativeMixedEdit,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
+import {protectedPreview,NativeBodyPort,NativeOutcomeUnknown,nativeBodyBlock,nativeBlockChanges,nativeCellChange,previewReader,splitNativeObjects,stripEquationLabels,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph,type NativeBodyHost,type NativeBodySnapshot,type NativeTransition} from "../src/body/native-port";
 import {BodyEditSession,SelectionMoved,type BodyJournal} from "../src/body/session";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
@@ -239,8 +239,8 @@ it("keeps unsupported Word equations distinct and refuses removal of an original
  expect(preserved).toHaveLength(2);
  expect(preserved[0]).toContain("[Word 수식 · 원본 유지]");
  expect(preserved[0]).not.toBe(preserved[1]);
- expect(nativeMixedEdit(md.replace(" and "," or "),preserved)).toEqual([""," or ",""]);
- expect(()=>nativeMixedEdit(md.replace(preserved[1],""),preserved)).toThrow();
+ expect(splitNativeObjects(md.replace(" and "," or "),preserved)).toEqual([""," or ",""]);
+ expect(splitNativeObjects(md.replace(preserved[1],""),preserved)).toBeUndefined();
 });
 
 it("rejects protected anchors duplicated before their expected position",()=>{
@@ -279,4 +279,35 @@ it("keeps literal prefixes in list text and permits independent plain edits",()=
  const blocks=[{kind:null,text:"plain"},{kind:null,text:"- literal",prefix:"- "},{kind:null,text:"next",prefix:"5) "}];
  expect(nativeBlockChanges(blocks,"plain\n\n- - literal\n\n5) next","edited\n\n- - kept\n\n5) next")).toEqual([
   {first:0,last:0,text:"edited"},{first:1,last:1,text:"- kept"}]);
+});
+
+it("drops only generated duplicate labels when regenerating edited equations",()=>{
+ const labels=["<!-- Word 개체 1 -->","<!-- Word 개체 2 -->"];
+ const objects=labels.map(label=>"$x$"+label);
+ const draft="$z$"+labels[0]+" and "+objects[1]+" <!-- Word 개체 3 -->";
+ expect(splitNativeObjects(draft,objects)).toBeUndefined();
+ expect(stripEquationLabels(draft,objects)).toBe("$z$ and $x$ <!-- Word 개체 3 -->");
+ expect(()=>splitNativeObjects([...objects].reverse().join(" "),objects)).toThrow("순서");
+ expect(splitNativeObjects(objects.join(" ")+objects[1],objects)).toBeUndefined();
+});
+
+it("shares decoded sidecars only for previews of the same selection",()=>{
+ const part=(latex:string)=>"<sidecar>"+encodeURIComponent(JSON.stringify({abcdef12:{kind:"mathimg",html:"",latex}}))+"</sidecar>";
+ const data={xml:"",text:"",start:0,objects:[],pictureAlt:"owb:math:abcdef12"};
+ const parts=[part("x")];
+ const read=previewReader(parts,"Consolas");
+ expect(read(data)).toBe("$x$");
+ parts[0]=part("y");
+ expect(read(data)).toBe("$x$");
+ expect(previewReader(parts,"Consolas")(data)).toBe("$y$");
+ const invalid=previewReader([part("x"),part("y")],"Consolas");
+ expect(()=>invalid(data)).toThrow();
+ expect(()=>invalid(data)).toThrow();
+});
+
+it("recognizes a named code style after a font change and rejects cycles",()=>{
+ const xml=plain("text").replace("<w:r>",'<w:r><w:rPr><w:rStyle w:val="custom"/></w:rPr>')
+   .replace("</pkg:package>",'<pkg:part pkg:name="/word/styles.xml"><pkg:xmlData><w:styles xmlns:w="'+W+'"><w:style w:styleId="custom"><w:name w:val="OIW Code"/></w:style></w:styles></pkg:xmlData></pkg:part></pkg:package>');
+ expect(readNativeSelection(xml,"text","")).toBe("`text`");
+ expect(()=>readNativeSelection(xml.replace("</w:style>",'<w:basedOn w:val="custom"/></w:style>'),"text")).toThrow("순환");
 });

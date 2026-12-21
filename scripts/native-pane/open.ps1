@@ -57,6 +57,15 @@ else {
 $deadline=[DateTime]::UtcNow.AddSeconds(8)
 do { $read=Find-Name '불러오기'; if ($read -and $read.Current.IsEnabled) {break}; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
 if (!$read.Current.IsEnabled -or $read.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {throw 'Read button unavailable'}
+# Scope subsequent UIA reads to the add-in. Scanning the entire Word document
+# is slow on dense documents and can match text in the source instead of the pane.
+$windowRoot=$root
+function Get-EditorRoot($button) {
+    $parent=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($button)
+    if (!$parent) {throw "Native task pane unavailable"}
+    return $parent
+}
+$root=Get-EditorRoot $read
 $toolbar = Find-Name '명령'
 if (!$toolbar) {throw 'Web editor toolbar unavailable'}
 $bottom = $read.Current.BoundingRectangle.Bottom
@@ -87,7 +96,8 @@ $deadline=[DateTime]::UtcNow.AddSeconds($(if ($LongInput) {95} else {8}))
 do {
     try { $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) }
     catch [System.Windows.Automation.ElementNotAvailableException] {
-        $root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
+        $root=$windowRoot
+        $root=Get-EditorRoot (Find-Name "불러오기")
         Start-Sleep -Milliseconds 150
         continue
     }
@@ -95,7 +105,7 @@ do {
     if ($LongInput -and (Find-Name "범위를 편집할 수 없습니다.")) {throw "Word rejected equation range"}
     if ($PartialDraft -or ($Expected -and !$ApplyOnly -and !$PartialApply -and !$InsertOnly -and (Find-Name "시험 본문 수정"))) { $confirm=Find-Name "바꿔서 불러오기"; if ($confirm -and $confirm.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {Press-Button $confirm; continue} }
     if ($Expected) {
-        if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)}) {
+        if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)} | Select-Object -First 1) {
             if ($PartialDraft) {Press-Button (Find-Name "시험 부분 수정");return}
             if ($EditText -or $Mixed -or $Equation -or $Raster -or $Blocks -or $DeleteBlock) {
                 if ($DeleteBlock) {Write-Output ("Read ms: "+$readTimer.ElapsedMilliseconds)}

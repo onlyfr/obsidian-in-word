@@ -52,9 +52,29 @@ export function readNativePicture(alt:string, sidecar?:MemorySidecar):string {
 
 interface NativeObject {start:number;end:number;math?:boolean;alt?:string}
 
-export function readNativeObjects(data:{xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[];sidecars:string[]}, preserved?: string[],codeFont="Consolas") {
+interface ObjectSelection {xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[]}
+function parseSidecars(parts:string[]) {
   const sidecar = new MemorySidecar();
-  for (const xml of data.sidecars) sidecarFromXml(xml,sidecar);
+  for (const xml of parts) sidecarFromXml(xml,sidecar);
+  return sidecar;
+}
+
+// Each preview in a selection shares the same image metadata. Never share across documents.
+export function previewReader(parts:string[],codeFont:string) {
+  let sidecar:MemorySidecar|undefined;
+  let failed=false;
+  return (data:ObjectSelection)=>{
+    if(failed) throw new Error("수식 원본 정보를 읽을 수 없습니다.");
+    if(!sidecar) {
+      try { sidecar=parseSidecars(parts); }
+      catch(error) { failed=true; throw error; }
+    }
+    return readNativeObjects({...data,sidecars:sidecar},undefined,codeFont);
+  };
+}
+
+export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|MemorySidecar}, preserved?: string[],codeFont="Consolas") {
+  const sidecar=Array.isArray(data.sidecars) ? parseSidecars(data.sidecars) : data.sidecars;
   const attachment=(alt:string)=>/^owb:attachment:(!\[\[[^\]\r\n]+\]\])$/.exec(alt)?.[1];
   if (typeof data.pictureAlt === "string") return attachment(data.pictureAlt) ?? readNativePicture(data.pictureAlt,sidecar);
   const doc = new DOMParser().parseFromString(data.xml,"application/xml");
@@ -102,23 +122,30 @@ export function readNativeObjects(data:{xml:string;text:string;start:number;pict
   });
   preserved?.push(...replacements);
   segments.push(data.text.slice(0,right));
-  const md = readNativeSelection(new XMLSerializer().serializeToString(doc),segments.reverse().join(""),codeFont);
+  const md = readNativeSelection(doc,segments.reverse().join(""),codeFont);
   return md.replace(new RegExp(prefix+"(\\d+)END","g"),(_,index)=>replacements[Number(index)]);
 }
 
-/** Split at unambiguous, unchanged object sources; Word edits only the intervening ranges. */
-export function nativeMixedEdit(markdown:string, objects:string[]) {
+/** Missing or ambiguous markers require regeneration for editable equations only.
+ * A reordered original must never be associated with another Word range. */
+export function splitNativeObjects(markdown:string, objects:string[]) {
   let start=0;
   const pieces=[];
   for(const object of objects) {
-    const at=markdown.indexOf(object,start);
-    if(at<0 || markdown.indexOf(object)!==at || markdown.indexOf(object,at+object.length)!==-1)
-      throw new Error("원본 개체를 고유하게 식별할 수 없습니다. 개체 표기와 순서를 유지하세요.");
+    const at=markdown.indexOf(object);
+    if(!object || at<0 || markdown.indexOf(object,at+object.length)!==-1) return;
+    if(at<start) throw new Error("원본 개체의 순서를 유지하세요.");
     pieces.push(markdown.slice(start,at));
     start=at+object.length;
   }
   pieces.push(markdown.slice(start));
   return pieces;
+}
+
+// Disambiguators are for in-place edits only. Never print them in regenerated math.
+export function stripEquationLabels(source:string,originals:string[]) {
+  return source.replace(/<!-- Word 개체 ([1-9]\d*) -->/g,(label,n)=>
+    originals[Number(n)-1]?.endsWith(label) ? "" : label);
 }
 
 /** Keep each protected paragraph on one line, even when Word returns cell or break codes. */
@@ -186,7 +213,7 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string;prefix?:
   return changes;
 }
 
-export function readNativeSelection(xml:string, expected:string,codeFont="Consolas") {
+export function readNativeSelection(xml:string|Document, expected:string,codeFont="Consolas") {
   const {paragraphs} = parseNativeParagraphs(xml,"rendered",true,codeFont);
   const visible = paragraphs.map(p => p.visible).join("\r");
   if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
@@ -358,8 +385,8 @@ export function nativeCellChange(original:string,draft:string) {
   return changes;
 }
 
-function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false,codeFont="Consolas") {
-  const doc = new DOMParser().parseFromString(xml, "application/xml");
+function parseNativeParagraphs(xml:string|Document, mode:"source"|"rendered", note=false,codeFont="Consolas") {
+  const doc = typeof xml==="string" ? new DOMParser().parseFromString(xml, "application/xml") : xml;
   if (doc.querySelector("parsererror")) throw new Error("본문 OOXML을 읽을 수 없습니다");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
   if (!body || Array.from(body.children).some(el => el.namespaceURI !== W || !["p","sectPr"].includes(el.localName)))
@@ -371,14 +398,19 @@ function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false,
     throw new Error("목록·객체·필드·변경 추적은 네이티브 편집 실험 대상이 아닙니다");
   const child = (el: Element | undefined, name: string) => Array.from(el?.children ?? []).find(c => c.namespaceURI === W && c.localName === name);
   const styles = new Map(Array.from(doc.getElementsByTagNameNS(W,"style")).map(el => [el.getAttributeNS(W,"styleId"),el]));
+  const resolved=new Map<string,Element[]>();
   const styleProperties = (id: string, seen = new Set<string>()): Element[] => {
     if (!id) return [];
+    const cached=resolved.get(id);
+    if(cached) return cached;
     if (seen.has(id)) throw new Error("문단 스타일 상속이 순환합니다");
     seen.add(id);
     const style = styles.get(id); if (!style) return [];
     const base = child(style,"basedOn")?.getAttributeNS(W,"val") ?? "";
     const properties = child(style,"rPr");
-    return [...styleProperties(base,seen),...(properties ? [properties] : [])];
+    const result=[...styleProperties(base,seen),...(properties ? [properties] : [])];
+    resolved.set(id,result);
+    return result;
   };
   const defaultStyle=Array.from(styles.values()).find(s=>s.getAttributeNS(W,"type")==="paragraph" && s.getAttributeNS(W,"default")==="1")?.getAttributeNS(W,"styleId") ?? "Normal";
   const on = (properties: Element[], name: string) => {
@@ -396,7 +428,8 @@ function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false,
       const own = child(runNode,"rPr");
       if (mode !== "source" && own && Array.from(own.children).some(p => (note ? ["vertAlign","dstrike","highlight","vanish"] : ["u","vertAlign","dstrike","highlight","shd","vanish"]).includes(p.localName)))
         throw new Error("이 run의 서식은 네이티브 편집 실험에서 아직 보존하지 못합니다");
-      const props = [...paragraphProperties,...styleProperties(child(own,"rStyle")?.getAttributeNS(W,"val") ?? ""),...(own ? [own] : [])];
+      const characterStyle=child(own,"rStyle")?.getAttributeNS(W,"val") ?? "";
+      const props = own ? [...paragraphProperties,...styleProperties(characterStyle),own] : paragraphProperties;
       let text = "";
       for (const part of Array.from(runNode.children)) {
         if (part.localName === "rPr") continue;
@@ -408,7 +441,8 @@ function parseNativeParagraphs(xml:string, mode:"source"|"rendered", note=false,
       visible += text;
       let run = escape(text);
       const fonts = props.map(p => child(p,"rFonts")).filter(p => !!p).at(-1);
-      if (codeFont && fonts?.getAttributeNS(W,"ascii") === codeFont) run = `<code>${run}</code>`;
+      const dedicatedCode=characterStyle && child(styles.get(characterStyle),"name")?.getAttributeNS(W,"val")==="OIW Code";
+      if (dedicatedCode || (codeFont && fonts?.getAttributeNS(W,"ascii") === codeFont)) run = `<code>${run}</code>`;
       if (on(props,"strike")) run = `<s>${run}</s>`;
       if (on(props,"i")) run = `<em>${run}</em>`;
       if (on(props,"b")) run = `<strong>${run}</strong>`;

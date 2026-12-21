@@ -242,6 +242,8 @@ export class PluginHost {
       if (!report.unsupportedApis.includes(n)) report.unsupportedApis.push(n);
     };
     const host = this;
+    // A disabled plugin can still resume after await. It no longer owns this ID.
+    const current=()=>host.reports.get(manifest.id)===report && host.extensionsById.has(manifest.id);
 
     class Component {
       private cleanups: (() => void)[] = [];
@@ -273,6 +275,7 @@ export class PluginHost {
       onload(): void | Promise<void> {}
       onunload(): void {}
       addChild<T extends { unload(): void; load?(): void }>(child: T): T {
+        if(!current()) return child;
         this.children.push(child);
         if (this.loaded) this.startChild(child);
         return child;
@@ -283,15 +286,16 @@ export class PluginHost {
         return child;
       }
       register(cb: () => void) {
-        this.cleanups.push(cb);
+        if(current()) this.cleanups.push(cb);
+        else cb();
       }
       registerEvent(_ref: unknown) {}
       registerDomEvent(el: EventTarget, type: string, cb: any, opts?: any) {
         el.addEventListener(type, cb, opts);
-        this.cleanups.push(() => el.removeEventListener(type, cb, opts));
+        this.register(() => el.removeEventListener(type, cb, opts));
       }
       registerInterval(id: number) {
-        this.cleanups.push(() => clearInterval(id));
+        this.register(() => clearInterval(id));
         return id;
       }
       unload() {
@@ -316,20 +320,23 @@ export class PluginHost {
         return host.store.get(manifest.id) ?? null;
       }
       async saveData(data: unknown) {
+        if(!current()) return;
         host.store.set(manifest.id, data);
       }
       registerEditorExtension(ext: Extension) {
+        if(!current()) return;
         host.extensionsById.get(manifest.id)!.push(ext);
         report.editorExtensions++;
         host.onChange();
       }
       addCommand(cmd: PluginCommand) {
+        if(!current()) return cmd;
         host.commandsById.get(manifest.id)!.push({ ...cmd, id: `${manifest.id}:${cmd.id}` });
         report.commands++;
         return cmd;
       }
       addSettingTab(tab: SettingTabLike) {
-        if (!tab || typeof tab.display !== "function") return;
+        if (!current() || !tab || typeof tab.display !== "function") return;
         const list = host.settingTabsById.get(manifest.id) ?? [];
         if (!list.includes(tab)) list.push(tab);
         host.settingTabsById.set(manifest.id, list);
@@ -337,9 +344,12 @@ export class PluginHost {
         host.onChange();
       }
       removeSettingTab(tab: SettingTabLike) {
+        if(!current()) return;
         const list = host.settingTabsById.get(manifest.id) ?? [];
-        host.settingTabsById.set(manifest.id, list.filter((t) => t !== tab));
-        report.settingsTabs = list.length - 1;
+        if(!list.includes(tab)) return;
+        const remaining=list.filter(t=>t!==tab);
+        host.settingTabsById.set(manifest.id,remaining);
+        report.settingsTabs=remaining.length;
         host.onChange();
       }
       addRibbonIcon() {
@@ -500,6 +510,7 @@ export class PluginHost {
       this.instances.set(manifest.id, plugin);
       if (typeof plugin.load === "function") await plugin.load();
       else await plugin.onload();
+      if(this.instances.get(manifest.id)!==plugin) return report;
       if (stylesCss) {
         const el = document.createElement("style");
         el.dataset.plugin = manifest.id;
@@ -509,7 +520,7 @@ export class PluginHost {
       report.loaded = true;
     } catch (e) {
       report.error = (e as Error).message;
-      this.unload(manifest.id);
+      if(this.reports.get(manifest.id)===report) this.unload(manifest.id);
     }
     this.onChange();
     return report;

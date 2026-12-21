@@ -1,3 +1,4 @@
+import {initWordFonts} from "./word-fonts";
 import {askConfirm} from "./confirm";
 import {trackDrafts} from "./drafts";
 import {initEditorTools} from "./editor-tools";
@@ -166,37 +167,7 @@ if (nativeEditor) {
   status.classList.add("native-status");
   document.getElementById("attachments")!.hidden=false;
   const bridge=(window as any).chrome.webview;
-  const bodyFont=document.getElementById("body-font") as HTMLSelectElement;
-  const codeFont=document.getElementById("code-font") as HTMLSelectElement;
-  const bodySize=document.getElementById("body-size") as HTMLSelectElement;
-  const styleMode=document.getElementById("word-style") as HTMLSelectElement;
-  const customSize=document.getElementById("body-custom") as HTMLInputElement;
-  const showFormatOptions=()=>{
-    const useDocument=styleMode.value==="document";
-    bodyFont.closest("label")!.hidden=bodySize.closest("label")!.hidden=useDocument;
-    customSize.closest("label")!.hidden=useDocument || bodySize.value!=="custom";
-    document.getElementById("document-help")!.hidden=!useDocument;
-    document.getElementById("dedicated-help")!.hidden=styleMode.value!=="dedicated";
-  };
-  for(const control of [styleMode,bodySize,customSize]) {
-    const key="oiw:"+control.id;
-    try {
-      const saved=localStorage.getItem(key);
-      if(saved && control instanceof HTMLSelectElement && Array.from(control.options).some(o=>o.value===saved))
-        control.value=saved;
-      if(saved && control===customSize) {
-        customSize.value=saved;
-        if(!customSize.validity.valid) customSize.value="11";
-      }
-    } catch { /* session only */ }
-    control.onchange=()=>{
-      showFormatOptions();
-      if(!control.reportValidity()) return;
-      try {localStorage.setItem(key,control.value);} catch { /* session only */ }
-    };
-  }
-  showFormatOptions();
-  const wordFonts=()=>({body:bodyFont.value,code:codeFont.value || "Consolas"});
+  const {wordFonts,populateFonts,renderFonts}=initWordFonts();
   const pickFolder=document.getElementById("pick-folder")!;
   const clearFolder=document.getElementById("clear-folder")!;
   const folderError=document.getElementById("folder-error")!;
@@ -218,16 +189,12 @@ if (nativeEditor) {
   let planBlocks:typeof import("../body/native-port").nativeBlockChanges | undefined;
   let mapCaret:typeof import("../body/caret-map").sourceCaret|undefined;
   let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
-  let mixed: ((md:string)=>(string|null)[]) | undefined;
+  let mixed: ((md:string)=>(string|null)[]|undefined) | undefined;
   let richResult:unknown;
   let resumeReview:((missing:string[])=>void)|undefined;
   let generation=0;
   let onlyMath=false;
-  let preservedMath:string[]=[];
-  const uniqueObjects=(text:string,items:string[])=>items.every(item=>{
-    const at=text.indexOf(item);
-    return at>=0 && text.indexOf(item,at+item.length)<0;
-  });
+  let cleanLabels:((source:string)=>string)|undefined;
   let blocks: {kind:string|null;text:string;prefix?:string|null}[] | undefined;
   let planPlain: ReturnType<typeof import("../body/native-port").readNativeTable>["planPlain"];
   let initial=true;
@@ -243,7 +210,7 @@ if (nativeEditor) {
         : "변경한 내용이 없습니다. 작업창에서 내용을 수정한 뒤 적용하세요.");
       setStatus(document.documentElement.lang==="en" ? "Applying to Word…" : "Word에 적용 중…");
       if(submitted.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
-      const source=submitted.toString();
+      let source=submitted.toString();
       const original=originalSelection ?? {readId:"",markdown:""};
       if (!insert && !directDraft && !planText && source===original.markdown)
         throw new Error("변경한 내용이 없습니다.");
@@ -258,21 +225,21 @@ if (nativeEditor) {
         return {blocks:planBlocks!(blocks,original.markdown,source),readId:original.readId};
       }
       if (insert && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source)) throw new Error("원본 개체 표식을 포함한 내용은 새로 삽입할 수 없습니다.");
-      const inlineOnly=source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
+      if(!insert && !directDraft && mixed) {
+        const pieces=mixed(source);
+        if(pieces) return {pieces,readId:original.readId};
+      }
+      if(cleanLabels) source=cleanLabels(source);
+      const inlineOnly=!planText || insert || directDraft || source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
         !/%%|^---[ \t]*$|==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
-      if (insert || directDraft || (onlyMath && (!mixed || !uniqueObjects(source,preservedMath))) || (planText && (!inlineOnly || source.length>4000 && !source.includes("<!-- word:blank -->")))) {
+      if (insert || directDraft || onlyMath || (planText && (!inlineOnly || source.length>4000 && !source.includes("<!-- word:blank -->")))) {
         const token=++generation;
         const readId=original.readId;
         richResult=null;
         resumeReview=undefined;
         const draft=submitted;
         const mode=mathOutput.value==="images" ? "images" : "hybrid";
-        const style=styleMode.value;
-        const custom=style!=="document" && bodySize.value==="custom";
-        if(custom && !customSize.validity.valid)
-          throw new Error(document.documentElement.lang==="en"?"Enter a body size from 6 to 36 pt in half-point steps.":"본문 크기를 6~36pt 사이에서 0.5pt 단위로 입력하세요.");
-        const fonts={...wordFonts(),style,sizePt:custom ? customSize.valueAsNumber : Number(bodySize.value)};
-        if(style==="document") {fonts.body="";fonts.sizePt=11;}
+        const fonts=renderFonts();
         const appearance=mode==="images" ? nativeMathAppearance(appearanceSource(mathSource.value),mathAppearance,wordFont,fonts) : mathAppearance;
         const unchanged=draft.eq(syncedDoc);
         const current=()=>token===generation && draft===view.state.doc;
@@ -304,7 +271,6 @@ if (nativeEditor) {
           .catch(e=>{if(token===generation)richResult={error:String(e)};});
         return {pending:true};
       }
-      if (mixed) return {pieces:mixed(source),readId:original.readId};
       if (planText) {
         const paragraphs=planText(source);
         let caret:number|undefined;
@@ -338,22 +304,7 @@ if (nativeEditor) {
   nativeWindow.chrome.webview.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
     if (data?.kind==="fonts") {
-      document.getElementById("code-fonts")!.hidden=false;
-      for (const select of [bodyFont,codeFont]) {
-        const key="oiw:"+select.id;
-        const names=new Set<string>(["Consolas",...data.names]);
-        select.replaceChildren(...Array.from(names,name=>new Option(name,name)));
-        if (select===bodyFont) {
-          select.prepend(new Option("문서 기본값",""));
-          select.value="";
-        }
-        try {
-          const keys=select===codeFont ? [key,"oiw:inline-font","oiw:block-font"] : [key];
-          const saved=keys.map(id=>localStorage.getItem(id)).find(name=>name && names.has(name));
-          if (saved) select.value=saved;
-        } catch { /* session only */ }
-        select.onchange=()=>{try {localStorage.setItem(key,select.value);} catch { /* session only */ }};
-      }
+      populateFonts(data.names);
       return;
     }
     if (data?.kind==="attachment-error") {
@@ -389,19 +340,20 @@ if (nativeEditor) {
       if (!draft.eq(syncedDoc)) {
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","바꿔서 불러오기","편집 계속")) return false;
       }
-      const {protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,nativeMixedEdit,nativeBlockChanges} = await import("../body/native-port");
+      const {previewReader,protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,stripEquationLabels,splitNativeObjects,nativeBlockChanges} = await import("../body/native-port");
       const fonts=wordFonts();
       const codeFace=fonts.body===fonts.code ? "" : fonts.code;
       const table = data.wholeTable ? readNativeTable(data.xml,codeFace) : undefined;
       const preserved:string[]=[];
       const newBlocks=data.blockData as typeof blocks;
+      const readPreview=previewReader(data.sidecars,codeFace);
       const markdown = newBlocks?.map((block,index)=>{
         if (!block.kind) return (block.prefix??"")+(block.text??"").replace(/\r$/,"");
         const label=protectedPreview(block.kind,index,block.text??"");
         const preview=data.blockData[index];
         if (!preview.xml) return label;
         try {
-          const source=readNativeObjects({...preview,sidecars:data.sidecars},undefined,codeFace);
+          const source=readPreview(preview);
           // A protected block must stay one token for nativeBlockChanges, including display math.
           return "[Word 원본 "+block.kind+" "+(index+1)+"] "+source.replace(/\r?\n/g," ");
         } catch {
@@ -415,23 +367,26 @@ if (nativeEditor) {
       initial=false;
       directDraft=false;
       blocks=newBlocks;
-      preservedMath=preserved;
       generation++;
-      const unique=uniqueObjects(markdown,preserved);
+      const before=splitNativeObjects(markdown,preserved);
       onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
-        && unique && preserved.every(v=>v.startsWith("$"));
+        && !!before && preserved.every(v=>v.startsWith("$"));
+      cleanLabels=onlyMath && preserved.some(v=>v.endsWith(" -->")) ? text=>stripEquationLabels(text,preserved) : undefined;
       planBlocks=nativeBlockChanges;
       planPlain = table?.planPlain;
       planCell = nativeCellChange;
       planText = !newBlocks && !table && !data.objects?.length ? nativeTextEdit : undefined;
       mixed = undefined;
-      if (preserved.length && unique) {
-        const before = nativeMixedEdit(markdown,preserved);
-        mixed = md => nativeMixedEdit(md,preserved).map((part,i)=>{
-          if(part===before[i]) return null;
-          if (/[\\*`_~$<>\[\]\r\n]/.test(part+before[i])) throw new Error("개체 주변의 일반 텍스트만 수정할 수 있습니다.");
-          return part;
-        });
+      if (preserved.length && before) {
+        mixed = md => {
+          const parts=splitNativeObjects(md,preserved);
+          if(!parts && !onlyMath) throw new Error("원본 개체를 고유하게 식별할 수 없습니다. 개체 표기와 순서를 유지하세요.");
+          return parts?.map((part,i)=>{
+            if(part===before[i]) return null;
+            if (/[\\*`_~$<>\[\]\r\n]/.test(part+before[i])) throw new Error("개체 주변의 일반 텍스트만 수정할 수 있습니다.");
+            return part;
+          });
+        };
       }
       originalSelection = blocks || onlyMath || mixed || planText || (table && (planPlain || !table.copies.length)) ? {readId:data.readId,markdown} : undefined;
       drafts.save();

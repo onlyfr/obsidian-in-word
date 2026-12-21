@@ -15,6 +15,11 @@ namespace ObsidianInWord.NativePane
         private static readonly XNamespace R="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         private static readonly XNamespace Rel="http://schemas.openxmlformats.org/package/2006/relationships";
 
+        private static readonly XNamespace Wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+        internal static bool IsEquation(Dictionary<string,object> item) =>
+            item.ContainsKey("equationRef") || !string.IsNullOrEmpty((string)item["xml"]);
+
+        // Only the one-at-a-time fallback needs a complete XML package per occurrence.
         internal static void ExpandReferences(Dictionary<string,object>[] items)
         {
             if(!items.Any(item=>item.ContainsKey("equationRef"))) return;
@@ -39,6 +44,10 @@ namespace ObsidianInWord.NativePane
             var lookup=equations.ToDictionary(e=>(string)e["marker"]);
             var pattern=new Regex(@"OWBNATIVEMATHX*[0-9]+END",RegexOptions.CultureInvariant);
             var media=new Dictionary<string,string>();
+            // Keep only the resolved run, never the source package or base64 payload.
+            var repeated=new HashSet<string>(equations.Where(e=>e.ContainsKey("equationRef"))
+                .Select(e=>(string)e["equationRef"]));
+            var templates=new Dictionary<string,XElement>();
             int seen=0;
             // HTML soft breaks and tabs can share a run with several text nodes.
             // Split that run once so inserting math never drops a sibling break.
@@ -65,24 +74,32 @@ namespace ObsidianInWord.NativePane
                 foreach(Match match in pattern.Matches(text)) {
                     if(!lookup.TryGetValue(match.Value,out var item)) continue;
                     if(seen==equations.Length || equations[seen++]!=item) return null;
-                    var part=XDocument.Parse((string)item["xml"],LoadOptions.PreserveWhitespace);
-                    var para=part.Descendants(W+"body").Single().Element(W+"p");
-                    var element=para?.Elements().SingleOrDefault(e=>e.Name!=W+"pPr");
-                    if(element==null) return null;
-                    if(element.Name==W+"r") {
-                        var embed=element.Descendants().Attributes(R+"embed").Single();
-                        string png=part.Descendants(P+"binaryData").Single().Value;
-                        if(!media.TryGetValue(png,out var id)) {
-                            id="oiw"+Guid.NewGuid().ToString("N");
-                            media.Add(png,id);
-                            string target="media/"+id+".png";
-                            relationships.Add(new XElement(Rel+"Relationship",new XAttribute("Id",id),
-                                new XAttribute("Type",R.NamespaceName+"/image"),new XAttribute("Target",target)));
-                            package.Root.Add(new XElement(P+"part",new XAttribute(P+"name","/word/"+target),
-                                new XAttribute(P+"contentType","image/png"),new XElement(P+"binaryData",png)));
-                        }
-                        embed.Value=id;
-                    } else if(element.Name!=M+"oMath" && element.Name!=M+"oMathPara") return null;
+                    XElement element;
+                    if(item.TryGetValue("equationRef",out var key)) {
+                        if(!templates.TryGetValue((string)key,out var template)) return null;
+                        element=new XElement(template);
+                        element.Descendants(Wp+"docPr").SingleOrDefault()?.SetAttributeValue("id",equations.Length+seen);
+                    } else {
+                        var part=XDocument.Parse((string)item["xml"],LoadOptions.PreserveWhitespace);
+                        var para=part.Descendants(W+"body").Single().Element(W+"p");
+                        element=para?.Elements().SingleOrDefault(e=>e.Name!=W+"pPr");
+                        if(element==null) return null;
+                        if(element.Name==W+"r") {
+                            var embed=element.Descendants().Attributes(R+"embed").Single();
+                            string png=part.Descendants(P+"binaryData").Single().Value;
+                            if(!media.TryGetValue(png,out var id)) {
+                                id="oiw"+Guid.NewGuid().ToString("N");
+                                media.Add(png,id);
+                                string target="media/"+id+".png";
+                                relationships.Add(new XElement(Rel+"Relationship",new XAttribute("Id",id),
+                                    new XAttribute("Type",R.NamespaceName+"/image"),new XAttribute("Target",target)));
+                                package.Root.Add(new XElement(P+"part",new XAttribute(P+"name","/word/"+target),
+                                    new XAttribute(P+"contentType","image/png"),new XElement(P+"binaryData",png)));
+                            }
+                            embed.Value=id;
+                        } else if(element.Name!=M+"oMath" && element.Name!=M+"oMathPara") return null;
+                        if(repeated.Contains(match.Value)) templates.Add(match.Value,new XElement(element));
+                    }
                     Append(text.Substring(pos,match.Index-pos));
                     run.AddBeforeSelf(element);
                     pos=match.Index+match.Length;
