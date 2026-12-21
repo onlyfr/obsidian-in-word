@@ -13,7 +13,7 @@ export type SelectionState={readId:string;markdown:string} & (
   | {mode:"objects";pieces:(source:string)=>(string|null)[]|undefined;clean:(source:string)=>string}
 );
 export type Bridge=EventTarget & {postMessage:(message:string)=>void};
-type Request={kind:"apply";id:string;partial:boolean;direct:boolean;wordFont:WordMathFont|null};
+type Request={kind:"apply";id:string;partial:boolean;direct:boolean;restoreId?:string|null;wordFont:WordMathFont|null};
 export interface ApplyContext extends Request {
   checkFiles:(files:string[])=>Promise<string[]>;
   review:(open:boolean)=>void;

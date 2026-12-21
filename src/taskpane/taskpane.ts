@@ -187,13 +187,19 @@ function useInlineRuns(source:string) {
   let selection:SelectionState={mode:"empty",readId:"",markdown:""};
   let submitted=view.state.doc;
   bindApply(bridge,request=>withPaneLock(()=>planChange(request)));
-  async function planChange({direct,partial,wordFont,signal,checkFiles,review}:ApplyContext):Promise<ApplyPlan> {
+  async function planChange({direct,partial,restoreId,wordFont,signal,checkFiles,review}:ApplyContext):Promise<ApplyPlan> {
     const current=selection;
     const {readId,markdown}=current;
     if(!direct && (current.mode==="empty" || current.mode==="locked"))
       throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
     submitted=view.state.doc;
     const draft=submitted;
+    // Only the native host holds the package. Never rebuild it from preview labels.
+    if(direct && !partial && readId && restoreId===readId) {
+      if(draft.eq(view.state.toText(markdown))) return {kind:"restore",readId};
+      if(current.mode==="blocks" || current.mode==="locked" || current.mode==="table" || current.mode==="objects")
+        throw new Error("원본을 지운 뒤에는 편집한 개체를 복원할 수 없습니다. Word에서 삭제를 실행 취소한 뒤 적용하세요.");
+    }
     if(draft.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
     let source=draft.toString();
     if(direct && !source || !direct && current.mode!=="direct" && current.mode!=="text" && source===markdown)
@@ -284,6 +290,12 @@ function useInlineRuns(source:string) {
       document.getElementById("folder-description")!.textContent=path ? "이 폴더에서 이미지를 찾습니다." : "Obsidian 이미지가 저장된 폴더를 선택하세요.";
       document.getElementById("attachment-path")!.textContent=path;
       pickFolder.textContent=path ? "폴더 변경" : "폴더 선택";
+      return;
+    }
+    if (data?.kind === "restored") {
+      syncedDoc=submitted;
+      drafts.save();
+      setStatus("불러온 Word 원본을 복원했습니다. 추가 편집은 다시 불러오세요.");
       return;
     }
     if (data?.kind === "text-applied") {

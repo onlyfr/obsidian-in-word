@@ -70,15 +70,18 @@ namespace ObsidianInWord.NativePane
             catch(COMException) { return false; }
         }
         private bool started;
-        private readonly Button read = new Button {Text="선택한 문단 읽기", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
-        private readonly Button apply = new Button {Text="수정한 셀 적용", Dock=DockStyle.Top, AutoSize=true, Enabled=false};
-        private readonly Button insert = new Button {Text="새로 삽입",Dock=DockStyle.Top,AutoSize=true,Enabled=false};
+        private readonly Button read = new Button {Text="선택한 문단 읽기", AutoSize=true, Enabled=false};
+        private readonly Button apply = new Button {Text="수정한 셀 적용", AutoSize=true, Enabled=false};
+        private readonly Button insert = new Button {Text="새로 삽입",AutoSize=true,Enabled=false};
         private string appliedXml;
         private int appliedStart,appliedEnd;
+        // Only the most recent full-body read, held in the owning pane and never persisted.
+        private string fullBodyPackage;
+        private object fullBodyDocument;
         private string originalXml;
         private int originalStart, originalEnd;
         private int caretPosition=-1;
-        private readonly Button partial = new Button {Text="한 문단만 적용",Dock=DockStyle.Top,AutoSize=true,Visible=false};
+        private readonly Button partial = new Button {Text="한 문단만 적용",AutoSize=true,Visible=false};
         private object[] trackedParagraphs;
         private string[] paragraphMarkup;
         private string[] listPrefixes;
@@ -141,6 +144,7 @@ namespace ObsidianInWord.NativePane
             english && Messages.Value.TryGetValue(label,out var text) ? text : label;
         private void UpdateButtons(bool dark)
         {
+            actions.BackColor=dark ? System.Drawing.Color.FromArgb(32,37,48) : System.Drawing.Color.White;
             read.Text = Ui("불러오기");
             insert.Text = Ui("새로 삽입");
             partial.Text = Ui("한 문단만 적용");
@@ -152,7 +156,9 @@ namespace ObsidianInWord.NativePane
                 button.BackColor = button == read ? System.Drawing.Color.FromArgb(50,92,197)
                     : dark ? System.Drawing.Color.FromArgb(40,47,61) : System.Drawing.Color.FromArgb(245,247,251);
                 button.ForeColor = button == read || dark ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(32,42,59);
-                button.Padding = new Padding(4);
+                button.Padding = new Padding(5,2,5,2);
+                button.Margin = new Padding(2);
+                button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             }
         }
         private bool pickingFolder;
@@ -290,7 +296,16 @@ namespace ObsidianInWord.NativePane
         }
 
         private bool applying;
-        public EditorControl() { Controls.Add(partial); Controls.Add(insert); Controls.Add(apply); Controls.Add(read); }
+        private readonly FlowLayoutPanel actions=new FlowLayoutPanel {
+            Dock=DockStyle.Top, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            WrapContents=true, Padding=new Padding(4,2,4,2)
+        };
+        public EditorControl()
+        {
+            actions.Controls.AddRange(new Control[]{read,apply,insert,partial});
+            Controls.Add(actions);
+            UpdateButtons(false);
+        }
         // Read at apply time, including direct paste and insertion without a prior read.
         private static object MathFont(dynamic range)
         {
@@ -801,6 +816,9 @@ namespace ObsidianInWord.NativePane
                 caretPosition=caret;
                 originalEnd = range.End;
                 originalXml = wholeTable || textSelection ? snapshot : null;
+                bool fullBody=caret<0 && selectionStart==0 && selectionEnd==doc.Content.End;
+                fullBodyPackage=fullBody ? xml : null;
+                fullBodyDocument=fullBody ? (object)doc : null;
                 readId = Guid.NewGuid().ToString();
                 originalStart = range.Start;
                 UpdateButtons(darkTheme);
@@ -815,6 +833,8 @@ namespace ObsidianInWord.NativePane
                 // A failed read may already have reset the block or anchor map.
                 // Reject the old draft even when Word still has the same selection.
                 readId=Guid.NewGuid().ToString();
+                fullBodyPackage=null;
+                fullBodyDocument=null;
                 appliedXml=null;
                 trackedParagraphs=null;
                 originalXml=null;

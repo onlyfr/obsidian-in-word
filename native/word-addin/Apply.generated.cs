@@ -115,6 +115,20 @@ namespace ObsidianInWord.NativePane
             };
         }
     }
+    internal sealed class RestoreReply : PlanReply
+    {
+
+        internal static RestoreReply Read(Dictionary<string,object> data)
+        {
+            foreach(var key in data.Keys)
+                switch(key) { case "id": case "kind": case "readId": break; default: throw Invalid(); }
+            return new RestoreReply {
+                id = Required<string>(data["id"]),
+                kind = Required<string>(data["kind"]),
+                readId = Required<string>(data["readId"]),
+            };
+        }
+    }
     internal sealed class PartialReply : PlanReply
     {
         public BlockEdit partial;
@@ -268,6 +282,7 @@ namespace ObsidianInWord.NativePane
         internal static ApplyReply Parse(Dictionary<string,object> data)
         {
             switch(Required<string>(data["kind"])) {
+                case "restore": return RestoreReply.Read(data);
                 case "partial": return PartialReply.Read(data);
                 case "blocks": return BlocksReply.Read(data);
                 case "mixed": return MixedReply.Read(data);

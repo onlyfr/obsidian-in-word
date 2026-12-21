@@ -414,6 +414,43 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--restore" in sys.argv:
+            from xml.etree import ElementTree as ET
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            def click(*args):
+                subprocess.run([*pane,*args],check=True,timeout=50)
+            doc.Content.Text="One\rTwo\rThree\rFour\rFive\rSix\r"
+            doc.Range(0,3).Font.Bold=-1
+            eq=doc.OMaths.Add(doc.Range(4,7))
+            eq.OMaths(1).BuildUp()
+            doc.Tables.Add(doc.Paragraphs(4).Range,2,2).Cell(1,1).Range.Text="Cell"
+            doc.Paragraphs(1).Range.ListFormat.ApplyBulletDefault()
+            click("-Open","-OpenOnly")
+            def fingerprint():
+                body=ET.fromstring(doc.Content.WordOpenXML).find(".//{*}body")
+                return (doc.Content.Text,doc.Tables.Count,doc.OMaths.Count,doc.Paragraphs.Count,
+                        [p.Range.ListFormat.ListString for p in doc.Paragraphs],
+                        [e.text for e in body.iter() if e.tag.endswith("}t")],
+                        [e.tag for e in body.iter() if e.tag.split("}")[-1] in ("p","tbl","tc","tr","oMath","b","i","br","tab","numPr")])
+            before=fingerprint()
+            print("original tables, equations, paragraphs",before[1:4])
+            doc.Content.Select()
+            click("불러오기 완료")
+            doc.Content.Delete()
+            assert doc.Content.End==1
+            click("불러온 Word 원본을 복원했습니다.","-ApplyOnly")
+            after=fingerprint()
+            print("restored",after[1:4],"matches",[a==b for a,b in zip(before,after)])
+            assert before==after
+            assert doc.Undo() and doc.Content.End==1
+            assert doc.Redo() and fingerprint()==before
+            saved=fixture/"restored.docx"
+            doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
+            doc.Close(0)
+            doc=word.Documents.Open(str(saved),ReadOnly=True,AddToRecentFiles=False)
+            assert fingerprint()==before
+            print("PASS: restore full body after deletion, Undo, Redo and reopen")
+            raise SystemExit(0)
         if "--complex-scopes" in sys.argv:
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
             subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)

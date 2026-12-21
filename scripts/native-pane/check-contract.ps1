@@ -35,7 +35,8 @@ $cases=@(
     '{"kind":"cells","id":"1","readId":"x","cells":[{"row":1,"column":2,"oldText":"","text":"a"}]}',
     '{"kind":"mixed","id":"1","readId":"x","pieces":[null,""]}',
     '{"kind":"runs","id":"1","readId":"x","paragraphs":[[],[{"text":"a","bold":true,"italic":false,"code":false,"strike":false}]],"body":"","code":"test","unchanged":false,"caret":0}',
-    '{"kind":"rich","id":"1","readId":"","fonts":{"style":"direct","sizePt":12.5,"body":"","code":"test"},"html":"test","objects":[{"marker":"A","xml":"test"}],"sidecar":"","unchanged":false}'
+    '{"kind":"rich","id":"1","readId":"","fonts":{"style":"direct","sizePt":12.5,"body":"","code":"test"},"html":"test","objects":[{"marker":"A","xml":"test"}],"sidecar":"","unchanged":false}',
+    '{"kind":"restore","id":"1","readId":"x"}'
 )
 foreach($case in $cases){$null=Read-ApplyFixture $case}
 if($null -ne (Read-ApplyFixture $cases[6]).pieces[0]) {throw 'Lost null anchor'}
@@ -61,4 +62,4 @@ foreach($case in $invalid){
     }
     throw "Invalid reply accepted: $case"
 }
-'PASS: 9 reply variants, 9 invalid messages'
+'PASS: 10 reply variants, 9 invalid messages'

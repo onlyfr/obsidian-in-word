@@ -78,11 +78,17 @@ Choose one folder under **Settings → Options → Attachments → Choose folder
 - PNG, JPEG, GIF, BMP and TIFF are supported. Missing or unsupported attachments keep their original notation.
 - Use `<u>underline</u>`, `<font color="#336699">text</font>`, `<mark style="background:#FFF088">highlight</mark>` and `<br>` in ordinary text. Colors use six-digit RGB values. Examples inside code stay literal.
 
+## Restoring a deleted document body
+
+Select the entire main story in Word with **Ctrl+A** and choose **Load**. If you then delete the entire body, leave the editor text unchanged and choose **Apply** in the same pane and document. Word restores the loaded body, including tables and equations. One Undo reverses the restoration.
+
+The original is held in memory until another read, a successful edit or the end of the pane session. Copying Markdown alone does not transfer protected objects to another document. If you edited a draft containing protected objects, undo the deletion in Word before applying it.
+
 ## Drafts and selections
 
 After you load text from Word, changes and the editor selection are saved locally. To restore a draft, open the saved document at the same path and load **the same source text at the same starting position**. Applying successfully or discarding the draft clears it. Drafts for unsaved documents last only for the current pane session.
 
-Use **Settings → Options → Drafts** to compare, copy or delete drafts. If you renamed a file or moved a paragraph, load the new range and copy the changes from the old draft. Autosave stops if another window updates the same draft first.
+Use **Settings → Options → Saved drafts** to compare, copy or delete drafts. If you renamed a file or moved a paragraph, load the new range and copy the changes from the old draft. Autosave stops if another window updates the same draft first.
 
 For a plain paragraph, you can place the cursor in Word and click **Load**. The editor accounts for emphasis markers when positioning the cursor. Select an explicit range for paragraphs with objects.
 

@@ -5,6 +5,7 @@ export interface RunEdit {text:string; bold:boolean; italic:boolean; strike:bool
 export interface RenderFonts {body:string; code:string; style:string; sizePt:number}
 export interface RenderItem {marker:string; xml:string; equationRef?:string; fold?:string; footnote?:string; noteRef?:string; file?:string; source?:string; align?:string; width?:number; height?:number}
 export type ApplyPlan={readId:string} & (
+  | {kind:"restore"}
   | {kind:"partial"; partial:BlockEdit}
   | {kind:"blocks"; blocks:BlockEdit[]}
   | {kind:"mixed"; pieces:(string|null)[]}

@@ -13,7 +13,7 @@ namespace ObsidianInWord.NativePane
 
         // Keep the WebView callback free of Word COM work and modal dialogs.
         private async Task<ApplyReply> RequestPlan(CoreWebView2 core,JavaScriptSerializer json,
-            bool partial,bool direct,object wordFont)
+            bool partial,bool direct,string restoreId,object wordFont)
         {
             var id=Guid.NewGuid().ToString("N");
             var ready=new TaskCompletionSource<ApplyReply>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -59,7 +59,7 @@ namespace ObsidianInWord.NativePane
             Disposed+=Cancel;
             try {
                 timeout.Start();
-                core.PostWebMessageAsJson(json.Serialize(new {kind="apply",id,partial,direct,wordFont}));
+                core.PostWebMessageAsJson(json.Serialize(new {kind="apply",id,partial,direct,restoreId,wordFont}));
                 return await ready.Task;
             } finally {
                 timeout.Stop();

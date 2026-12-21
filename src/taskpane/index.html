@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="./taskpane.css" />
   </head>
   <body>
-      <button id="apply">Word에 적용</button>
+    <header>
       <div id="format-tools" role="group"></div>
       <button id="open-commands" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+p" title="Ctrl+P">명령</button>
       <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" aria-expanded="false">설정</button>
@@ -19,6 +19,7 @@
     <section id="live-equation" hidden aria-label="수식 미리보기"></section>
     <dialog id="draft-dialog" aria-label="저장된 초안">
       <form method="dialog"><button>닫기</button></form>
+      <p class="option-help">불러온 원문과 적용 전 편집 내용을 비교하고 복사하거나 삭제할 수 있습니다. Word 문서 전체의 백업은 아닙니다.</p>
       <div id="draft-list"></div>
     </dialog>
     <dialog id="command-dialog" aria-label="명령 팔레트">
@@ -85,7 +86,7 @@
             </div>
             <p id="folder-error" role="alert" hidden></p>
           </fieldset>
-      <button id="open-drafts" type="button" hidden>초안</button>
+          <button id="open-drafts" type="button" hidden>저장된 초안</button>
           <p id="app-build" class="option-help"></p>
           <fieldset class="option-group">
             <legend>수식</legend>

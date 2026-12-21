@@ -14,7 +14,7 @@ dotnet build native/word-addin/NativePane.csproj -c Release
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/native-pane/check-contract.ps1
 ```
 
-`npm.cmd test`는 생성 결과가 정의와 다르면 실패합니다. `npm.cmd run build`는 생성부터 실행합니다. 마지막 PowerShell 명령은 Word를 실행하지 않고 빌드한 DLL에서 정상 응답 9종과 잘못된 응답 9건을 검사합니다. [계약 변경 방법](implementation-plan.md#적용-응답-계약)
+`npm.cmd test`는 생성 결과가 정의와 다르면 실패합니다. `npm.cmd run build`는 생성부터 실행합니다. 마지막 PowerShell 명령은 Word를 실행하지 않고 빌드한 DLL에서 정상 응답 10종과 잘못된 응답 9건을 검사합니다. [계약 변경 방법](implementation-plan.md#적용-응답-계약)
 
 출력 폴더는 `native/word-addin/bin/Release/net48`입니다. 등록 스크립트와 DLL, `editor`, `runtimes`를 함께 배포합니다.
 
@@ -25,6 +25,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/native-pane/chec
 ```powershell
 python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --plugins
+python -u scripts/native-pane/check.py --restore
 python -u scripts/native-pane/check.py --long
 python -u scripts/native-pane/check.py --notes
 python -u scripts/native-pane/check.py --protected
@@ -38,6 +39,7 @@ python -u scripts/native-pane/check.py --hybrid-edit
 python -u scripts/native-pane/check.py --many-math
 ```
 
+- `--restore`는 복합 본문 전체를 읽고 삭제한 뒤 복원합니다. 텍스트와 목록, 표, 수식, 서식 구조를 실행 취소·다시 실행·저장 후 재열기까지 비교합니다.
 - `--omml-syntax`는 논리 기호, 필기체, 절댓값, 앞첨자를 Word 수식으로 삽입하고 편집·실행 취소·다시 실행·저장 후 재열기와 원문 복원을 확인합니다.
 - `--hybrid-edit`는 한 문단에 Word 수식과 자동으로 그림이 된 수식을 넣고 주변 글, 각 수식, 수식 형식을 변경합니다. 각 단계의 실행 취소와 다시 실행, 두 문서 간 전환, 저장 후 재열기, 긴 그림 수식의 원문 복원과 재편집을 검사합니다. `OIW_EDIT_DUPLICATES=1`로 실행하면 동일한 수식 두 개 중 첫 번째만 수정하고 식별 표식이 본문에 남지 않는지 확인합니다.
 - `--many-math`는 합성 수식, 표, 그림, 각주, 목록, 본문 줄바꿈과 표시 수식 정렬을 확인합니다. `OIW_COUNT`는 반복 행 수(기본 400), `OIW_MODE`는 `hybrid` 또는 `images`입니다. 수식은 행 수보다 4개 많습니다. `OIW_REPEAT=1`로 각 행에 같은 수식을 넣을 수 있습니다. 그림 모드에서는 그림마다 고유한 그리기 ID가 있는지도 확인합니다. 시간에는 작업창을 열고 적용 완료 표시를 확인하는 과정이 포함됩니다.

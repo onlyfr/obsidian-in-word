@@ -39,19 +39,28 @@ namespace ObsidianInWord.NativePane
                 int clickedStart=window.Selection.Start,clickedEnd=window.Selection.End;
                 int directStart=range.Start,directEnd=range.End;
                 string directXml=direct ? SelectionMarkup((string)range.WordOpenXML) : null;
-                var reply=await RequestPlan(core,json,partialOnly,direct,(object)MathFont(range));
+                string restoreId=empty && !partialOnly && fullBodyPackage!=null &&
+                    Equals(fullBodyDocument,(object)doc) ? readId : null;
+                var reply=await RequestPlan(core,json,partialOnly,direct,restoreId,(object)MathFont(range));
                 if(IsDisposed || core.Source!=EditorUrl) return;
                 if(reply is ErrorReply failure) throw new InvalidOperationException(failure.error);
                 if(!(reply is PlanReply change)) throw InvalidPlan();
                 if(partialOnly!=(change is PartialReply)) throw InvalidPlan();
                 if (window.Selection.Start!=clickedStart || window.Selection.End!=clickedEnd || window.Selection.Range.StoryType!=1)
                     throw new InvalidOperationException("선택 영역이 이동했습니다. 다시 적용하세요.");
-                if(direct) {
+                if(change is RestoreReply restore) {
+                    if(restoreId==null || restore.readId!=restoreId || readId!=restoreId) throw InvalidPlan();
+                    RestoreBody(window);
+                    core.PostWebMessageAsJson(json.Serialize(new {kind="restored"}));
+                } else if(direct) {
                     if(!(change is RichReply rich)) throw InvalidPlan();
                     var result=ApplyDirect(window,range,rich,insertOnly,empty,directStart,directEnd,directXml);
                     core.PostWebMessageAsJson(json.Serialize(result));
                 } else {
                     var result=ApplyLoaded(window,change);
+                    // A successful edit supersedes the full-body snapshot.
+                    fullBodyPackage=null;
+                    fullBodyDocument=null;
                     core.PostWebMessageAsJson(json.Serialize(result));
                 }
             }
@@ -70,6 +79,26 @@ namespace ObsidianInWord.NativePane
                     partial.Enabled=originalXml!=null;
                 }
             }
+        }
+
+        private void RestoreBody(dynamic window)
+        {
+            dynamic doc=window.Document;
+            if(fullBodyPackage==null || !Equals(fullBodyDocument,(object)doc)) throw InvalidPlan();
+            dynamic body=doc.Content;
+            if(body.End!=1 || body.Text!="\r" || doc.Shapes.Count!=0 || doc.Tables.Count!=0 ||
+               doc.TrackRevisions || doc.ProtectionType!=-1 || doc.Revisions.Count!=0)
+                throw new InvalidOperationException("빈 문서에만 원본을 복원할 수 있습니다. 변경 추적과 문서 보호를 확인하세요.");
+            RequireUnprotected((object)body);
+            dynamic record=window.Application.UndoRecord;
+            record.StartCustomRecord(Ui("Word 원본 복원"));
+            try { body.InsertXML(fullBodyPackage); }
+            finally { record.EndCustomRecord(); }
+            // Word's old live ranges collapsed on deletion. Do not reuse them for partial edits.
+            trackedParagraphs=null;
+            partial.Visible=false;
+            appliedXml=null;
+            window.Selection.SetRange(0,doc.Content.End);
         }
 
         private static InvalidOperationException InvalidPlan() =>
@@ -98,6 +127,8 @@ namespace ObsidianInWord.NativePane
             int oldEnd=doc.Content.End;
             var folds=new List<dynamic>();
             int missing=InsertRich(window,range,change,folds);
+            fullBodyPackage=null;
+            fullBodyDocument=null;
             originalStart=directStart;
             originalEnd=directEnd;
             originalXml=directXml;

@@ -63,20 +63,26 @@ $windowRoot=$root
 function Get-EditorRoot($button) {
     $parent=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($button)
     if (!$parent) {throw "Native task pane unavailable"}
-    return $parent
+    return [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($parent)
 }
 $root=Get-EditorRoot $read
 $toolbar = Find-Name '명령'
 if (!$toolbar) {throw 'Web editor toolbar unavailable'}
-$bottom = $read.Current.BoundingRectangle.Bottom
-foreach ($caption in @('적용','새로 삽입','한 문단만 적용')) {
+$boundsList=@()
+$bottom=0
+foreach ($caption in @('불러오기','적용','새로 삽입','한 문단만 적용')) {
     $control = Find-Name $caption
     if ($control -and $control.Current.ClassName -like 'WindowsForms10.BUTTON*') {
-        $bounds = $control.Current.BoundingRectangle
-        if ($bounds.Top -lt $bottom) {throw "Overlapping native control: $caption"}
-        $bottom = $bounds.Bottom
+        $bounds=$control.Current.BoundingRectangle
+        foreach ($other in $boundsList) {
+            if ($bounds.Left -lt $other.Right -and $bounds.Right -gt $other.Left -and
+                $bounds.Top -lt $other.Bottom -and $bounds.Bottom -gt $other.Top) {throw "Overlapping native control: $caption"}
+        }
+        $boundsList+=$bounds
+        $bottom=[Math]::Max([double]$bottom,$bounds.Bottom)
     }
 }
+if ($env:OIW_LAYOUT) { $boundsList | ForEach-Object {Write-Output "$($_.Width)x$($_.Height) @ $($_.Top)"} }
 if ($toolbar.Current.BoundingRectangle.Top -lt $bottom) {throw 'Editor toolbar overlaps native controls'}
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
 if ($LongInput) {

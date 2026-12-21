@@ -236,6 +236,26 @@
           "type": "string"
         },
         "kind": {
+          "const": "restore"
+        },
+        "readId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
           "const": "partial"
         },
         "readId": {

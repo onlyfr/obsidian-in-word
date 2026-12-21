@@ -50,6 +50,34 @@ describe("native task pane", () => {
     expect(editor.state.doc.toString()).toBe(message);
   });
 
+  it("only requests native restoration for the exact full-body read and unchanged draft",async()=>{
+    await import("../src/taskpane/taskpane");
+    const editor=EditorView.findFromDOM(document.querySelector(".cm-content")!)!;
+    const post=vi.mocked((bridge as import('../src/taskpane/apply-protocol').Bridge).postMessage);
+    send({kind:"selection",readId:"one",sidecars:[],blockData:[{kind:"표",text:""},{kind:null,text:"end"}]});
+    await vi.waitFor(()=>expect(editor.state.doc.toString()).toContain("[Word 원본 표 1]"));
+    const apply=async(id:string,restoreId?:string)=>{
+      send({kind:"apply",id,restoreId,direct:true,partial:false});
+      return vi.waitFor(()=>{
+        const result=post.mock.calls.map(([v])=>v).filter(v=>v.startsWith("apply:"))
+          .map(v=>JSON.parse(v.slice(6))).find(v=>v.id===id);
+        expect(result).toBeDefined();
+        return result;
+      });
+    };
+    expect((await apply("a")).kind).toBe("error");
+    expect((await apply("b","old")).kind).toBe("error");
+    expect(await apply("c","one")).toEqual({id:"c",kind:"restore",readId:"one"});
+    editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:"replacement"}});
+    expect((await apply("d","one")).error).toContain("실행 취소");
+  });
+
+  it("shows one toolbar without the obsolete web apply button",()=>{
+    expect(document.querySelector("header #format-tools")).not.toBeNull();
+    expect(document.querySelector("#apply")).toBeNull();
+    expect(document.querySelector("#open-drafts")?.textContent).toBe("저장된 초안");
+  });
+
   it("keeps edits made while confirming a new selection",async()=>{
     await import("../src/taskpane/taskpane");
     const editor=EditorView.findFromDOM(document.querySelector(".cm-content")!)!;
