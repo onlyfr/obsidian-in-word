@@ -145,10 +145,33 @@ export interface ScanDiagnostics {
   unclosed:number[];
   literal:{start:number;end:number}[];
 }
-export function findMath(src: string, comments?:{start:number;end:number}[], code:{start:number;end:number}[]=[], diagnostics?:ScanDiagnostics): MathSpan[] {
+export function findMath(src: string, comments?:{start:number;end:number}[], blocks?:{ranges:{start:number;end:number}[];inlineEnds:number[]}, diagnostics?:ScanDiagnostics): MathSpan[] {
   const out: MathSpan[] = [];
   let i = 0;
+  const code=blocks?.ranges??[];
   let codeIndex=0;
+  // Pair equal-length runs only inside the same Markdown block. A stray
+  // backtick must not hide later paragraphs, including fenced code boundaries.
+  const closes=new Map<number,number>();
+  if(src.includes("\x60")) {
+    const last=new Map<number,number>();
+    let block=0,end=0;
+    for(const match of src.matchAll(/\x60+/g)) {
+      const at=match.index!,len=match[0].length;
+      if(at>=end) {
+        last.clear();
+        while(blocks && block<blocks.inlineEnds.length && blocks.inlineEnds[block]<=at) block++;
+        end=blocks?.inlineEnds[block]??0;
+        if(!end) {
+          const newline=src.indexOf("\n",at);
+          end=newline<0 ? src.length : newline;
+        }
+      }
+      const prev=last.get(len);
+      if(prev!==undefined) closes.set(prev,at+len);
+      last.set(len,at);
+    }
+  }
   let atLineStart = true;
   let fence: string | null = null;
   while (i < src.length) {
@@ -181,16 +204,13 @@ export function findMath(src: string, comments?:{start:number;end:number}[], cod
       continue;
     }
     if (c === "`") {
-      const ticks = /^`+/.exec(src.slice(i))![0];
-      let close = src.indexOf(ticks, i + ticks.length);
-      // A longer backtick run is content, not the end of this inline code span.
-      while(close>=0 && src[close+ticks.length]==="`") {
-        let next=close+ticks.length;
-        while(src[next]==="`")next++;
-        close=src.indexOf(ticks,next);
+      const end=closes.get(i);
+      if(end!==undefined) {
+        diagnostics?.literal.push({start:i,end});
+        i=end;
+      } else {
+        while(src[i]==="\x60") i++;
       }
-      if(close>=0) diagnostics?.literal.push({start:i,end:close+ticks.length});
-      i = close < 0 ? i + ticks.length : close + ticks.length;
       continue;
     }
     if (comments && c==="%" && src[i+1]==="%") {

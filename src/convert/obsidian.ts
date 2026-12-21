@@ -292,16 +292,18 @@ export function noteBlockCounts(source:string) {
 // Let the Markdown block parser account for list indentation and quote prefixes.
 export function noteCodeRanges(source:string) {
   const ranges:{start:number;end:number}[]=[];
-  if (!/(?:`{3}|~{3}|^(?: {4}|\t))/m.test(source)) return ranges;
+  const inlineEnds:number[]=[];
+  if (!/(?:\x60|~{3}|^(?: {4}|\t))/m.test(source)) return {ranges,inlineEnds};
   const starts=[0];
   for(let pos=source.indexOf("\n");pos>=0;pos=source.indexOf("\n",pos+1)) starts.push(pos+1);
   const tokens:ReturnType<typeof md.parse>=[];
   md.block.parse(source,md,{addFootnote:()=>"",scanOnly:true},tokens);
   for (const token of tokens) {
+    if(token.type==="inline" && token.map) inlineEnds.push(starts[token.map[1]]??source.length);
     if ((token.type==="fence" || token.type==="code_block") && token.map)
       ranges.push({start:starts[token.map[0]],end:starts[token.map[1]]??source.length});
   }
-  return ranges;
+  return {ranges,inlineEnds};
 }
 
 /** Obsidian-flavored markdown -> HTML suitable for Word's insertHtml. */

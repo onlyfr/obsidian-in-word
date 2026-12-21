@@ -260,6 +260,7 @@ with ExitStack() as cleanup:
             images=fixture/"images"
             images.mkdir()
             shutil.copyfile(repo/"native/windows-host/ribbon/icon32.png",images/"sample.png")
+            shutil.copyfile(images/"sample.png",images/"sketch.excalidraw.png")
             config=Path(os.environ["LOCALAPPDATA"])/"ObsidianInWord"/"attachments.txt"
             config.parent.mkdir(exist_ok=True)
             if config.exists(): cleanup.callback(config.write_bytes,config.read_bytes())
@@ -279,9 +280,12 @@ with ExitStack() as cleanup:
             const rows=Array.from({length:COUNT},(_,i)=>
               (i%40===0?'## Chapter '+i+'\n\n':'')+(i%5===0?'- ':'')+
               'Line '+i+' **bold** $x_{'+(i%765)+'}^2$ after '+ 'word '.repeat(5));
+            // A dangling backtick may not consume equations through a later code span.
+            rows[0]+=' `tag` stray`';
             const source=rows.join('\n\n')+'\n\n$$z^2$$\n\n'+
               '| Head | Next |\n|---|---|\n| $x_{0}^2$ | cell |\n\n'+
               'Before $x_{0}^2$\nNext + $x_{1}^2$ after^[Details]\n\n'+
+              '`tail`\n\n![[sketch.excalidraw|90]]\n\n' +
               '![[sample.png|center|80]]\n\n'.repeat(Math.ceil(COUNT/30))+'EndMarker\n\n한글 문장 123 text\n\n> [!note] Test\n> Callout';
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById('status').textContent='Long input ready';
@@ -839,9 +843,11 @@ with ExitStack() as cleanup:
                 assert text.count("Line ")==count and "EndMarker" in text and "OWBNATIVE" not in text
                 assert "\vNext +" in text,ascii(text[-180:])
                 assert d.OMaths.Count==(0 if mode=="images" else count+4)
-                assert d.InlineShapes.Count==(count+4 if mode=="images" else 0)+(count+29)//30
+                assert d.InlineShapes.Count==(count+4 if mode=="images" else 0)+(count+29)//30+1
                 assert d.Tables.Count==1 and "cell" in d.Tables(1).Cell(2,2).Range.Text
                 assert d.Footnotes.Count==1 and "Details" in d.Footnotes(1).Range.Text
+                assert "$" not in text and "![[" not in text
+                assert d.InlineShapes(d.InlineShapes.Count-(count+29)//30).AlternativeText=="owb:attachment:![[sketch.excalidraw|90]]"
                 assert d.InlineShapes(d.InlineShapes.Count).AlternativeText.endswith("![[sample.png|center|80]]")
                 assert d.Paragraphs(2).Range.ParagraphFormat.Alignment!=1
                 assert d.Paragraphs(count+(count+39)//40).Range.ParagraphFormat.Alignment!=1

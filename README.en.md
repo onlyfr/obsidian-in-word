@@ -66,6 +66,7 @@ Choose one folder under **Settings → Options → Attachments → Choose folder
 
 - `![[sample.png]]` uses the original size. `![[sample.png|center|550]]` requests a width of 550 pixels. Standalone images support `left`, `center` and `right`. Oversized images shrink to fit the page or a fixed-width cell.
 - In tables, escape the separator as in `![[sample.png\|40]]`. Word embeds the picture so the document can be opened without the source file.
+- For `![[sketch.excalidraw|350]]` or `![[sketch.excalidraw.md|350]]`, export `sketch.excalidraw.png` to the attachment folder. If the PNG is missing, the add-in warns before applying and keeps the original link.
 - PNG, JPEG, GIF, BMP and TIFF are supported. Missing or unsupported attachments keep their original notation.
 - Use `<u>underline</u>`, `<font color="#336699">text</font>`, `<mark style="background:#FFF088">highlight</mark>` and `<br>` in ordinary text. Colors use six-digit RGB values. Examples inside code stay literal.
 

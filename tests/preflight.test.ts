@@ -88,3 +88,20 @@ it("recognizes indented footnote bodies without consuming an unindented paragrap
 it("does not reject duplicate-looking definitions hidden inside comments during scanning",()=>{
  expect(()=>checkNote("A[^a]\n\n[^a]: one\n    two\n%%\n[^a]: hidden\n%%")).not.toThrow();
 });
+
+it("keeps unmatched backticks from hiding equations and attachments in later blocks",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const source=["`ok` stray`","$x$ ![[a.png]]","~~~\n$literal$\n~~~","$$y$$","![[map.excalidraw|90]] `ok`"].join("\n\n");
+ const note=checkNote(source);
+ expect(note.files).toEqual(["a.png","map.excalidraw.png"]);
+ expect(note.scan.equations.map(e=>e.latex)).toEqual(["x","y"]);
+ const result=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"},undefined,note.scan);
+ expect(result.objects).toHaveLength(4);
+ expect(result.objects[3]).toMatchObject({source:"![[map.excalidraw|90]]",file:"map.excalidraw.png",width:90});
+ expect(result.html).toContain("$literal$");
+ expect(reviewIssues(note,["map.excalidraw.png"]).map(e=>e.kind)).toEqual(["missing"]);
+});
+it("allows multiline inline code but not across list items, headings or paragraphs",()=>{
+ const source=["`multi","$literal$`","- stray`","- $a$","# $b$ `title`","","``open","","$c$ ``code``"].join("\n");
+ expect(checkNote(source).scan.equations.map(m=>m.latex)).toEqual(["a","b","c"]);
+});

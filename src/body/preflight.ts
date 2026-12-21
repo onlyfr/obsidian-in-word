@@ -7,10 +7,11 @@ export interface Issue {from:number;to:number;kind:IssueKind}
 export function checkNote(source:string) {
   const offset=frontMatterLength(source);
   const body=source.slice(offset);
-  const code=noteCodeRanges(body);
+  const blocks=noteCodeRanges(body);
+  const code=blocks.ranges;
   const comments:{start:number;end:number}[]=[];
   const diagnostics:ScanDiagnostics={unclosed:[],literal:[]};
-  const equations=body.includes("$") || body.includes("%%") || body.includes("[") ? findMath(body,comments,code,diagnostics) : [];
+  const equations=body.includes("$") || body.includes("%%") || body.includes("[") ? findMath(body,comments,blocks,diagnostics) : [];
   const excluded=body.includes("[") ? [...code,...comments,...equations,...diagnostics.literal].sort((a,b)=>a.start-b.start) : [];
   const issues:Issue[]=[];
   const images:{file:string;from:number;to:number}[]=[];
