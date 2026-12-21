@@ -1,14 +1,13 @@
 import { htmlToMarkdown, markdownToHtml } from "../convert/obsidian";
 import { MemorySidecar } from "../convert/sidecar";
 import { findMath } from "../convert/equations";
-import type { BodyCodec } from "./session";
 
 /** Deliberately narrow experiment: one ordinary paragraph, no objects, math, lists or multiline blocks. */
-export const inlineBodyCodec: BodyCodec = {
-  markdown(html) {
+export const inlineBodyCodec = {
+  markdown(html:string) {
     return htmlToMarkdown(html, new MemorySidecar());
   },
-  html(markdown) {
+  html(markdown:string) {
     if (markdown.length > 4000 || /[\r\n]/.test(markdown) || findMath(markdown).length)
       throw new Error("실험 단계에서는 수식 없는 일반 문단 한 개만 편집합니다");
     const html = markdownToHtml(markdown);

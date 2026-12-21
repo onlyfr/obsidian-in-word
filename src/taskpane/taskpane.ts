@@ -1,9 +1,10 @@
+import {bindApply,type ApplyContext,type ApplyPlan,type Bridge,type SelectionState} from "./apply-protocol";
 import {initWordFonts} from "./word-fonts";
 import {askConfirm} from "./confirm";
 import {trackDrafts} from "./drafts";
 import {initEditorTools} from "./editor-tools";
 import {initInterface} from "./interface";
-import {nativeMathAppearance,type WordMathFont} from "../convert/math-appearance";
+import {nativeMathAppearance} from "../convert/math-appearance";
 import {wordObjectLabels} from "./object-labels";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
@@ -11,15 +12,11 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { loadMathOutput, saveMathOutput,loadMathAppearance,saveMathAppearance,loadMathAppearanceSource,saveMathAppearanceSource,loadEditorPreferences,saveEditorPreferences,type EditorPreferences } from "./preferences";
 import {appearanceSource,normalizeMathAppearance} from '../convert/math-appearance';
 import {initSettingsDialog} from "./settings-dialog";
-import {bindBodyControls} from "./body-binding";
-import type { MathOutputMode } from "../convert/mathimg";
 declare const __APP_BUILD__:string;
 document.getElementById('app-build')!.textContent='앱 빌드 '+(typeof __APP_BUILD__==='string'?__APP_BUILD__:'local');
 
 // Heavy parts are separate chunks loaded after the first paint: the markdown language support (pulls in the
-// HTML/JS/CSS parsers), the converters + Word glue (`./word`) and the plugin subsystem (`./plugins-ui`).
-const nativeEditor = import.meta.env.MODE === "word-native";
-const loadWord = () => import("./word");
+// HTML/JS/CSS parsers), the native converters and the plugin subsystem (`./plugins-ui`).
 
 const status = document.getElementById("status")!;
 const setStatus = (msg: string) => (status.textContent = msg);
@@ -90,8 +87,7 @@ const setDoc = (text: string) => {
   syncedDoc = view.state.doc;
 };
 
-// After the first paint: markdown language support, then the plugin subsystem, then warm up the converters so the
-// first click on 불러오기/적용 does not wait for the network. Failures are non-fatal and only reported.
+// Start optional editor features after paint. Load converters on demand.
 const afterPaint = () => {
   import("@codemirror/lang-markdown")
     .then((m) => view.dispatch({ effects: markdownLanguage.reconfigure(m.markdown()) }))
@@ -103,9 +99,6 @@ const afterPaint = () => {
       const message=`플러그인 초기화 실패: ${(e as Error).message}`;
       document.getElementById("plugin-loading")!.textContent=message;setStatus(message);
     });
-  if (!nativeEditor) loadWord().catch(() => {
-    /* retried on the first click; the error is shown there */
-  });
 };
 setTimeout(afterPaint, 0);
 
@@ -120,7 +113,7 @@ function refreshPreferences(){
 async function withPaneLock<T>(action:()=>Promise<T>):Promise<T>{
   if(busy)throw new Error('다른 작업이 진행 중입니다. 완료 후 이관하세요.');
   busy=true;
-  const controls=[document.getElementById('load'),document.getElementById('apply'),document.getElementById('partial'),mathOutput,mathSource,mathSize,mathColor,numbers,wrap,fontSize] as (HTMLButtonElement|HTMLSelectElement|HTMLInputElement)[];
+  const controls=[mathOutput,mathSource,mathSize,mathColor,numbers,wrap,fontSize] as (HTMLButtonElement|HTMLSelectElement|HTMLInputElement)[];
   controls.forEach(control=>control.disabled=true);
   try{return await action();}
   finally{busy=false;controls.forEach(control=>control.disabled=false);updateMathControls();}
@@ -162,11 +155,20 @@ function showTableCopies(copies: {index:number; markdown:string}[] = [], editabl
   }
 }
 
-if (nativeEditor) {
+// Large run-by-run COM writes cost more than a bulk import. Explicit blank
+// paragraph markers still need the run path to preserve their exact count.
+function useInlineRuns(source:string) {
+  const maxRunCharacters=4000;
+  if(source.length>maxRunCharacters && !source.includes("<!-- word:blank -->")) return false;
+  return source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
+        !/%%|^---[ \t]*$|==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
+}
+
+{
   document.body.insertBefore(status,document.querySelector("header"));
   status.classList.add("native-status");
   document.getElementById("attachments")!.hidden=false;
-  const bridge=(window as any).chrome.webview;
+  const bridge=(window as unknown as {chrome:{webview:Bridge}}).chrome.webview;
   const {wordFonts,populateFonts,renderFonts}=initWordFonts();
   const pickFolder=document.getElementById("pick-folder")!;
   const clearFolder=document.getElementById("clear-folder")!;
@@ -182,126 +184,88 @@ if (nativeEditor) {
       en?"Disconnect":"연결 해제",en?"Cancel":"취소")) bridge.postMessage("attachments:clear");
   };
   const drafts=trackDrafts(view,()=>syncedDoc,setStatus);
-  for (const id of ["load","partial","apply"]) document.getElementById(id)!.hidden = true;
   setStatus("빈 문서에는 바로 적용하고, 기존 본문은 불러오거나 새로 삽입하세요.");
-  let originalSelection: {readId:string;markdown:string} | undefined;
-  const nativeWindow = window as unknown as Window & {planCellChange?:(partial?:boolean,direct?:boolean,font?:WordMathFont|null)=>unknown; chrome:{webview:EventTarget}};
-  let planBlocks:typeof import("../body/native-port").nativeBlockChanges | undefined;
-  let mapCaret:typeof import("../body/caret-map").sourceCaret|undefined;
-  let planText: typeof import("../body/native-port").nativeTextEdit | undefined;
-  let mixed: ((md:string)=>(string|null)[]|undefined) | undefined;
-  let richResult:unknown;
-  let resumeReview:((missing:string[])=>void)|undefined;
-  let generation=0;
-  let onlyMath=false;
-  let cleanLabels:((source:string)=>string)|undefined;
-  let blocks: {kind:string|null;text:string;prefix?:string|null}[] | undefined;
-  let planPlain: ReturnType<typeof import("../body/native-port").readNativeTable>["planPlain"];
-  let initial=true;
-  let directDraft=false;
-  let submitted = view.state.doc;
-  nativeWindow.planCellChange = (partial=false,direct=false,wordFont) => {
-    try {
-      const insert=direct || (initial && !partial);
-      if (busy || (!insert && (!originalSelection || (!planCell && !directDraft)))) throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
-      submitted = view.state.doc;
-      if (insert && !submitted.length) throw new Error(document.documentElement.lang==="en"
-        ? "No changes. Edit the text in the pane before applying."
-        : "변경한 내용이 없습니다. 작업창에서 내용을 수정한 뒤 적용하세요.");
-      setStatus(document.documentElement.lang==="en" ? "Applying to Word…" : "Word에 적용 중…");
-      if(submitted.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
-      let source=submitted.toString();
-      const original=originalSelection ?? {readId:"",markdown:""};
-      if (!insert && !directDraft && !planText && source===original.markdown)
-        throw new Error("변경한 내용이 없습니다.");
-      if(partial) {
-        if(!blocks)throw new Error("일반 문단을 포함하는 영역을 다시 읽으세요.");
-        const edits=planBlocks!(blocks,original.markdown,source);
+  let selection:SelectionState={mode:"empty",readId:"",markdown:""};
+  let submitted=view.state.doc;
+  bindApply(bridge,request=>withPaneLock(()=>planChange(request)));
+  async function planChange({direct,partial,wordFont,signal,checkFiles,review}:ApplyContext):Promise<ApplyPlan> {
+    const current=selection;
+    const {readId,markdown}=current;
+    const en=document.documentElement.lang==="en";
+    if(!direct && (current.mode==="empty" || current.mode==="locked"))
+      throw new Error(en?"Reload the selection before applying.":"적용할 본문이나 일반 표 전체를 다시 읽으세요.");
+    submitted=view.state.doc;
+    const draft=submitted;
+    if(draft.length>200_000) throw new Error(en?"Markdown is limited to 200,000 characters.":"마크다운은 최대 200,000자까지 적용할 수 있습니다.");
+    let source=draft.toString();
+    if(direct && !source || !direct && current.mode!=="direct" && current.mode!=="text" && source===markdown)
+      throw new Error(en?"No changes. Edit the text before applying.":"변경한 내용이 없습니다.");
+    setStatus(en?"Applying to Word…":"Word에 적용 중…");
+    if(partial && (direct || current.mode!=="blocks"))
+      throw new Error("일반 문단을 포함하는 영역을 다시 읽으세요.");
+    if(direct && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source))
+      throw new Error("원본 개체 표식을 포함한 내용은 새로 삽입할 수 없습니다.");
+    const unchanged=draft.eq(syncedDoc);
+    if(!direct) switch(current.mode) {
+      case "blocks": {
+        const edits=current.plan(current.blocks,markdown,source);
+        if(!partial) return {kind:"blocks",blocks:edits,readId};
         if(edits.length!==1 || edits[0].remove || edits[0].first!==edits[0].last || /[\r\n]/.test(edits[0].text))
           throw new Error("일반 문단 하나의 텍스트만 수정하세요.");
-        return {partial:edits[0],readId:original.readId};
+        return {kind:"partial",partial:edits[0],readId};
       }
-      if(blocks && !insert) {
-        return {blocks:planBlocks!(blocks,original.markdown,source),readId:original.readId};
+      case "objects": {
+        const pieces=current.pieces(source);
+        if(pieces) return {kind:"mixed",pieces,readId};
+        break;
       }
-      if (insert && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source)) throw new Error("원본 개체 표식을 포함한 내용은 새로 삽입할 수 없습니다.");
-      if(!insert && !directDraft && mixed) {
-        const pieces=mixed(source);
-        if(pieces) return {pieces,readId:original.readId};
+      case "table": {
+        if(current.plain) return {kind:"cells",cells:current.plain(source),readId};
+        const cells=current.plan(markdown,source);
+        const font=wordFonts().code.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;");
+        for(const cell of cells) cell.xml=cell.xml.replaceAll('="Consolas"',()=>'="'+font+'"');
+        return {kind:"cells",cells,readId};
       }
-      if(cleanLabels) source=cleanLabels(source);
-      const inlineOnly=!planText || insert || directDraft || source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
-        !/%%|^---[ \t]*$|==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
-      if (insert || directDraft || onlyMath || (planText && (!inlineOnly || source.length>4000 && !source.includes("<!-- word:blank -->")))) {
-        const token=++generation;
-        const readId=original.readId;
-        richResult=null;
-        resumeReview=undefined;
-        const draft=submitted;
-        const mode=mathOutput.value==="images" ? "images" : "hybrid";
-        const fonts=renderFonts();
-        const appearance=mode==="images" ? nativeMathAppearance(appearanceSource(mathSource.value),mathAppearance,wordFont,fonts) : mathAppearance;
-        const unchanged=draft.eq(syncedDoc);
-        const current=()=>token===generation && draft===view.state.doc;
-        const cancelled=()=>({error:document.documentElement.lang==="en"?"Apply cancelled.":"적용을 취소했습니다."});
-        const render=async()=>{
-          const [renderer,checker]=await Promise.all([import("../body/native-rich"),import("./preflight")]);
-          if (!current()) return cancelled();
-          const review=checker.prepareReview(source,view);
-          let missing:string[]=[];
-          if (review.files.length) {
-            missing=await new Promise<string[]>(resolve=>{
-              resumeReview=resolve;
-              richResult={checkFiles:review.files};
-            });
-          }
-          if (!current()) return cancelled();
-          richResult={reviewing:true};
-          if (!await review.show(missing) || !current()) return cancelled();
-          richResult=null;
-          const en=document.documentElement.lang==="en";
-          if(review.scan.equations.length>=24)
-            setStatus(en?"Preparing "+review.scan.equations.length+" equations…":"수식 "+review.scan.equations.length+"개 준비 중…");
-          const output=await renderer.renderNativeRich(source,mode,appearance,fonts,review.scan);
-          if(current() && review.scan.equations.length>=24)
-            setStatus(en?"Inserting text and equations into Word…":"Word에 본문과 수식 삽입 중…");
-          return current() ? {...output,fonts,readId,unchanged} : cancelled();
-        };
-        render().then(result=>{if(token===generation)richResult=result;})
-          .catch(e=>{if(token===generation)richResult={error:String(e)};});
-        return {pending:true};
-      }
-      if (planText) {
-        const paragraphs=planText(source);
+      case "text": {
+        if(!useInlineRuns(source)) break;
+        const paragraphs=current.plan(source);
         let caret:number|undefined;
-        if (mapCaret && paragraphs.length===1 && view.state.selection.main.empty) {
-          try { caret=mapCaret(source,paragraphs[0].map(run=>run.text).join(""),view.state.selection.main.head,true); }
-          catch { /* Keep the full range for ambiguous markup. */ }
+        if(current.map && paragraphs.length===1 && view.state.selection.main.empty) {
+          try { caret=current.map(source,paragraphs[0].map(run=>run.text).join(""),view.state.selection.main.head,true); }
+          catch { /* Ambiguous markup keeps the full range. */ }
         }
-        return {paragraphs,caret,...wordFonts(),unchanged:submitted.eq(syncedDoc),readId:original.readId};
+        return {kind:"runs",paragraphs,caret,...wordFonts(),unchanged,readId};
       }
-      if (planPlain) return {cells:planPlain(source),readId:original.readId};
-      const cells=planCell!(original.markdown,source);
-      const font=wordFonts().code.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;");
-      for (const cell of cells) cell.xml=cell.xml.replaceAll('="Consolas"',()=>`="${font}"`);
-      return {cells,readId:original.readId};
-    } catch (error) { return {error:(error as Error).message}; }
-  };
-  Object.assign(window,{
-    nativeRichResult:()=>{
-      if (richResult && submitted!==view.state.doc && !resumeReview && !document.getElementById("note-review"))
-        return {error:document.documentElement.lang==="en"?"Draft changed. Apply again.":"편집 내용이 변경되었습니다. 다시 적용하세요."};
-      return richResult;
-    },
-    nativeFilesChecked:(missing:string[])=>{
-      const resume=resumeReview;
-      resumeReview=undefined;
-      richResult=null;
-      resume?.(missing);
+      case "direct": break;
+      default: throw new Error("다시 불러오세요.");
     }
-  });
-  let planCell: typeof import("../body/native-port").nativeCellChange | undefined;
-  nativeWindow.chrome.webview.addEventListener("message", async event => {
+    if(current.mode==="objects") source=current.clean(source);
+    const mode=mathOutput.value==="images" ? "images" : "hybrid";
+    const fonts=renderFonts();
+    const appearance=mode==="images" ? nativeMathAppearance(appearanceSource(mathSource.value),mathAppearance,wordFont,fonts) : mathAppearance;
+    function validate() {
+      signal.throwIfAborted();
+      if(current!==selection || draft!==view.state.doc)
+        throw new Error(en?"Draft changed. Apply again.":"편집 내용이 변경되었습니다. 다시 적용하세요.");
+    }
+    const [renderer,checker]=await Promise.all([import("../body/native-rich"),import("./preflight")]);
+    validate();
+    const note=checker.prepareReview(source,view);
+    const missing=note.files.length ? await checkFiles(note.files) : [];
+    validate();
+    review(true);
+    try {
+      if(!await note.show(missing)) throw new Error(en?"Apply cancelled.":"적용을 취소했습니다.");
+    } finally { review(false); }
+    validate();
+    const count=note.scan.equations.length;
+    if(count>=24) setStatus(en?"Preparing "+count+" equations…":"수식 "+count+"개 준비 중…");
+    const output=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan);
+    validate();
+    if(count>=24) setStatus(en?"Inserting text and equations into Word…":"Word에 본문과 수식 삽입 중…");
+    return {kind:"rich",...output,fonts,readId,unchanged};
+  }
+  bridge.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
     if (data?.kind==="fonts") {
       populateFonts(data.names);
@@ -324,11 +288,9 @@ if (nativeEditor) {
       pickFolder.textContent=path ? "폴더 변경" : "폴더 선택";
       return;
     }
-    if (data?.kind === "text-applied") { initial=false;
+    if (data?.kind === "text-applied") {
       if (data.direct) {
-        directDraft=true;
-        originalSelection={readId:data.readId,markdown:submitted.toString()};
-        blocks=undefined;
+        selection={mode:"direct",readId:data.readId,markdown:submitted.toString()};
         showTableCopies();
       }
       syncedDoc=submitted; drafts.save(); setStatus(data.missing ? (document.documentElement.lang==="en" ? "Images kept as text: "+data.missing : "적용 완료 · 이미지 "+data.missing+"개는 원문으로 유지했습니다.") : "선택한 본문을 적용했습니다."); return; }
@@ -345,7 +307,7 @@ if (nativeEditor) {
       const codeFace=fonts.body===fonts.code ? "" : fonts.code;
       const table = data.wholeTable ? readNativeTable(data.xml,codeFace) : undefined;
       const preserved:string[]=[];
-      const newBlocks=data.blockData as typeof blocks;
+      const newBlocks=data.blockData as Parameters<typeof nativeBlockChanges>[0]|undefined;
       const readPreview=previewReader(data.sidecars,codeFace);
       const markdown = newBlocks?.map((block,index)=>{
         if (!block.kind) return (block.prefix??"")+(block.text??"").replace(/\r$/,"");
@@ -363,22 +325,17 @@ if (nativeEditor) {
       }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved,codeFace) : readNativeSelection(data.xml,data.text,codeFace));
       const mapping=data.caretOffset>=0 ? (await import("../body/caret-map")).sourceCaret : undefined;
       if (!view.state.doc.eq(draft)) return false;
-      mapCaret=mapping;
-      initial=false;
-      directDraft=false;
-      blocks=newBlocks;
-      generation++;
+      const base={readId:data.readId as string,markdown};
       const before=splitNativeObjects(markdown,preserved);
-      onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
+      const onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
         && !!before && preserved.every(v=>v.startsWith("$"));
-      cleanLabels=onlyMath && preserved.some(v=>v.endsWith(" -->")) ? text=>stripEquationLabels(text,preserved) : undefined;
-      planBlocks=nativeBlockChanges;
-      planPlain = table?.planPlain;
-      planCell = nativeCellChange;
-      planText = !newBlocks && !table && !data.objects?.length ? nativeTextEdit : undefined;
-      mixed = undefined;
-      if (preserved.length && before) {
-        mixed = md => {
+      if(newBlocks) selection={...base,mode:"blocks",blocks:newBlocks,plan:nativeBlockChanges};
+      else if(table) selection=table.planPlain || !table.copies.length
+        ? {...base,mode:"table",plan:nativeCellChange,plain:table.planPlain} : {...base,mode:"locked"};
+      else if(!data.objects?.length) selection={...base,mode:"text",map:mapping,plan:nativeTextEdit};
+      else if(preserved.length && before) selection={
+        ...base,mode:"objects",clean:text=>onlyMath ? stripEquationLabels(text,preserved) : text,
+        pieces:md=>{
           const parts=splitNativeObjects(md,preserved);
           if(!parts && !onlyMath) throw new Error("원본 개체를 고유하게 식별할 수 없습니다. 개체 표기와 순서를 유지하세요.");
           return parts?.map((part,i)=>{
@@ -386,17 +343,17 @@ if (nativeEditor) {
             if (/[\\*`_~$<>\[\]\r\n]/.test(part+before[i])) throw new Error("개체 주변의 일반 텍스트만 수정할 수 있습니다.");
             return part;
           });
-        };
-      }
-      originalSelection = blocks || onlyMath || mixed || planText || (table && (planPlain || !table.copies.length)) ? {readId:data.readId,markdown} : undefined;
+        }
+      };
+      else selection={...base,mode:onlyMath?"direct":"locked"};
       drafts.save();
-      setDoc(originalSelection?.markdown ?? markdown);
-      if (mapping && planText) {
+      setDoc(markdown);
+      if (mapping && selection.mode==="text") {
         try { view.dispatch({selection:{anchor:mapping(markdown,data.text,data.caretOffset)},scrollIntoView:true}); }
-        catch { /* Fall back to the full paragraph on apply. */ mapCaret=undefined; }
+        catch { /* Fall back to the full paragraph on apply. */ selection.map=undefined; }
       }
       await drafts.bind(data.draftKey,data.start,markdown,data.documentName);
-      showTableCopies(table?.copies,!!planPlain,table?.nestedCells);
+      showTableCopies(table?.copies,!!table?.planPlain,table?.nestedCells);
       if(newBlocks) {
         const count=newBlocks.filter(block=>block.kind).length;
         if(newBlocks.some(block=>block.prefix)) return [document.documentElement.lang==="en"
@@ -410,47 +367,4 @@ if (nativeEditor) {
   });
   bridge.postMessage("attachments:get");
   bridge.postMessage("fonts:get");
-} else Office.onReady((info) => {
-  if (info.host !== Office.HostType.Word) {
-    setStatus("Word에서만 동작합니다.");
-    return;
-  }
-  bindBodyControls(document.getElementById('body-controls')!);
-  document.getElementById("load")!.onclick = () =>
-    run("불러오기", async () => {
-      const draft = view.state.doc;
-      if (!draft.eq(syncedDoc)) {
-        const agreed = await askConfirm(document.body, "아직 Word에 적용하지 않은 편집이 있습니다. 선택 영역을 불러와 작업창 내용을 바꿀까요?", "불러오기", "편집 계속");
-        if (!agreed || !view.state.doc.eq(draft)) return false;
-      }
-      const { readSelectionAsMarkdown } = await loadWord();
-      const { markdown, notes, copies } = await readSelectionAsMarkdown(() => view.state.doc.eq(draft));
-      if (!view.state.doc.eq(draft)) return false;
-      setDoc(markdown);
-      showTableCopies(copies);
-      return notes;
-    });
-  document.getElementById("partial")!.onclick = () =>
-    run("부분 적용", async () => {
-      const { applyParagraphEdit } = await loadWord();
-      const submitted = view.state.doc;
-      await applyParagraphEdit(submitted.toString());
-      syncedDoc = submitted;
-      if (!view.state.doc.eq(submitted)) return ["이후 작업창에서 편집한 내용은 다음 적용에 반영됩니다."];
-    });
-  document.getElementById("apply")!.onclick = () =>
-    run("적용", async () => {
-      const { replaceSelectionWithMarkdown } = await loadWord();
-      const submitted = view.state.doc;
-      const { missing, notes } = await replaceSelectionWithMarkdown(submitted.toString(), (msg) =>
-        askConfirm(document.body, msg, "바꾸기", "취소"),
-        { mathOutput: mathOutput.value as MathOutputMode,mathAppearance,mathAppearanceSource:appearanceSource(mathSource.value) },
-      );
-      if (missing.length) throw new Error(`복원할 수 없는 Word 객체: ${missing.join(", ")}`);
-      syncedDoc = submitted;
-      if (!view.state.doc.eq(submitted)) return [...new Set(notes), "이후 작업창에서 편집한 내용은 다음 적용에 반영됩니다."];
-      return [...new Set(notes)];
-    });
-  // Office.onReady usually fires after the lazy chunks have started: do not hide a load failure reported by then.
-  if (!status.textContent) setStatus("Word에서 영역을 선택하고 '선택 영역 → 마크다운' 을 누르세요.");
-});
+}

@@ -4,6 +4,10 @@ Windows x64 Word의 작업창에서 마크다운을 편집하고 Word 문서에�
 
 전체를 안전하게 왕복할 수 없는 개체와 미지원 개체는 [원본 하나로 보존하는 원칙](object-model.md#기본-원칙)을 따른다. 새 변환 기능도 이 기준으로 검토한다.
 
+## 네이티브 전환 완료 범위
+
+Windows 빌드는 Word 추가 기능과 편집기만 패키징합니다. 적용 요청은 [WebView2 메시지](implementation-plan.md)로 주고받습니다. Office.js 작업창과 별도 앱, 본문 자동 전환 실험은 [보관 브랜치](https://github.com/onlyfr/obsidian-in-word/tree/archive/office-js)에 있습니다.
+
 ## 다음 작업 순서
 
 1. **목록 확장** — 다단계 번호의 시작값과 이어 번호를 유지할 수 있는지 검사한다. 계층이 불명확한 항목은 보호한다.

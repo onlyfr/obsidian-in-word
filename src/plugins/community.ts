@@ -4,13 +4,12 @@ import type {StoredPlugin} from './storage';
 export const COMMUNITY_CATALOG='https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugins.json';
 export interface CommunityPlugin {id:string;name:string;author:string;description:string;repo:string;}
 type Fetcher=typeof fetch;
-export type CommunityAssetReader=(id:string,repo:string,assetId:number,max:number)=>Promise<string>;
 const record=(v:unknown):v is Record<string,unknown>=>!!v && typeof v==='object' && !Array.isArray(v);
 const repoPattern=/^[a-z0-9][a-z0-9_.-]*\/(?!\.{1,2}$)[a-z0-9_.-]+$/i;
 const idPattern=/^[a-z0-9][a-z0-9_.-]{0,149}$/i;
 const string=(v:unknown,max:number):v is string=>typeof v==='string' && v.length>0 && v.length<=max;
 
-/** Fixed public GitHub endpoints only. Limit actual streamed bytes, not just Content-Length. */
+/** Limit actual streamed bytes, not just Content-Length. */
 async function readBytes(url:string,max:number,fetcher:Fetcher,asset=false):Promise<Uint8Array<ArrayBuffer>>{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
   try{
@@ -73,7 +72,7 @@ export function releaseManifest(value:unknown,id:string):PluginManifest{
 }
 
 /** Latest stable release assets, never main/master source files. Downloading does not execute JS. */
-export async function inspectRelease(item:CommunityPlugin,fetcher:Fetcher=fetch,readAsset?:CommunityAssetReader){
+export async function inspectRelease(item:CommunityPlugin,fetcher:Fetcher=fetch){
   if(!repoPattern.test(item.repo) || !idPattern.test(item.id))throw new Error('플러그인 출처가 올바르지 않습니다.');
   const base=`https://api.github.com/repos/${item.repo}/releases`;
   const release:unknown=JSON.parse(await read(`${base}/latest`,1024*1024,fetcher));
@@ -88,9 +87,10 @@ export async function inspectRelease(item:CommunityPlugin,fetcher:Fetcher=fetch,
     if(found.length!==1 || !record(file) || !Number.isSafeInteger(file.id) || (file.id as number)<=0 ||
       typeof file.size!=='number' || file.size<1 || file.size>max)
       throw new Error(`릴리스의 ${name} 파일이 없거나 지원 크기를 넘습니다.`);
-    if(readAsset)return readAsset(item.id,item.repo,file.id as number,max);
     if(typeof file.digest!=='string' || !/^sha256:[a-f0-9]{64}$/i.test(file.digest))
-      throw new Error(`GitHub에서 ${name}의 검증값을 제공하지 않습니다. 이 릴리스는 Windows 앱 연결이 필요합니다.`);
+      throw new Error(`GitHub에서 ${name}의 검증값을 제공하지 않습니다. 신뢰하는 릴리스 파일을 직접 내려받아 로컬 설치하세요.`);
+    // Release redirects may block cross-origin reads in WebView2. The relay sees
+    // the public asset URL. Only trust bytes matching the digest from GitHub.
     const url=`https://gh-proxy.com/https://github.com/${item.repo}/releases/download/${encodeURIComponent(tag)}/${name}`;
     const bytes=await readBytes(url,max,fetcher,true);
     if(bytes.length!==file.size)throw new Error(`${name}의 다운로드 크기가 릴리스와 다릅니다.`);
@@ -111,8 +111,8 @@ export function newerVersion(candidate:string,installed:string) {
   return false;
 }
 
-export async function downloadCommunityPlugin(item:CommunityPlugin,fetcher:Fetcher=fetch,readAsset?:CommunityAssetReader):Promise<StoredPlugin>{
-  const {manifest,tag,asset}=await inspectRelease(item,fetcher,readAsset);
+export async function downloadCommunityPlugin(item:CommunityPlugin,fetcher:Fetcher=fetch):Promise<StoredPlugin>{
+  const {manifest,tag,asset}=await inspectRelease(item,fetcher);
   const [mainJs,stylesCss]=await Promise.all([asset('main.js',20*1024*1024,true),asset('styles.css',2*1024*1024,false)]);
   if(!mainJs?.trim())throw new Error('main.js가 비어 있습니다.');
   return {manifest,mainJs,stylesCss,enabled:false,source:{repo:item.repo,tag,

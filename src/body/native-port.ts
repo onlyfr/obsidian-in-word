@@ -1,40 +1,12 @@
 import {ommlToLatex} from "../convert/math";
-import {MemorySidecar,sidecarFromXml,normalizeOoxml} from "../convert/sidecar";
+import {MemorySidecar,sidecarFromXml} from "../convert/sidecar";
 import {inlineToRuns,findTableBlocks,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
 import {parseMathImgAlt} from "../convert/math-marker";
 import {findMath,wrapPackage} from "../convert/equations";
 import {inlineBodyCodec} from "./inline-codec";
-import {sourceCaret} from "./caret-map";
-import {captureRunFormat,applyRunFormat} from "./run-format";
-import {SelectionMoved, type BodyBlock, type BodyCommit, type BodyJournal, type BodyPort} from "./session";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-export const NATIVE_BODY_NAMESPACE = "urn:obsidian-in-word:body-edit:v1";
 const escape = (s: string) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-
-export interface NativeBodySnapshot {
-  key: string; epoch: string; mode: "source" | "rendered"; id: string; text: string; style: string; xml: string;
-  start: number; selectionStart: number; selectionEnd: number;
-}
-export interface NativeTransition {
-  expected: NativeBodySnapshot;
-  mode: "source" | "rendered" | "journal";
-  text: string; xml: string; style: string;
-  caretStart: number; caretEnd: number;
-  pending: string; complete: string;
-}
-export interface NativeBodyHost {
-  read(key: string): Promise<NativeBodySnapshot | null>;
-  journals(): Promise<BodyJournal[]>;
-  transition(change: NativeTransition): Promise<{code: number}>;
-}
-
-export function readNativeParagraph(xml:string, expected:string, mode:"source"|"rendered" = "rendered") {
-  const {body, paragraphs} = parseNativeParagraphs(xml,mode);
-  if (paragraphs.length !== 1 || paragraphs[0].visible !== expected)
-    throw new Error("네이티브 문단 스냅샷의 텍스트가 일치하지 않습니다");
-  return {body,...paragraphs[0]};
-}
 
 export function readNativePicture(alt:string, sidecar?:MemorySidecar):string {
   const marker = parseMathImgAlt(alt);
@@ -214,7 +186,7 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string;prefix?:
 }
 
 export function readNativeSelection(xml:string|Document, expected:string,codeFont="Consolas") {
-  const {paragraphs} = parseNativeParagraphs(xml,"rendered",true,codeFont);
+  const {paragraphs} = parseNativeParagraphs(xml,codeFont);
   const visible = paragraphs.map(p => p.visible).join("\r");
   if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
   return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
@@ -385,7 +357,7 @@ export function nativeCellChange(original:string,draft:string) {
   return changes;
 }
 
-function parseNativeParagraphs(xml:string|Document, mode:"source"|"rendered", note=false,codeFont="Consolas") {
+function parseNativeParagraphs(xml:string|Document, codeFont="Consolas") {
   const doc = typeof xml==="string" ? new DOMParser().parseFromString(xml, "application/xml") : xml;
   if (doc.querySelector("parsererror")) throw new Error("본문 OOXML을 읽을 수 없습니다");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
@@ -426,15 +398,14 @@ function parseNativeParagraphs(xml:string|Document, mode:"source"|"rendered", no
       if (["pPr","proofErr"].includes(runNode.localName)) continue;
       if (runNode.localName !== "r") throw new Error("필드·책갈피·객체가 있는 문단은 아직 편집하지 않습니다");
       const own = child(runNode,"rPr");
-      if (mode !== "source" && own && Array.from(own.children).some(p => (note ? ["vertAlign","dstrike","highlight","vanish"] : ["u","vertAlign","dstrike","highlight","shd","vanish"]).includes(p.localName)))
+      if (own && Array.from(own.children).some(p => ["vertAlign","dstrike","highlight","vanish"].includes(p.localName)))
         throw new Error("이 run의 서식은 네이티브 편집 실험에서 아직 보존하지 못합니다");
       const characterStyle=child(own,"rStyle")?.getAttributeNS(W,"val") ?? "";
       const props = own ? [...paragraphProperties,...styleProperties(characterStyle),own] : paragraphProperties;
       let text = "";
       for (const part of Array.from(runNode.children)) {
         if (part.localName === "rPr") continue;
-        if (note && part.namespaceURI===W && part.localName==="br" && (!part.hasAttributeNS(W,"type") || part.getAttributeNS(W,"type")==="textWrapping")) {text+="\v";continue;}
-        if (mode === "source" && part.namespaceURI === W && ["tab","br"].includes(part.localName)) {text += part.localName === "tab" ? "\t" : "\v"; continue;}
+        if (part.namespaceURI===W && part.localName==="br" && (!part.hasAttributeNS(W,"type") || part.getAttributeNS(W,"type")==="textWrapping")) {text+="\v";continue;}
         if (part.namespaceURI !== W || part.localName !== "t") throw new Error("여러 줄·특수 run은 아직 편집하지 않습니다");
         text += part.textContent ?? "";
       }
@@ -446,7 +417,7 @@ function parseNativeParagraphs(xml:string|Document, mode:"source"|"rendered", no
       if (on(props,"strike")) run = `<s>${run}</s>`;
       if (on(props,"i")) run = `<em>${run}</em>`;
       if (on(props,"b")) run = `<strong>${run}</strong>`;
-      if (note) {
+      {
         run=run.replaceAll("\v","<oiw-note data-note-break='1'>BR</oiw-note>");
         const color=child(own,"color")?.getAttributeNS(W,"val");
         const fill=child(own,"shd")?.getAttributeNS(W,"fill");
@@ -459,15 +430,6 @@ function parseNativeParagraphs(xml:string|Document, mode:"source"|"rendered", no
     return {visible,html};
   });
   return {body,paragraphs};
-}
-
-/** Narrow native format reader. Refuse runs/objects this phase cannot reproduce. No Office.js dependency. */
-export function nativeBodyBlock(snapshot: NativeBodySnapshot): BodyBlock {
-  const {body,visible,html} = readNativeParagraph(snapshot.xml,snapshot.text,snapshot.mode);
-  const key = snapshot.key;
-  if (!/^[a-zA-Z0-9-]{1,64}$/.test(key) || !["source","rendered"].includes(snapshot.mode)) throw new Error("잘못된 네이티브 블록 ID/모드");
-  return {key,mode:snapshot.mode,text:visible,html:`<p>${html}</p>`,style:snapshot.style,
-    revision:normalizeOoxml(new XMLSerializer().serializeToString(body))};
 }
 
 export function nativeParagraph(markdown: string): string {
@@ -491,58 +453,3 @@ export function nativeTextEdit(markdown:string) {
     }));
   });
 }
-function journalXml(journal: BodyJournal, stage?: string): string {
-  const {nativeStage: _stage, ...data} = journal;
-  return `<bodyEdit xmlns="${NATIVE_BODY_NAMESPACE}" key="${journal.key}">${encodeURIComponent(JSON.stringify(stage ? {...data,nativeStage:stage} : data))}</bodyEdit>`;
-}
-
-/** Native transition port; the host transport is supplied by the shell, not tied to HTTP/npm/Office.js. */
-export class NativeBodyPort implements BodyPort {
-  private snapshots = new WeakMap<BodyBlock,{native:NativeBodySnapshot;view:BodyBlock}>();
-  constructor(private host: NativeBodyHost) {}
-  async read(key: string): Promise<BodyBlock | null> {
-    const snapshot = await this.host.read(key); if (!snapshot) return null;
-    if (snapshot.key !== key) throw new Error("호스트가 다른 문단을 반환했습니다");
-    const block = nativeBodyBlock(snapshot); this.snapshots.set(block,{native:{...snapshot},view:{...block}}); return block;
-  }
-  journals(): Promise<BodyJournal[]> { return this.host.journals(); }
-  async save(journal: BodyJournal): Promise<void> {
-    const block = await this.read(journal.key); if (!block) throw new Error("복구 문단이 삭제되었습니다");
-    const expected = this.snapshot(block);
-    await this.execute({expected,mode:"journal",text:expected.text,xml:"",style:expected.style,caretStart:0,caretEnd:0,pending:journalXml(journal),complete:journalXml(journal)});
-  }
-  source(): Promise<void> { return Promise.reject(new Error("네이티브 포트는 복구 기록과 함께 commit해야 합니다")); }
-  render(): Promise<void> { return Promise.reject(new Error("네이티브 포트는 복구 기록과 함께 commit해야 합니다")); }
-  async commit(block: BodyBlock, change: BodyCommit): Promise<void> {
-    const expected = this.snapshot(block);
-    if (change.journal.key !== block.key) throw new Error("복구 기록의 문단 ID가 다릅니다");
-    const journal={...change.journal};
-    if(change.mode==="source")journal.nativeFormat=captureRunFormat(expected.xml,expected.text);
-    const xml = change.mode==="rendered"?applyRunFormat(nativeParagraph(change.markdown),journal.nativeFormat):nativeParagraph(change.markdown);
-    let from = 0, to = 0;
-    if (change.mode === "source") {
-      if (expected.selectionStart < expected.start || expected.selectionEnd > expected.start + block.text.length) throw new SelectionMoved("커서가 다른 문단으로 이동했습니다");
-      from = sourceCaret(change.markdown,block.text,expected.selectionStart-expected.start);
-      to = expected.selectionEnd===expected.selectionStart ? from : sourceCaret(change.markdown,block.text,expected.selectionEnd-expected.start);
-    }
-    const complete = {...journal,phase:change.mode === "source" ? "editing" as const : "closed" as const};
-    await this.execute({expected,mode:change.mode,text:change.markdown,xml,style:change.style,caretStart:from,caretEnd:to,
-      pending:journalXml(journal,"prepared"),complete:journalXml(complete)});
-  }
-  private snapshot(block: BodyBlock): NativeBodySnapshot {
-    const saved = this.snapshots.get(block); if (!saved) throw new Error("이 포트에서 새로 읽은 문단 스냅샷이 필요합니다");
-    // Strings are immutable: compare against the view validated at read time, including HTML.
-    // Re-parsing that same XML adds no freshness; the native boundary checks the live Word XML.
-    if ((Object.keys(saved.view) as (keyof BodyBlock)[]).some(key=>saved.view[key]!==block[key])) throw new Error("문단 스냅샷이 변경됐습니다");
-    return {...saved.native};
-  }
-  private async execute(change: NativeTransition): Promise<void> {
-    let code:number;
-    try{({code}=await this.host.transition(change));}
-    catch(cause){throw new NativeOutcomeUnknown("네이티브 요청의 결과를 확인할 수 없습니다. 자동 전환을 멈췄습니다. Word에서 Ctrl+Z를 여러 번 눌러 변경 전 상태로 되돌리세요",{cause});}
-    if (code === 10) throw new SelectionMoved("커서가 다른 위치로 이동했습니다");
-    if(code===8 || code===24)throw new NativeOutcomeUnknown(`네이티브 요청의 결과가 불확실합니다 (${code}). 자동 전환을 멈췄습니다. Word에서 Ctrl+Z를 여러 번 눌러 변경 전 상태로 되돌리세요`);
-    if (code !== 0) throw new Error(`네이티브 본문 전환 실패 (${code}). 자동 전환을 멈췄습니다. 문서가 바뀌었다면 Word에서 Ctrl+Z로 되돌리세요`);
-  }
-}
-export class NativeOutcomeUnknown extends Error {}

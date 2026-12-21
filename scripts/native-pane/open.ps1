@@ -84,7 +84,7 @@ if ($LongInput) {
     while (!(Find-Name $Expected) -and [DateTime]::UtcNow -lt $until) {Start-Sleep -Milliseconds 100}
     if (!(Find-Name $Expected)) {throw 'Long input unavailable'}
     $read=Find-Name '적용'
-    $Expected='선택한 본문을 적용했습니다.'
+    $Expected=if ($Expected -eq 'Limit input ready') {'Long input ready'} else {'선택한 본문을 적용했습니다.'}
 }
 if ($PartialApply) {$read=Find-Name "한 문단만 적용"}
 if ($Revise) {Press-Button (Find-Name "시험 연속 수정")}

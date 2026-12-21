@@ -4,22 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>obsidian-in-word</title>
-    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    <meta name="oiw-native-pane" content="1">
     <link rel="stylesheet" href="./taskpane.css" />
   </head>
   <body>
-    <header>
-      <button id="load">선택 영역 → 마크다운</button>
-      <button id="partial" title="불러온 영역에서 수정한 일반 텍스트 문단 한 곳만 적용">한 문단만 적용</button>
       <button id="apply">Word에 적용</button>
       <div id="format-tools" role="group"></div>
       <button id="open-commands" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+p" title="Ctrl+P">명령</button>
       <button id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" aria-expanded="false">설정</button>
     </header>
-    <section id="body-controls" class="body-controls" aria-label="본문 편집 준비" hidden>
-      <div class="body-control-buttons"><strong>본문 편집 준비</strong><button type="button" data-body-check>상태 확인</button><button type="button" data-body-start>시작</button><button type="button" data-body-stop disabled>중지</button></div>
-      <p role="status" data-body-status>본문 편집 준비가 꺼져 있습니다.</p>
-    </section>
     <button id="snippet-warning" type="button" hidden>LaTeX Suite 스니펫 꺼짐 · mk / dm 설정 열기</button>
     <div id="table-copies"></div>
     <div id="editor"></div>
@@ -139,21 +132,20 @@
           <div id="plugin-updates"></div>
           <button id="community-load" type="button" disabled>공식 목록 불러오기</button>
           <label class="option-row" for="community-search">검색<input id="community-search" type="search" placeholder="이름, 설명, 제작자" disabled /></label>
-          <p class="option-help">공식 Obsidian 목록은 바로 검색할 수 있습니다. 별도 연결 없이 다운로드할 때는 gh-proxy.com에서 공개 릴리스 파일을 받아 GitHub의 SHA-256과 대조합니다. Windows 앱 연결이 있으면 앱에서 직접 받습니다. GitHub 정식 릴리스를 내려받은 뒤 설치 목록의 ‘켜기’로 적용합니다. Obsidian 전용 API·Node/Electron·보관함 기능은 지원되지 않을 수 있습니다.</p>
+          <p class="option-help">공식 Obsidian 목록은 바로 검색할 수 있습니다. 별도 연결 없이 다운로드할 때는 gh-proxy.com에서 공개 릴리스 파일을 받아 GitHub의 SHA-256과 대조합니다. GitHub 정식 릴리스를 내려받은 뒤 설치 목록의 ‘켜기’로 적용합니다. Obsidian 전용 API·Node/Electron·보관함 기능은 지원되지 않을 수 있습니다.</p>
           <p id="community-status" role="status" aria-live="polite">목록을 불러와 검색할 수 있습니다.</p>
-          <button id="community-reconnect" type="button" hidden>Windows 앱 다시 연결</button>
           <div id="community-results"></div>
           <div class="community-pages" hidden id="community-pages"><button id="community-prev" type="button">이전</button><span id="community-page"></span><button id="community-next" type="button">다음</button></div>
         </fieldset>
         <h3>설치한 플러그인</h3>
         <fieldset class="option-group">
           <legend>플러그인·옵션 이관</legend>
-          <p class="option-help">기존 작업창에서 내보낸 JSON을 Windows 앱에서 가져오세요. 새 플러그인은 꺼짐으로 설치하고, 같은 ID의 기존 설치·설정은 건너뜁니다. 다른 Word 작업창은 닫고 이관하세요. 파일에 플러그인 코드와 설정의 인증정보가 포함될 수 있으므로 보관·공유에 유의하세요.</p>
+          <p class="option-help">다른 작업창에서 내보낸 JSON을 가져오세요. 새 플러그인은 꺼짐으로 설치하고, 같은 ID의 기존 설치·설정은 건너뜁니다. 다른 Word 작업창은 닫고 이관하세요. 파일에 플러그인 코드와 설정의 인증정보가 포함될 수 있으므로 보관·공유에 유의하세요.</p>
           <button id="transfer-export" type="button" disabled>플러그인·옵션 내보내기</button>
           <details id="transfer-json" hidden><summary>다운로드가 안 되면 JSON을 복사해 저장</summary><p class="option-help">아래 내용을 복사해 UTF-8 JSON 파일로 저장할 수 있습니다. 플러그인 설정의 인증정보가 포함될 수 있습니다.</p><textarea id="transfer-json-text" readonly wrap="off" rows="6" aria-label="내보낸 이관 JSON" style="width:100%;box-sizing:border-box"></textarea></details>
           <label class="option-check"><input id="transfer-preferences" type="checkbox" checked>가져올 때 에디터·수식 옵션도 적용</label>
           <label for="transfer-file">이관 파일 가져오기 (JSON, 최대 50MB)</label><input id="transfer-file" type="file" accept=".json,application/json" disabled>
-          <p id="transfer-status" role="status" aria-live="polite">Word 문서와 앱 연결 토큰은 이관하지 않습니다.</p>
+          <p id="transfer-status" role="status" aria-live="polite">Word 문서는 이관하지 않습니다.</p>
         </fieldset>
         <label for="plugin-files">manifest.json과 main.js를 함께 선택하세요. styles.css는 선택입니다.</label>
         <input id="plugin-files" type="file" multiple accept=".js,.json,.css" disabled />

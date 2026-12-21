@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { leftoverChecks } from "../src/taskpane/markers";
 import { htmlToMarkdown, renderWithSidecar } from "../src/convert/obsidian";
 import { mathImgAlt, mathImageRun } from "../src/convert/mathimg";
 import { mathImgKey, scanOoxml, wrapPackage } from "../src/convert/equations";
@@ -21,19 +20,6 @@ const ids = (s: MemorySidecar | ReturnType<typeof retainSidecar>) => [...s.entri
 const TODAY = 20000;
 
 describe("leftover marker checks (floating objects are verified too)", () => {
-  it("includes OWBFLOAT whenever floating objects are restored", () => {
-    expect(leftoverChecks({ floats: 2, equations: 0, tables: 0, blanks: false }).map((c) => c.prefix)).toEqual(["OWBFLOAT"]);
-  });
-  it("is empty when nothing was inserted through markers", () => {
-    expect(leftoverChecks({ floats: 0, equations: 0, tables: 0, blanks: false })).toEqual([]);
-  });
-  it("covers every kind at once", () => {
-    const p = leftoverChecks({ floats: 1, equations: 1, tables: 1, blanks: true }).map((c) => c.prefix);
-    expect(p).toContain("OWBFLOAT");
-    expect(p).toContain("OWBEQ");
-    expect(p).toContain("OWBTBL");
-    expect(p.length).toBe(4);
-  });
   it("the checked float prefix matches the marker the renderer really produces", () => {
     const sidecar = sc({ aaaaaaaa: { kind: "float", html: "", ooxml: "x" } });
     const r = renderWithSidecar("before\n\n<!-- word:obj id=aaaaaaaa kind=float -->\n\nafter", sidecar);

@@ -34,7 +34,7 @@ with ExitStack() as cleanup:
         shutil.copytree(dll.parent,package)
         dll = package / dll.name
         editor = package / "editor"
-        case = (repo / "scripts/word-host/cases/community-web.js").read_text(encoding="utf-8")
+        case = (repo / "scripts/native-pane/fixtures/community-web.js").read_text(encoding="utf-8")
         case = case.replace("EditorView.findFromDOM(content)","content.cmTile.root.view").replace("EditorView.inputHandler","view.constructor.inputHandler")
         # Reuse the downloaded real bundle to exercise export/import in the same native pane.
         case = case.replace("const version=installed()", """
@@ -63,7 +63,7 @@ with ExitStack() as cleanup:
         must(localStorage.getItem('oiw:data:'+id)===stored,'settings preserved after update');
         document.getElementById('close-settings').click();
         return {browserOnly:true""")
-        transform=(repo/"scripts/word-host/cases/community-text-transform.js").read_text(encoding="utf8")
+        transform=(repo/"scripts/native-pane/fixtures/community-text-transform.js").read_text(encoding="utf8")
         transform=transform.replace("EditorView.findFromDOM(el('editor'))","document.querySelector('#editor .cm-content').cmTile.root.view")
         script = """const must=(v,m)=>{if(!v)throw Error(m)};
         try { const end=Date.now()+15000;
@@ -309,7 +309,7 @@ with ExitStack() as cleanup:
         if "--notes" in sys.argv or "--note-formats" in sys.argv or "--many-math" in sys.argv:
             images=fixture/"images"
             images.mkdir()
-            shutil.copyfile(repo/"native/windows-host/ribbon/icon32.png",images/"sample.png")
+            shutil.copyfile(repo/"scripts/native-pane/fixtures/icon32.png",images/"sample.png")
             shutil.copyfile(images/"sample.png",images/"sketch.excalidraw.png")
             config=Path(os.environ["LOCALAPPDATA"])/"ObsidianInWord"/"attachments.txt"
             config.parent.mkdir(exist_ok=True)
@@ -351,7 +351,16 @@ with ExitStack() as cleanup:
             const body=('## Section\n\n'+ '한글 word '.repeat(120)+'end\n\n').repeat(210);
             const source=start+body.slice(0,200000-start.length-end.length)+end;
             view.dispatch({changes:{from:0,insert:source+'!'}});
-            if(!window.planCellChange().error.includes('200,000')) throw Error('limit');
+            const limit=new Promise(resolve=>{
+              const receive=event=>{
+                if(event.data.kind!=="read-error" || !event.data.message.includes("200,000")) return;
+                window.chrome.webview.removeEventListener("message",receive);
+                resolve();
+              };
+              window.chrome.webview.addEventListener("message",receive);
+            });
+            document.getElementById('status').textContent='Limit input ready';
+            await limit;
             view.dispatch({changes:{from:200000,to:200001}});
             document.getElementById('status').textContent='Long input ready';
             """,encoding="utf8")
@@ -1136,8 +1145,10 @@ with ExitStack() as cleanup:
             print("PASS: many equations, lists, Undo, Redo, reopen")
             raise SystemExit(0)
         if "--long" in sys.argv:
-            subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                            str(doc.ActiveWindow.Hwnd),"Long input ready","-Open","-LongInput"],check=True,timeout=130)
+            pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+            subprocess.run([*pane,"Limit input ready","-Open","-LongInput"],check=True,timeout=60)
+            assert doc.Content.Text=="\r"
+            subprocess.run([*pane,"Long input ready","-LongInput"],check=True,timeout=130)
             text=doc.Content.Text
             assert "Start" in text and "EndMarker" in text and "# literal $z$" in text
             assert text.count("Section")>=200 and doc.Tables.Count==1 and doc.OMaths.Count==2
@@ -1273,7 +1284,7 @@ with ExitStack() as cleanup:
                 start=table.Cell(1,1).Range.Start
                 doc.Range(start,start).InsertBefore("x")
                 doc.OMaths.Add(doc.Range(start,start+1))
-                picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(start,start))
+                picture=doc.InlineShapes.AddPicture(str(repo / "scripts/native-pane/fixtures/icon16.png"),False,True,doc.Range(start,start))
                 picture.AlternativeText="complex-table-picture"
                 insert=table.Cell(2,2).Range.End-1
                 nested=doc.Tables.Add(doc.Range(insert,insert),2,2)
@@ -1312,7 +1323,7 @@ with ExitStack() as cleanup:
                     doc.Activate()
                 print("PASS: complex table plain cell edit, Undo/Redo and reopen preserve merged cell, equation, link, image and shading")
         doc.Content.Text = "Picture fixture"
-        picture = doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(0,0))
+        picture = doc.InlineShapes.AddPicture(str(repo / "scripts/native-pane/fixtures/icon16.png"),False,True,doc.Range(0,0))
         pane = ["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
         for alt,expected in [("photo","일반 그림은 Word 원본으로 유지합니다."),
                              ("owb:math:01234567 x^2","$x^2$"),
@@ -1546,8 +1557,8 @@ with ExitStack() as cleanup:
             item.Delete()
         doc.Content.Text="Twin pictures"
         doc.Content.Font.Reset()  # This fixture exercises plain text around two pictures.
-        first_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon16.png"),False,True,doc.Range(0,0))
-        second_picture=doc.InlineShapes.AddPicture(str(repo / "native/windows-host/ribbon/icon32.png"),False,True,doc.Range(1,1))
+        first_picture=doc.InlineShapes.AddPicture(str(repo / "scripts/native-pane/fixtures/icon16.png"),False,True,doc.Range(0,0))
+        second_picture=doc.InlineShapes.AddPicture(str(repo / "scripts/native-pane/fixtures/icon32.png"),False,True,doc.Range(1,1))
         first_picture.AlternativeText="First";second_picture.AlternativeText="Second"
         doc.Content.Select()
         old=doc.Content.Text
@@ -1611,7 +1622,7 @@ with ExitStack() as cleanup:
         doc.Content.Text="Before mixed\rPictures here\rShape anchor\rTail"
         pic_at=doc.Paragraphs(2).Range.Start
         for i,(icon,alt) in enumerate([(16,"owb:math:feedabcd x"),(32,"ordinary"),(80,"owb:math:feedabcd x")]):
-            pic=doc.InlineShapes.AddPicture(str(repo/f"native/windows-host/ribbon/icon{icon}.png"),False,True,doc.Range(pic_at+i,pic_at+i))
+            pic=doc.InlineShapes.AddPicture(str(repo/f"scripts/native-pane/fixtures/icon{icon}.png"),False,True,doc.Range(pic_at+i,pic_at+i))
             pic.AlternativeText=alt
         box=doc.Shapes.AddTextbox(1,30,30,80,30,doc.Paragraphs(3).Range)
         box.TextFrame.TextRange.Text="Mixed box"

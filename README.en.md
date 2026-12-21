@@ -162,6 +162,8 @@ Install and enable LaTeX Suite under **Settings → Community plugins**. Use **A
 
 Choose an enabled plugin under **Settings → Plugin settings**. Only plugins that provide a settings page can be selected. See [Snippets and backups](docs/plugin-compat.md) (Korean).
 
+**Enable only plugins you trust.** They run in the editor window and can read or change your draft and the content sent to Word. Downloads expose the public repository, release tag and file name to `gh-proxy.com`. GitHub’s SHA-256 digest verifies file integrity only. If downloads fail, install locally by selecting `manifest.json` and `main.js` from the official release together.
+
 ## Development
 
 The following guides are in Korean. See [Build and test in Word](docs/native-word-transition.md), [Code structure](docs/implementation-plan.md) and the [Roadmap](docs/roadmap.md).

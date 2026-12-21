@@ -8,7 +8,6 @@ import {
   renderWithSidecar,
 } from "../src/convert/obsidian";
 import { MemorySidecar } from "../src/convert/sidecar";
-import { regionSignature } from "../src/taskpane/word";
 
 const P = (t: string, cls = "MsoNormal") => `<p class=${cls}><span lang=EN-US>${t}</span></p>`;
 const BLANK = P("&nbsp;");
@@ -116,16 +115,9 @@ describe("load -> apply -> load is stable for empty paragraphs", () => {
   }
 });
 
-describe("blankMarker / regionSignature", () => {
+describe("blankMarker", () => {
   it("marker text", () => {
     expect(blankMarker(1)).toBe("<!-- word:blank -->");
     expect(blankMarker(7)).toBe("<!-- word:blank n=7 -->");
-  });
-  it("the signature ignores whitespace noise but not content, count or order", () => {
-    const a = regionSignature(["Hello  world", "", "x"]);
-    expect(regionSignature(["Hello world", "", "x"])).toBe(a);
-    expect(regionSignature(["Hello world", "x"])).not.toBe(a);
-    expect(regionSignature(["Hello world!", "", "x"])).not.toBe(a);
-    expect(regionSignature(["x", "", "Hello world"])).not.toBe(a);
   });
 });

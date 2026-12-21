@@ -9,7 +9,7 @@
 ```powershell
 npm.cmd ci
 npm.cmd test
-npm.cmd run build -- --mode word-native
+npm.cmd run build
 dotnet build native/word-addin/NativePane.csproj -c Release
 ```
 
@@ -51,7 +51,7 @@ ZIP으로도 검사하려면 먼저 `$env:OIW_NATIVE_PACKAGE`에 압축을 푼 `
 
 Word가 설치된 새 Windows 계정에서 최초 등록, 리본 표시, 편집 및 저장, Word 재시작, 등록 해제를 순서대로 확인합니다. 이 검사는 별도 환경 준비 전까지 보류합니다.
 
-[검사 스크립트](../scripts/native-pane/check.py) · [날짜별 시험 기록](testing/README.md)
+[검사 스크립트](../scripts/native-pane/check.py) · [이전 Office.js 및 별도 앱 시험 기록](https://github.com/onlyfr/obsidian-in-word/tree/pre-native-only/docs/testing)
 
 ## Pandoc으로 수식 비교
 

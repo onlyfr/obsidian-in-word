@@ -16,11 +16,6 @@ header button { flex: 1 0 auto; white-space: nowrap; }
   header button { white-space: normal; word-break: keep-all; }
 }
 #open-settings { flex: none; }
-.body-controls { padding: 8px; border-top: 1px solid #8884; }
-.body-control-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.body-control-buttons strong { flex: 1 0 100%; }
-.body-control-buttons button { flex: none; }
-.body-controls p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
 button:disabled, select:disabled, input:disabled { cursor: wait; opacity: 0.6; }
 button { flex: 1; padding: 6px 8px; cursor: pointer; }
 #editor { flex: 1; min-height: 0; overflow: auto; border-block: 1px solid #8884; }

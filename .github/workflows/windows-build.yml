@@ -3,11 +3,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      legacy:
-        description: Also build the legacy companion for compatibility testing
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -28,8 +23,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Build native Word editor
-        run: npm run build -- --mode word-native
       - run: dotnet build native/word-addin/NativePane.csproj -c Release
       - name: Package native add-in
         shell: pwsh
@@ -41,35 +34,3 @@ jobs:
           name: windows-native
           retention-days: 7
           path: obsidian-in-word-native.zip
-  legacy-companion:
-    if: github.event_name == 'workflow_dispatch' && inputs.legacy
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - run: npm ci
-      - run: npm run build
-      - run: dotnet run --project scripts/windows-setup-checks/WindowsHostChecks.csproj -c Release
-      - run: dotnet publish native/windows-host/ObsidianInWord.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/app
-      - name: Verify the per-user MSI package
-        shell: pwsh
-        run: |
-          $tools = Join-Path $env:RUNNER_TEMP 'oiw-installer-tools'
-          dotnet tool install wix --version 5.0.2 --tool-path $tools
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./native/windows-installer/build.ps1 -Wix (Join-Path $tools 'wix.exe') -AppExe publish/app/ObsidianInWord.exe -ProductVersion 0.1.0 -OutputDirectory publish/installer-check
-      - shell: pwsh
-        run: |
-          Copy-Item native/windows-host/README.md publish/app/README.md
-          Compress-Archive -Path publish/app/ObsidianInWord.exe,publish/app/README.md -DestinationPath obsidian-in-word-windows.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-app
-          retention-days: 7
-          path: obsidian-in-word-windows.zip

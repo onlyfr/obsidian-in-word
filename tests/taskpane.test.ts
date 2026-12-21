@@ -3,81 +3,47 @@ import {EditorView} from "@codemirror/view";
 import {readFileSync} from "node:fs";
 const markup=new DOMParser().parseFromString(readFileSync('src/taskpane/index.html','utf8'),'text/html').body.innerHTML;
 
-/** The task pane's start-up: lazy chunks are started after the first paint; Office.onReady may fire before or after. */
-describe("task pane start-up status", () => {
-  let ready: ((info: { host: string }) => void) | null = null;
-
-  beforeEach(() => {
+describe("native task pane", () => {
+  let bridge:EventTarget;
+  const send=(data:object)=>bridge.dispatchEvent(new MessageEvent("message",{data}));
+  const select=(text:string)=>send({kind:"selection",readId:"r1",sidecars:[],blockData:[{kind:null,text}]});
+  beforeEach(()=>{
     vi.resetModules();
     localStorage.clear();
-    document.body.innerHTML = markup;
-    ready = null;
-    (globalThis as any).Office = { HostType: { Word: "Word" }, onReady: (cb: typeof ready) => (ready = cb) };
-    vi.doMock("../src/taskpane/word", () => ({}));
-    vi.doMock("../src/taskpane/plugins-ui", () => ({ initPlugins: async () => ({}) }));
+    document.body.innerHTML=markup;
+    bridge=Object.assign(new EventTarget(),{postMessage:vi.fn()});
+    vi.stubGlobal("chrome",{webview:bridge});
+    vi.doMock("../src/taskpane/plugins-ui",()=>({initPlugins:async()=>({})}));
   });
-  afterEach(() => {
+  afterEach(()=>{
     vi.doUnmock("@codemirror/lang-markdown");
-    delete (globalThis as any).Office;
+    vi.unstubAllGlobals();
+    const content=document.querySelector<HTMLElement>(".cm-content");
+    if(content) EditorView.findFromDOM(content)?.destroy();
   });
-  const settle = () => new Promise((r) => setTimeout(r, 50));
-
-  it("shows the hint when nothing went wrong", async () => {
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,50));
+  it("requests settings and keeps language failures visible",async()=>{
+    vi.doMock("@codemirror/lang-markdown",()=>{throw new Error("chunk failed");});
     await import("../src/taskpane/taskpane");
     await settle();
-    ready!({ host: "Word" });
-    expect(document.getElementById("status")!.textContent).toContain("선택 영역 → 마크다운");
+    expect((bridge as import('../src/taskpane/apply-protocol').Bridge).postMessage).toHaveBeenCalledWith("fonts:get");
+    expect(document.getElementById("status")!.textContent).toContain("마크다운 언어 지원을 불러오지 못했습니다");
   });
-
-  it("keeps the markdown-language load failure visible when Office.onReady fires afterwards", async () => {
-    vi.doMock("@codemirror/lang-markdown", () => {
-      throw new Error("chunk failed");
-    });
+  it("keeps edits made while confirming a new selection",async()=>{
     await import("../src/taskpane/taskpane");
+    const editor=EditorView.findFromDOM(document.querySelector(".cm-content")!)!;
+    editor.dispatch({changes:{from:0,insert:"old"}});
+    select("replacement");
     await settle();
-    const before = document.getElementById("status")!.textContent;
-    expect(before).toContain("마크다운 언어 지원을 불러오지 못했습니다");
-    ready!({ host: "Word" });
-    expect(document.getElementById("status")!.textContent).toBe(before);
-  });
-
-  it("still wires the buttons (the editor works without the markdown language)", async () => {
-    vi.doMock("@codemirror/lang-markdown", () => {
-      throw new Error("chunk failed");
-    });
-    await import("../src/taskpane/taskpane");
+    editor.dispatch({changes:{from:3,insert:" draft"}});
+    document.getElementById("inline-confirm-yes")!.click();
     await settle();
-    ready!({ host: "Word" });
-    expect(typeof document.getElementById("load")!.onclick).toBe("function");
-    expect(document.querySelector(".cm-content")).not.toBeNull();
-  });
-
-  it("restores the math output choice and sends it to Word while preventing overlapping operations", async () => {
-    localStorage.setItem('oiw:math-output','images');
-    let finish!: () => void;
-    const applying = new Promise<void>(resolve=>{finish=resolve;});
-    const apply = vi.fn(async(_markdown: string, _confirm: unknown, _options: unknown)=>{await applying;return {missing:[],notes:[]};});
-    const read = vi.fn();
-    vi.doMock('../src/taskpane/word',()=>({replaceSelectionWithMarkdown:apply,readSelectionAsMarkdown:read}));
-    await import('../src/taskpane/taskpane');await settle();ready!({host:'Word'});
-    const button=document.getElementById('apply') as HTMLButtonElement;
-    const select=document.getElementById('math-output') as HTMLSelectElement;
-    expect(select.value).toBe('images');
-    button.click();await settle();
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply.mock.calls[0][2]).toEqual({mathOutput:'images',mathAppearance:{sizePt:11,color:'#000000'},mathAppearanceSource:'manual'});
-    expect(button.disabled).toBe(true);expect(select.disabled).toBe(true);
-    expect((document.getElementById('editor-wrap') as HTMLInputElement).disabled).toBe(true);
-    button.click();(document.getElementById('load') as HTMLButtonElement).click();
-    expect(read).not.toHaveBeenCalled();expect(apply).toHaveBeenCalledTimes(1);
-    finish();await settle();expect(button.disabled).toBe(false);expect(select.disabled).toBe(false);
-    expect((document.getElementById('editor-wrap') as HTMLInputElement).disabled).toBe(false);
-    select.value='hybrid';select.dispatchEvent(new Event('change'));expect(localStorage.getItem('oiw:math-output')).toBe('hybrid');
+    expect(editor.state.doc.toString()).toBe("old draft");
   });
   it('applies and saves editor appearance without replacing the document',async()=>{
-    vi.doMock('../src/taskpane/word',()=>({readSelectionAsMarkdown:async()=>({markdown:'saved **text**',notes:[]})}));
-    await import('../src/taskpane/taskpane');await settle();ready!({host:'Word'});
-    (document.getElementById('load') as HTMLButtonElement).click();await settle();
+    await import('../src/taskpane/taskpane');
+    select('saved **text**');
+    await vi.waitFor(()=>expect(document.querySelector('.cm-content')?.textContent).toBe('saved **text**'));
     const content=document.querySelector('.cm-content') as HTMLElement;
     const numbers=document.getElementById('editor-line-numbers') as HTMLInputElement;
     numbers.checked=false;numbers.dispatchEvent(new Event('change'));
@@ -92,28 +58,6 @@ describe("task pane start-up status", () => {
     expect(document.querySelector('.cm-content')).toBe(content);
     expect(content.textContent).toBe('saved **text**');
   });
-  it('keeps typing during a slow reload and only replaces the draft after confirmation', async()=>{
-    let resolve!: (value:{markdown:string; notes:string[]})=>void;
-    const read=vi.fn(()=>new Promise(r=>{resolve=r;}));
-    vi.doMock('../src/taskpane/word',()=>({readSelectionAsMarkdown:read}));
-    await import('../src/taskpane/taskpane');await settle();ready!({host:'Word'});
-    const editor=EditorView.findFromDOM(document.querySelector('.cm-content')!)!;
-    const load=document.getElementById('load')!;
-    load.click();await settle();
-    editor.dispatch({changes:{from:0,insert:'새 초안'}});
-    resolve({markdown:'이전 선택',notes:[]});await settle();
-    expect(editor.state.doc.toString()).toBe('새 초안');
-    load.click();await settle();document.getElementById('inline-confirm-no')!.click();await settle();
-    expect(read).toHaveBeenCalledTimes(1);
-    load.click();await settle();document.getElementById('inline-confirm-yes')!.click();await settle();
-    resolve({markdown:'새 선택',notes:[]});await settle();
-    expect(editor.state.doc.toString()).toBe('새 선택');
-    editor.dispatch({selection:{anchor:1}});
-    const doc=editor.state.doc;
-    load.click();await settle();resolve({markdown:'새 선택',notes:[]});await settle();
-    expect(editor.state.doc).toBe(doc);
-    expect(editor.state.selection.main.head).toBe(1);
-  });
   it('restores saved editor appearance on startup',async()=>{
     localStorage.setItem('oiw:editor-options',JSON.stringify({lineNumbers:false,wrap:false,fontSize:20}));
     await import('../src/taskpane/taskpane');await settle();
@@ -123,14 +67,15 @@ describe("task pane start-up status", () => {
     expect(document.querySelector('.cm-lineNumbers')).toBeNull();expect(document.querySelector('.cm-lineWrapping')).toBeNull();
   });
   it('refuses a settings transfer during Word apply, then refreshes options without replacing the editor document',async()=>{
-    let transfer:any,finish!:()=>void;
-    const pending=new Promise<void>(resolve=>{finish=resolve;});
+    let transfer:any;
     vi.doMock('../src/taskpane/plugins-ui',()=>({initPlugins:async(...args:any[])=>{transfer=args[4];}}));
-    vi.doMock('../src/taskpane/word',()=>({replaceSelectionWithMarkdown:async()=>{await pending;return {missing:[],notes:[]};}}));
-    await import('../src/taskpane/taskpane');await settle();ready!({host:'Word'});
-    document.getElementById('apply')!.click();await settle();const action=vi.fn();
+    await import('../src/taskpane/taskpane');await settle();
+    const editor=EditorView.findFromDOM(document.querySelector(".cm-content")!)!;
+    editor.dispatch({changes:{from:0,insert:"![[photo.png]]"}});
+    send({kind:"apply",direct:true,id:"1"});
+    const action=vi.fn();
     await expect(transfer.exclusive(action)).rejects.toThrow('진행 중');expect(action).not.toHaveBeenCalled();
-    finish();await settle();const content=document.querySelector('.cm-content')!.textContent;
+    send({kind:"cancel-apply",id:"1"});await vi.waitFor(()=>expect((document.getElementById("editor-wrap") as HTMLInputElement).disabled).toBe(false));const content=document.querySelector('.cm-content')!.textContent;
     await transfer.exclusive(async()=>{localStorage.setItem('oiw:editor-options',JSON.stringify({lineNumbers:false,wrap:false,fontSize:18}));transfer.preferencesChanged();});
     expect((document.getElementById('editor-font-size') as HTMLSelectElement).value).toBe('18');expect(document.querySelector('.cm-content')!.textContent).toBe(content);
   });

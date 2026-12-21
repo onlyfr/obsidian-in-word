@@ -41,7 +41,7 @@ export function createTransfer(plugins:StoredPlugin[],data:LocalDataStore,prefer
   const text=JSON.stringify(archive);parseTransfer(text);return text;
 }
 function locked<T>(action:()=>Promise<T>):Promise<T>{
-  if(!navigator.locks)throw new Error('이 환경은 안전한 이관 잠금을 지원하지 않습니다. 최신 Windows 앱에서 시도하세요.');
+  if(!navigator.locks)throw new Error('이 환경은 안전한 이관 잠금을 지원하지 않습니다. WebView2를 업데이트한 뒤 다시 시도하세요.');
   return navigator.locks.request('oiw-settings-transfer',action);
 }
 type Journal={id:string;before:[string,string|null,string][]};

@@ -1,5 +1,4 @@
-import {inspectRelease,newerVersion,downloadCommunityPlugin,fetchCommunityCatalog,searchCommunityPlugins,type CommunityPlugin,type CommunityAssetReader} from '../plugins/community';
-import {connectWindowsHost} from '../plugins/community-connection';
+import {inspectRelease,newerVersion,downloadCommunityPlugin,fetchCommunityCatalog,searchCommunityPlugins,type CommunityPlugin} from '../plugins/community';
 import type {StoredPlugin} from '../plugins/storage';
 
 const PAGE_SIZE=20;
@@ -16,9 +15,6 @@ export function initCommunityBrowser(options:{
   const load=get<HTMLButtonElement>('community-load'),search=get<HTMLInputElement>('community-search');
   const status=get('community-status'),results=get('community-results'),pages=get('community-pages');
   const previous=get<HTMLButtonElement>('community-prev'),next=get<HTMLButtonElement>('community-next');
-  const native=!!document.querySelector('meta[name="oiw-windows-host"][content="1"]');
-  const reconnect=get<HTMLButtonElement>('community-reconnect');
-  let readAsset:CommunityAssetReader|undefined;
   let catalog:CommunityPlugin[]=[],hasCatalog=false,fetching=false,busy=false,page=0;
   let lastCatalog:CommunityPlugin[]|undefined;
   let lastQuery="";
@@ -40,7 +36,7 @@ export function initCommunityBrowser(options:{
         continue;
       }
       try {
-        const {manifest,notes,tag}=await inspectRelease(item,fetch,readAsset);
+        const {manifest,notes,tag}=await inspectRelease(item);
         const old=plugin.manifest.version ?? "?";
         title.textContent+=" · "+old+" → "+manifest.version;
         row.append(node("p",notes));
@@ -49,7 +45,7 @@ export function initCommunityBrowser(options:{
         const install=node("button",en?"Update":"업데이트");
         install.onclick=()=>options.runOperation(async()=>{
           if (!options.installed().includes(plugin)) throw new Error("설치 목록이 변경되었습니다. 다시 확인하세요.");
-          const bundle=await downloadCommunityPlugin(item,fetch,readAsset);
+          const bundle=await downloadCommunityPlugin(item);
           if (bundle.manifest.version!==manifest.version || bundle.source?.tag!==tag) throw new Error("릴리스가 변경되었습니다. 다시 확인하세요.");
           if (await options.install(bundle)) {
             row.remove();
@@ -64,7 +60,6 @@ export function initCommunityBrowser(options:{
   const render=()=>{
     if (check) check.disabled=busy || fetching;
     load.disabled=fetching || busy;load.textContent=hasCatalog?'목록 새로고침':'공식 목록 불러오기';
-    reconnect.disabled=busy;
     search.disabled=!hasCatalog;
     if (catalog!==lastCatalog || search.value!==lastQuery) {
       lastCatalog=catalog;
@@ -86,7 +81,7 @@ export function initCommunityBrowser(options:{
         button.onclick=()=>options.runOperation(async()=>{
           status.textContent=`${item.name} 정식 릴리스를 내려받는 중…`;
           try{
-            const bundle=await downloadCommunityPlugin(item,fetch,readAsset);
+            const bundle=await downloadCommunityPlugin(item);
             const installed=await options.install(bundle);
             status.textContent=installed?`${item.name} 다운로드 완료. 설치 목록에서 ‘켜기’로 적용하세요.`:'교체를 취소했습니다. 기존 설치를 유지합니다.';
           }catch(error){status.textContent=`${item.name} 다운로드 실패: ${(error as Error).message}`;}
@@ -110,19 +105,6 @@ export function initCommunityBrowser(options:{
   search.oninput=()=>{page=0;render();};
   previous.onclick=()=>{page=Math.max(0,page-1);render();};next.onclick=()=>{page++;render();};
   render();
-  if(native){
-    reconnect.hidden=false;
-    const connectApp=()=>options.runOperation(async()=>{
-      readAsset=undefined;
-      try{
-        readAsset=(await connectWindowsHost())??undefined;
-        status.textContent='Windows 앱에서 다운로드를 제공합니다. 공식 목록을 불러와 검색하세요.';
-      }catch(error){status.textContent=`Windows 앱 연결 실패: ${(error as Error).message} 작업창 다운로드를 사용할 수 있습니다.`;}
-    });
-    reconnect.onclick=connectApp;
-    void connectApp();
-  } else {
-    status.textContent='공식 목록을 불러와 다운로드할 플러그인을 선택하세요.';
-  }
+  status.textContent='공식 목록을 불러와 다운로드할 플러그인을 선택하세요.';
   return {refresh:render,setBusy(value:boolean){busy=value;render();}};
 }
