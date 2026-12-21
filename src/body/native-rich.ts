@@ -225,6 +225,9 @@ export function renderNoteHtml(source:string,objects:{marker:string;xml:string}[
   const finish=()=>{
     if(aligned.size) doc.body.normalize();
     if(display.size || aligned.size) isolateDisplayObjects(doc,prefix,display,aligned);
+    // Word imports unclassified paragraphs as Normal (Web). Include paragraphs
+    // created by splitting display objects and folding callouts, but keep named styles.
+    for (const p of doc.querySelectorAll("p:not([class])")) p.className="MsoNormal";
     return doc.body.innerHTML;
   };
   // Most notes only need fonts and callouts. Skip token processing and object sorting in that case.

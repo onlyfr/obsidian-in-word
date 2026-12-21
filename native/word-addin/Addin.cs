@@ -810,7 +810,12 @@ namespace ObsidianInWord.NativePane
                         dynamic list=equationRange.ListFormat;
                         int level=list.ListType==0 ? 0 : list.ListLevelNumber;
                         dynamic template=level==0 ? null : list.ListTemplate;
+                        // A standalone equation imports its own paragraph properties.
+                        // Keep the marker's alignment local to that paragraph.
+                        int alignment=standalone ? equationRange.ParagraphFormat.Alignment : -1;
                         equationRange.InsertXML((string)item["xml"]);
+                        if (alignment>=0 && alignment!=9999999)
+                            doc.Range(at,at+1).ParagraphFormat.Alignment=alignment;
                         int end=at+doc.Content.End-oldLength+count;
                         // Word requires the paragraph mark immediately before a table.
                         if ((!standalone || level!=0) && end>at && (string)doc.Range(end-1,end).Text=="\r" &&

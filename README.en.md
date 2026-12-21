@@ -49,7 +49,7 @@ Paragraphs containing charts, SmartArt or embedded OLE objects stay in Word. A b
 
 ## Fonts and callouts
 
-In **Settings → Options → Word fonts**, choose **Body font** and **Monospace (code)**. The defaults are the document font and Consolas. Inline code and fenced code blocks share the code font. Changes take effect the next time you apply.
+In **Settings → Options → Word fonts**, choose **Body font** and **Monospace (code)**. The defaults are the document font and Consolas. Inline code and fenced code blocks share the code font. Changes take effect the next time you apply. Body paragraphs inherit font size and character spacing from the document’s **Normal** style. Word’s **Condensed** value specifies how much space to subtract. Reducing it from 1 pt to 0.25 pt makes the text wider.
 
 ```markdown
 > [!check] Review

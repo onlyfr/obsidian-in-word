@@ -90,7 +90,7 @@ md.core.ruler.after("block","native_spacing",state=>{
 });
 md.renderer.rules.note_gap=(tokens,i)=>'<p class="MsoNormal">&nbsp;</p>\n'.repeat(Number(tokens[i].content));
 md.renderer.rules.hr=(_tokens,_i,options,env)=>env?.nativeNotes
-  ? '<p style="border-bottom:solid #8191A5 1pt;font-size:1pt;margin:6pt 0">&nbsp;</p>\n'
+  ? '<p class="MsoNormal" style="border-bottom:solid #8191A5 1pt;font-size:1pt;margin:6pt 0">&nbsp;</p>\n'
   : options.xhtmlOut ? "<hr />\n" : "<hr>\n";
 
 md.block.ruler.before("paragraph","native_empty_paragraph",(state,line,_end,silent)=>{
@@ -133,7 +133,7 @@ md.block.ruler.before("reference","note_definition",(state,line,end,silent)=>{
   state.line=next;
   return true;
 },{alt:["paragraph"]});
-md.renderer.rules.note_definition=(tokens,i)=>tokens[i].hidden?"":"<p>"+md.utils.escapeHtml(tokens[i].content).replace(/\n/g,"<br>")+"</p>\n";
+md.renderer.rules.note_definition=(tokens,i)=>tokens[i].hidden?'':'<p class="MsoNormal">'+md.utils.escapeHtml(tokens[i].content).replace(/\n/g,"<br>")+"</p>\n";
 
 md.inline.ruler.before("link","note_reference",(state,silent)=>{
   const {src,pos}=state;

@@ -198,3 +198,13 @@ it("keeps small equation plans self-contained",async()=>{
  expect(objects).toHaveLength(23);
  expect(objects.every(o=>o.xml.includes("oMath"))).toBe(true);
 });
+
+it("uses Word Normal on generated native paragraphs, including the fast path",async()=>{
+ for(const source of ["Body\n\n---\n\n[^unused]: Text",
+   "Before\n$$x^2$$\nAfter\n\n> [!note]- Title\n> Body\n\n![[figure.png|center|80]]"]) {
+   const {html}=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
+   const doc=new DOMParser().parseFromString(html,"text/html");
+   expect(doc.querySelectorAll("p").length).toBeGreaterThan(1);
+   expect(doc.querySelectorAll("p:not(.MsoNormal)")).toHaveLength(0);
+ }
+});

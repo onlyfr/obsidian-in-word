@@ -277,7 +277,7 @@ with ExitStack() as cleanup:
             const source=rows.join('\n\n')+'\n\n$$z^2$$\n\n'+
               '| Head | Next |\n|---|---|\n| $x_{0}^2$ | cell |\n\n'+
               'Before $x_{0}^2$\nNext + $x_{1}^2$ after^[Details]\n\n'+
-              '![[sample.png|center|80]]\n\n'.repeat(Math.ceil(COUNT/30))+'EndMarker';
+              '![[sample.png|center|80]]\n\n'.repeat(Math.ceil(COUNT/30))+'EndMarker\n\n한글 문장 123 text\n\n> [!note] Test\n> Callout';
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById('status').textContent='Long input ready';
             """.replace("COUNT",str(int(os.getenv("OIW_COUNT","400")))).replace("MODE",os.getenv("OIW_MODE","hybrid")),encoding="utf8")
@@ -807,6 +807,13 @@ with ExitStack() as cleanup:
             import time
             count=int(os.getenv("OIW_COUNT","400"))
             mode=os.getenv("OIW_MODE","hybrid")
+            normal=doc.Styles(-1)
+            if os.getenv("OIW_CUSTOM_NORMAL"):
+                normal.Font.Size=15
+                normal.Font.Spacing=-0.75
+            def metrics(f):
+                return f.Name,f.Size,f.Spacing,f.Scaling,f.Kerning
+            expected=metrics(normal.Font)
             started=time.monotonic()
             subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                             str(doc.ActiveWindow.Hwnd),"Long input ready","-Open","-LongInput"],check=True,timeout=260)
@@ -822,6 +829,7 @@ with ExitStack() as cleanup:
                 assert d.Footnotes.Count==1 and "Details" in d.Footnotes(1).Range.Text
                 assert d.InlineShapes(d.InlineShapes.Count).AlternativeText.endswith("![[sample.png|center|80]]")
                 assert d.Paragraphs(2).Range.ParagraphFormat.Alignment!=1
+                assert d.Paragraphs(count+(count+39)//40).Range.ParagraphFormat.Alignment!=1
                 assert d.Paragraphs(count+(count+39)//40+1).Range.ParagraphFormat.Alignment==1
                 assert d.Paragraphs(2).Range.ListFormat.ListType!=0
                 assert d.Paragraphs(3).Range.ListFormat.ListType==0
@@ -830,6 +838,12 @@ with ExitStack() as cleanup:
                     assert d.InlineShapes(1).AlternativeText.startswith("owb:math:")
                     assert d.InlineShapes(1).AlternativeText==d.Tables(1).Cell(2,1).Range.InlineShapes(1).AlternativeText
                     assert d.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1").Count==1
+                assert metrics(d.Styles(-1).Font)==expected
+                for label in ("한글 문장 123 text","Callout","Line 1 "):
+                    r=d.Content
+                    assert r.Find.Execute(label)
+                    assert r.Style.NameLocal==d.Styles(-1).NameLocal,(label,r.Style.NameLocal)
+                    assert metrics(r.Font)==expected,(label,metrics(r.Font),expected)
             verify(doc)
             assert doc.Undo() and doc.Content.Text=="\r",ascii(doc.Content.Text[:60])
             assert doc.Redo()
@@ -843,6 +857,17 @@ with ExitStack() as cleanup:
                 doc.InlineShapes(1).Range.Select()
                 subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                                 str(doc.ActiveWindow.Hwnd),"$x_{0}^2$","-Open"],check=True,timeout=60)
+            r=doc.Content
+            assert r.Find.Execute("한글 문장 123 text")
+            widths=[]
+            for spacing in (0,-0.5,-1,-0.25):
+                r.Font.Spacing=spacing
+                doc.Repaginate()
+                assert r.Font.Spacing==spacing
+                widths.append(round(doc.Range(r.End,r.End).Information(5)-doc.Range(r.Start,r.Start).Information(5),2))
+            print("Normal size/spacing/scaling/kerning",expected[1:],"widths",widths)
+            assert widths[0]>widths[3]>widths[1]>widths[2]>0
+            assert metrics(doc.Styles(-1).Font)==expected
             print("PASS: many equations, lists, Undo, Redo, reopen")
             raise SystemExit(0)
         if "--long" in sys.argv:
