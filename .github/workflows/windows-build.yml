@@ -11,6 +11,8 @@ concurrency:
 jobs:
   windows-native:
     runs-on: windows-latest
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,7 +35,39 @@ jobs:
           $bin = "native/word-addin/bin/Release/net48"
           Compress-Archive -Path "$bin/editor","$bin/runtimes","$bin/*.dll","$bin/register.ps1" -DestinationPath obsidian-in-word-native.zip
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
           name: windows-native
-          retention-days: 7
+          retention-days: 90
+          if-no-files-found: error
           path: obsidian-in-word-native.zip
+
+  prune-windows:
+    needs: windows-native
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          KEEP_ID: ${{ needs.windows-native.outputs.artifact }}
+        with:
+          script: |
+            const api = github.rest.actions;
+            const artifacts = await github.paginate(api.listArtifactsForRepo, {
+              ...context.repo, name: 'windows-native', per_page: 100
+            });
+            const current = artifacts.find(a => String(a.id) === process.env.KEEP_ID);
+            if (!current || current.expired || current.workflow_run?.id !== context.runId ||
+                current.name !== 'windows-native' || current.size_in_bytes <= 0) {
+              core.setFailed('Cannot verify the uploaded Windows package. Keeping existing files.');
+              return;
+            }
+            for (const a of artifacts) {
+              if (a.name !== current.name || a.workflow_run?.head_branch !== 'main' ||
+                  a.workflow_run.head_repository_id !== current.workflow_run.head_repository_id ||
+                  a.id >= current.id || a.created_at > current.created_at) continue;
+              core.info('Removing previous Windows artifact ' + a.id);
+              await api.deleteArtifact({...context.repo, artifact_id: a.id});
+            }
