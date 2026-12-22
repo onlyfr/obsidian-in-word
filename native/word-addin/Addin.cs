@@ -203,6 +203,9 @@ namespace ObsidianInWord.NativePane
                 throw new InvalidOperationException("Word 원본 범위 안에서는 변경할 수 없습니다. 범위를 다시 불러오세요.");
         }
 
+        private static bool HasLayoutBreak(string text) =>
+            text!=null && (text.IndexOf('\f')>=0 || text.IndexOf('\u000e')>=0);
+
         // Classify only document content, never style definitions or unrelated package parts.
         private static string ProtectedKind(XElement body)
         {
@@ -645,6 +648,10 @@ namespace ObsidianInWord.NativePane
                 trackedParagraphs=null;
                 paragraphMarkup=null;
                 string text=range.Text;
+                // Word exposes page/section and column breaks as control characters.
+                // Keep the containing paragraph intact when editing neighboring text.
+                bool hasBreaks=!wholeTable && HasLayoutBreak(text);
+                blockMode |= hasBreaks;
                 bool mapped=false;
                 object[] blockData=null;
                 if(blockMode)
@@ -657,7 +664,7 @@ namespace ObsidianInWord.NativePane
                     var root=XElement.Parse(snapshot,LoadOptions.PreserveWhitespace);
                     var flat=root.Elements().All(e=>e.Name==WordNs+"p" || e.Name==WordNs+"sectPr")
                         ? root.Elements(WordNs+"p").ToArray() : Array.Empty<XElement>();
-                    mapped=!hasLists && shapePositions.Count==0 && range.Fields.Count==0 &&
+                    mapped=!hasBreaks && !hasLists && shapePositions.Count==0 && range.Fields.Count==0 &&
                         range.InlineShapes.Count==0 && range.OMaths.Count==0 && range.Tables.Count==0 &&
                         CanMapText(flat,text,selectionEnd-selectionStart);
                     int ordinal=0;
@@ -728,6 +735,8 @@ namespace ObsidianInWord.NativePane
                                 } else kind="목록";
                             }
                         }
+                        if(kind==null && hasBreaks && HasLayoutBreak((string)p.Text))
+                            kind="구역·단·페이지 나누기";
                         if(kind==null && hasObjects)
                             kind="개체 문단";
                         if(kind==null) editable.Add(at,(object)p);

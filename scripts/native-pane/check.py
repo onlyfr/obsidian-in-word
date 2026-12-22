@@ -364,6 +364,8 @@ with ExitStack() as cleanup:
             view.dispatch({changes:{from:200000,to:200001}});
             document.getElementById('status').textContent='Long input ready';
             """,encoding="utf8")
+    if "--stress" in sys.argv:
+        shutil.copyfile(Path(__file__).with_name("stress.mjs"),editor/"fixture-edit.mjs")
     register = ["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(dll.parent / "register.ps1")]
     # The fixture may only register a fresh copy, never uninstall an existing user's add-in.
     for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",
@@ -414,6 +416,10 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--stress" in sys.argv:
+            from stress import run_stress
+            run_stress(word,doc,fixture,repo)
+            raise SystemExit(0)
         if "--restore" in sys.argv:
             from xml.etree import ElementTree as ET
             pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]

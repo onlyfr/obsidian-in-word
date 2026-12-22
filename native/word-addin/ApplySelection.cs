@@ -90,9 +90,32 @@ namespace ObsidianInWord.NativePane
                doc.TrackRevisions || doc.ProtectionType!=-1 || doc.Revisions.Count!=0)
                 throw new InvalidOperationException("빈 문서에만 원본을 복원할 수 있습니다. 변경 추적과 문서 보호를 확인하세요.");
             RequireUnprotected((object)body);
+            // InsertXML inherits the destination layout for the first section.
+            // Give it a disposable leading section so Word imports the real first
+            // section (including margins and custom column widths) as an interior one.
+            string package=fullBodyPackage;
+            int sections=0;
+            if(package.Contains(":sectPr")) {
+                var xml=XDocument.Parse(package,LoadOptions.PreserveWhitespace);
+                var content=xml.Descendants(WordNs+"body").Single();
+                sections=content.Elements(WordNs+"p").Elements(WordNs+"pPr").Elements(WordNs+"sectPr").Count();
+                if(sections>0) {
+                    content.AddFirst(new XElement(WordNs+"p",
+                        new XElement(WordNs+"pPr",new XElement(WordNs+"sectPr"))));
+                    package=xml.ToString(SaveOptions.DisableFormatting);
+                }
+            }
             dynamic record=window.Application.UndoRecord;
             record.StartCustomRecord(Ui("Word 원본 복원"));
-            try { body.InsertXML(fullBodyPackage); }
+            try {
+                body.InsertXML(package);
+                if(sections>0) {
+                    dynamic leading=doc.Range(0,1);
+                    if(doc.Sections.Count!=sections+2 || leading.Text!="\f") throw InvalidPlan();
+                    leading.Delete();
+                    if(doc.Sections.Count!=sections+1) throw InvalidPlan();
+                }
+            }
             finally { record.EndCustomRecord(); }
             // Word's old live ranges collapsed on deletion. Do not reuse them for partial edits.
             trackedParagraphs=null;
