@@ -26,6 +26,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/native-pane/chec
 python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --plugins
 python -u scripts/native-pane/check.py --restore
+python -u scripts/native-pane/check.py --restore-sections
+python -u scripts/native-pane/check.py --restore-rollback
 python -u scripts/native-pane/check.py --stress
 python -u scripts/native-pane/check.py --md-stress
 python -u scripts/native-pane/check.py --long
@@ -43,6 +45,7 @@ python -u scripts/native-pane/check.py --many-math
 
 - `--md-stress`는 약 16만 자의 다단 문서에서 작업창 Markdown 일반 문단 800개 중 700개를 수정하고 100개를 삭제하며 100개를 새로 씁니다. 추가로 표 양쪽에 문단을 넣고 수식과 그림 사이 문단을 완전히 지웁니다. 본문 전체와 표·중첩 표·수식·그림·구역을 비교하고 실행 취소, 다시 실행, Markdown 재읽기, 저장 후 재열기를 확인합니다.
 - `--stress`는 실제 Word에서 1단·2단·3단 구역, 단·페이지 나누기, 병합 셀, 수식·그림이 있는 중첩 표를 조합합니다. 본문 전체를 읽고 삭제·복원한 뒤 Word에서 수식과 표, 그림 크기를 바꾸고 약 19만 자를 추가해 반복합니다. 작업창의 전체 Markdown, Word의 구역별 단 수와 여백, 셀 내용, 수식 구조, 그림 데이터 등을 비교하고 실행 취소·다시 실행과 저장 후 재열기까지 검사합니다. 복원에는 같은 작업창이 보관한 원본과 수정하지 않은 Markdown이 필요합니다.
+- `--restore-sections`는 여백과 단 수가 다른 두 구역의 경계와 배치를 비교합니다. `--restore-rollback`은 임시 DLL에서 삽입 직후 구역 검사를 실패시켜 빈 문서로 자동 복귀하고 다음 실행 취소가 이전 삭제를 되돌리는지 확인합니다.
 - `--restore`는 복합 본문 전체를 읽고 삭제한 뒤 복원합니다. 텍스트와 목록, 표, 수식, 서식 구조를 실행 취소·다시 실행·저장 후 재열기까지 비교합니다.
 - `--omml-syntax`는 논리 기호, 필기체, 절댓값, 앞첨자를 Word 수식으로 삽입하고 편집·실행 취소·다시 실행·저장 후 재열기와 원문 복원을 확인합니다.
 - `--hybrid-edit`는 한 문단에 Word 수식과 자동으로 그림이 된 수식을 넣고 주변 글, 각 수식, 수식 형식을 변경합니다. 각 단계의 실행 취소와 다시 실행, 두 문서 간 전환, 저장 후 재열기, 긴 그림 수식의 원문 복원과 재편집을 검사합니다. `OIW_EDIT_DUPLICATES=1`로 실행하면 동일한 수식 두 개 중 첫 번째만 수정하고 식별 표식이 본문에 남지 않는지 확인합니다.

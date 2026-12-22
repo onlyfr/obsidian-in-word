@@ -21,9 +21,9 @@ export function parseAttachment(value:string) {
   const alignment=/^(left|center|right)$/i;
   // Vaults may use an alias before the final size. Keep it in the original
   // embed, never in the file path. Reject malformed numeric options.
-  if (args.length && !alignment.test(args[0]) && !/^\d/.test(args[0]) &&
-      (args.length===1 || (args.length===2 && dimensions.test(args[1])))) args.shift();
-  if (args.some(a=>!alignment.test(a) && !dimensions.test(a))) return null;
+  if (args.length && !alignment.test(args[0]) && !/^[\dx]+$/i.test(args[0])) args.shift();
+  if (args.length>2 || args.some(a=>!alignment.test(a) && !dimensions.test(a))) return null;
+  if (args.length===2 && alignment.test(args[0])===alignment.test(args[1])) return null;
   const align=args.find(a=>alignment.test(a))?.toLowerCase() ?? "";
   const size=args.find(a=>dimensions.test(a))?.split("x").map(Number);
   return {file,align,size};

@@ -113,3 +113,12 @@ it("keeps vault image aliases separate from paths and dimensions",()=>{
  expect(parseAttachment("a.png|left|200 ")).toEqual({file:"a.png",size:[200],align:"left"});
  expect(parseAttachment("a.png|200x")).toBeNull();
 });
+
+it("distinguishes numbered aliases from malformed image dimensions",()=>{
+ expect(parseAttachment("fig.png|2024 회로도|300")?.size).toEqual([300]);
+ expect(parseAttachment("fig.png|1번 그림")?.file).toBe("fig.png");
+ expect(parseAttachment("fig.png|alias|center")?.align).toBe("center");
+ expect(parseAttachment("fig.png|2번|right|300x200")).toEqual({file:"fig.png",align:"right",size:[300,200]});
+ for(const bad of ["200x","x300","300x2x1","123456","alias|200x","alias|bad"])
+   expect(parseAttachment("fig.png|"+bad)).toBeNull();
+});

@@ -40,7 +40,7 @@ namespace ObsidianInWord.NativePane
                 int directStart=range.Start,directEnd=range.End;
                 string directXml=direct ? SelectionMarkup((string)range.WordOpenXML) : null;
                 string restoreId=empty && !partialOnly && fullBodyPackage!=null &&
-                    Equals(fullBodyDocument,(object)doc) ? readId : null;
+                    SameDocument(fullBodyDocument,(object)doc) ? readId : null;
                 var reply=await RequestPlan(core,json,partialOnly,direct,restoreId,(object)MathFont(range));
                 if(IsDisposed || core.Source!=EditorUrl) return;
                 if(reply is ErrorReply failure) throw new InvalidOperationException(failure.error);
@@ -81,10 +81,24 @@ namespace ObsidianInWord.NativePane
             }
         }
 
+        // Compare COM identity on Word's UI thread without writing IDs into the document.
+        private static bool SameDocument(object first,object second)
+        {
+            if(first==null || second==null) return false;
+            if(ReferenceEquals(first,second)) return true;
+            var left=Marshal.GetIUnknownForObject(first);
+            try {
+                var right=Marshal.GetIUnknownForObject(second);
+                try { return left==right; }
+                finally { Marshal.Release(right); }
+            }
+            finally { Marshal.Release(left); }
+        }
+
         private void RestoreBody(dynamic window)
         {
             dynamic doc=window.Document;
-            if(fullBodyPackage==null || !Equals(fullBodyDocument,(object)doc)) throw InvalidPlan();
+            if(fullBodyPackage==null || !SameDocument(fullBodyDocument,(object)doc)) throw InvalidPlan();
             dynamic body=doc.Content;
             if(body.End!=1 || body.Text!="\r" || doc.Shapes.Count!=0 || doc.Tables.Count!=0 ||
                doc.TrackRevisions || doc.ProtectionType!=-1 || doc.Revisions.Count!=0)
@@ -106,17 +120,34 @@ namespace ObsidianInWord.NativePane
                 }
             }
             dynamic record=window.Application.UndoRecord;
+            // Never undo somebody else's record or an edit preceding a failed InsertXML.
+            if(record.CustomRecordLevel!=0) throw InvalidPlan();
+            bool inserted=false;
             record.StartCustomRecord(Ui("Word 원본 복원"));
             try {
-                body.InsertXML(package);
-                if(sections>0) {
-                    dynamic leading=doc.Range(0,1);
-                    if(doc.Sections.Count!=sections+2 || leading.Text!="\f") throw InvalidPlan();
-                    leading.Delete();
-                    if(doc.Sections.Count!=sections+1) throw InvalidPlan();
+                try {
+                    body.InsertXML(package);
+                    inserted=true;
+                    if(sections>0) {
+#if TEST_RESTORE_ROLLBACK
+                        sections++; // Trigger the post-insert guard in the isolated Word test build.
+#endif
+                        dynamic leading=doc.Range(0,1);
+                        if(doc.Sections.Count!=sections+2 || leading.Text!="\f") throw InvalidPlan();
+                        leading.Delete();
+                        if(doc.Sections.Count!=sections+1) throw InvalidPlan();
+                    }
                 }
+                finally { record.EndCustomRecord(); }
             }
-            finally { record.EndCustomRecord(); }
+            catch {
+                if(inserted && doc.Content.End>1) {
+                    if(record.CustomRecordLevel!=0 || !SameDocument((object)window.Application.ActiveDocument,(object)doc) ||
+                       !doc.Undo(1) || doc.Content.End!=1)
+                        throw new InvalidOperationException(Ui("원본 복원을 되돌리지 못했습니다. Word 문서를 확인하세요."));
+                }
+                throw;
+            }
             // Word's old live ranges collapsed on deletion. Do not reuse them for partial edits.
             trackedParagraphs=null;
             partial.Visible=false;
