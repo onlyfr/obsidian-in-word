@@ -1,5 +1,5 @@
 /**
- * Math that cannot become an editable Word equation (rung 2 of the ladder in docs/unsupported-syntax.md): the LaTeX is
+ * Math that cannot become an editable Word equation: the LaTeX is
  * rendered to a picture; the LaTeX source stays in the sidecar (kind `mathimg`, id = hash(latex, display, render
  * version)) and in the picture's alt text (`owb:math:<id>[:d] <latex>`), so loading shows `$…$` / `$$…$$` again.
  *

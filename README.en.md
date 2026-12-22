@@ -110,7 +110,7 @@ Counts refer to the source. The check cannot detect every TeX error or damaged i
 
 In ordinary text, one Enter produces a manual line break in Word (Shift+Enter). Two start a new paragraph. Additional blank lines between paragraphs are preserved. You can also use `<br>`. In a list, Enter continues the list.
 
-Use `$x^2$` for inline math and `$$…$$` for display math. Display equations get their own paragraph even without surrounding blank lines. Place the cursor in an equation to preview it below the editor. Choose Word equations or image output under **Settings → Options → Equations**. See [Equation output and fonts](docs/unsupported-syntax.md) (Korean).
+Use `$x^2$` for inline math and `$$…$$` for display math. Display equations get their own paragraph even without surrounding blank lines. Place the cursor in an equation to preview it below the editor. Choose Word equations or image output under **Settings → Options → Equations**. See [Equation output and fonts](docs/equations.md) (Korean).
 
 ## Obsidian note syntax
 
@@ -174,6 +174,6 @@ Choose an enabled plugin under **Settings → Plugin settings**. Only plugins th
 
 ## Development
 
-The following guides are in Korean. See [Build and test in Word](docs/native-word-transition.md), [Code structure](docs/implementation-plan.md) and the [Roadmap](docs/roadmap.md).
+The following guides are in Korean. See [Build and test in Word](docs/testing.md), [Code structure](docs/architecture.md) and the [Roadmap](docs/roadmap.md).
 
 This unofficial project is independent of Microsoft and Obsidian.

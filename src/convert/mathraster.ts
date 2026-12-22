@@ -4,7 +4,7 @@
  *
  * MathJax SVG includes its own glyph paths; it needs no installed font or external font files.
  * an SVG that is loaded as an `<img>` cannot
- * run scripts or fetch resources and does not taint the canvas (measured, see docs/unsupported-syntax.md).
+ * run scripts or fetch resources and does not taint the canvas.
  * Draw in the selected colour on a transparent background.
  *
  * Browser only (DOM + canvas). TeX extensions are bundled explicitly, with no dynamic loader or HTML commands.

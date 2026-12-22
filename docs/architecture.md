@@ -2,7 +2,8 @@
 
 | 변경할 기능 | 시작 파일 |
 | --- | --- |
-| Word 리본과 선택 읽기 | [Addin.cs](../native/word-addin/Addin.cs) |
+| Word 리본과 작업창 | [Addin.cs](../native/word-addin/Addin.cs) |
+| Word 선택 읽기, 보호 범위와 문단 매핑 | [ReadSelection.cs](../native/word-addin/ReadSelection.cs) |
 | 요청과 응답의 종류, 취소, 시간 제한 | [apply-protocol.ts](../src/taskpane/apply-protocol.ts) · [ApplyProtocol.cs](../native/word-addin/ApplyProtocol.cs) |
 | 선택 검증, 적용 경로, 실행 취소 | [ApplySelection.cs](../native/word-addin/ApplySelection.cs) |
 | 편집기 상태와 Word 메시지 처리 | [taskpane.ts](../src/taskpane/taskpane.ts) |
@@ -30,10 +31,10 @@ Word에서 선택한 범위를 읽으면 작업창은 편집용 초안을 만들
 
 선택 불러오기와 설정 알림은 이 계약의 범위 밖입니다. 작업창은 읽은 원본과 일치하는지 확인할 때 한국어 개체 표식을 그대로 사용합니다. 표시용 문구만 번역합니다. 추가 기능은 빌드할 때 작업창과 같은 문구 파일을 DLL에 포함합니다.
 
-복원은 빈 본문과 같은 문서·읽기 ID·편집기 원문이 모두 확인된 경우에만 허용합니다. `restore` 응답에는 XML이 없습니다. 추가 기능이 전체 범위를 읽을 때 보관한 WordOpenXML만 사용합니다. 초안 저장소에는 원본 패키지를 쓰지 않습니다.
+복원은 빈 본문과 같은 문서·읽기 ID·편집기 원문이 모두 확인된 경우에만 허용합니다. `restore` 응답에는 XML이 없습니다. 추가 기능이 전체 범위를 읽을 때 보관한 WordOpenXML만 사용합니다. 초안 저장소에는 원본 패키지를 쓰지 않습니다. 문서 식별에는 COM 객체의 동일성을 사용합니다. 원본 삽입 후 구역 검증에 실패하면 같은 문서에서 방금 만든 복원 기록만 실행 취소합니다.
 
 ## Word 호출 최적화 원칙
 
 한 번의 읽기 안에서 문단 범위를 재사용합니다. Word에서 직접 수정할 수 있는 문단은 부분 적용에 필요한 범위를 보관합니다. 문단 안에서 굵게·기울임·취소선·코드 여부가 같은 연속 구간은 한 번에 서식을 적용합니다. 확인 창이나 비동기 작업 이후에는 선택과 원문을 다시 검사합니다.
 
-[개발 우선순위](roadmap.md) · [빌드와 검사](native-word-transition.md)
+[개발 우선순위](roadmap.md) · [빌드와 검사](testing.md)

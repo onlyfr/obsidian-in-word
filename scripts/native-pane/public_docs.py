@@ -1,4 +1,4 @@
-"""Opt-in local DOCX fixtures. See docs/native-word-transition.md for sources."""
+"""Opt-in local DOCX fixtures. See docs/testing.md for sources."""
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
