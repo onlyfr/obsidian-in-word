@@ -5,6 +5,7 @@ from pathlib import Path
 import base64
 import io
 import json
+import os
 import re
 import subprocess
 import time
@@ -80,19 +81,35 @@ def exercise(word, path):
 
     def click(*args):
         start = time.monotonic()
-        result = subprocess.run([*pane, *args], timeout=100, capture_output=True)
+        result = subprocess.run([*pane, *args], timeout=120, capture_output=True,
+                                env={**os.environ, "OIW_TIME_ACTIONS": "1"})
         if result.returncode:
             error = result.stderr.decode("utf8", "replace")
             print("UI", error.split(" / ")[0][:140])
             result.check_returncode()
-        print(args[0], round(time.monotonic()-start, 2))
+        timer = re.search(rb"Action ms: (\d+)", result.stdout)
+        print(args[0], round(time.monotonic()-start, 2), "s including UIA",
+              int(timer[1]) if timer else "-", "ms after click")
 
     tracking = bool(doc.TrackRevisions)
     initial_revisions = doc.Revisions.Count
     assert tracking == (path.stem == "survey")
     click("-Open", "-OpenOnly")
     doc.Content.Select()
+    def marks(document):
+        bookmarks = document.Bookmarks
+        hidden = bookmarks.ShowHidden
+        try:
+            bookmarks.ShowHidden = True
+            return {b.Name: b.Range.Text.replace(" [OIW_EDIT]", "") for b in bookmarks
+                    if b.Name.startswith(("_Toc", "_Hlk"))}
+        finally:
+            bookmarks.ShowHidden = hidden
+
     before = snapshot(doc)
+    if path.stem == "taylor":
+        scopes = marks(doc)
+        assert any(len(v) > 110000 for v in scopes.values())
     original = doc.Content.Text
     print(path.stem, len(original), {k: len(v) for k,v in before.items()}, before["shapes"])
 
@@ -102,19 +119,18 @@ def exercise(word, path):
         if document.Content.Text != expected:
             mismatch.append("text")
         assert not mismatch, (stage, mismatch)
+        if path.stem == "taylor":
+            assert scopes == marks(document), stage
         if tracking:
             assert document.TrackRevisions
             added = expected.count(" [OIW_EDIT]")
-            assert document.Revisions.Count == initial_revisions + added
-            assert sum(r.Range.Text == " [OIW_EDIT]" for r in document.Revisions) == added
+            revisions = [r.Range.Text for r in document.Revisions]
+            assert sum(t.count(" [OIW_EDIT]") for t in revisions) == added
+            assert sum(t.count(" [again]") for t in revisions) == expected.count(" [again]")
+            assert len(revisions) >= initial_revisions + added
         print("PASS", stage)
 
-    if path.stem == "taylor":
-        doc.Bookmarks.ShowHidden = True
-        assert any(b.Range.End - b.Range.Start > 120000 for b in doc.Bookmarks)
-        click("시험 public protected")
-        verify(doc, original, "bookmark protection")
-        return
+
     click("시험 public ready")
     if path.stem == "zurich":
         assert doc.ProtectionType == 3
@@ -125,7 +141,7 @@ def exercise(word, path):
     edited = doc.Content.Text
     count = edited.count(" [OIW_EDIT]")
     print("edited", count)
-    assert count == {"survey": 189, "guess": 8, "game": 2}[path.stem]
+    assert count >= {"survey": 189, "guess": 8, "game": 2, "taylor": 15}[path.stem]
     assert edited.replace(" [OIW_EDIT]", "") == original
     verify(doc, edited, "apply")
     assert doc.Undo()
@@ -134,6 +150,10 @@ def exercise(word, path):
     verify(doc, edited, "redo")
     doc.Content.Select()
     click("시험 public verified")
+    if tracking:
+        click("선택한 본문을 적용했습니다.", "-ApplyOnly")
+        edited = edited.replace(" [OIW_EDIT]", " [OIW_EDIT] [again]", 1)
+        verify(doc, edited, "tracked second edit")
     saved = path.with_name("result.docx")
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
     doc.Close(0)

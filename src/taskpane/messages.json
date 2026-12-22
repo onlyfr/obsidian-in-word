@@ -176,6 +176,7 @@
   "Word 대상 문단이 바뀌었습니다. 다시 읽으세요.": "The target paragraph changed. Reload it.",
   "원본 문단 경계를 확인할 수 없습니다.": "Cannot verify the original paragraph boundaries.",
   "Word 원본 범위가 바뀌었습니다. 다시 불러오세요.": "The protected Word range changed. Reload it.",
+  "변경 추적 문단은 문단 수를 유지하고 글만 수정하세요.": "Edit text only and keep the number of paragraphs with tracked changes.",
   "목록 번호와 항목 구성을 유지하세요.": "Keep the list numbers and item structure.",
   "개체가 있는 문단은 같은 줄의 일반 텍스트만 수정할 수 있습니다.": "Edit only plain text on the same line as the objects.",
   "본문이 너무 깁니다.": "The text is too long.",

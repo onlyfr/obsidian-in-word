@@ -243,7 +243,7 @@ namespace ObsidianInWord.NativePane
                 if (!ConfirmReplacement(range)) throw new InvalidOperationException("적용을 취소했습니다.");
                 if (range.Start!=start || range.End!=end || SelectionMarkup((string)range.WordOpenXML)!=current) throw new InvalidOperationException("원문이 바뀌었습니다.");
             }
-            var boundaries=Boundaries((object)range);
+            var boundaries=Boundaries((object)range,change is BlocksReply,out _);
             if(boundaries.Count>0 && !(change is BlocksReply))
                 throw new InvalidOperationException("Word 원본 범위를 다시 불러오세요.");
             if (matchesApplied && (change is RunsReply runs && runs.unchanged || change is RichReply rich && rich.unchanged))
@@ -262,7 +262,8 @@ namespace ObsidianInWord.NativePane
             if(range.StoryType!=1 || target.Start<range.Start || target.End>range.End ||
                !MatchesParagraph(index,target))
                 throw new InvalidOperationException("Word 대상 문단이 바뀌었습니다. 다시 읽으세요.");
-            RequireUnprotected((object)target);
+            if(Boundaries((object)target,true,out _).Count!=0)
+                throw new InvalidOperationException("Word 대상 문단이 바뀌었습니다. 다시 읽으세요.");
             if(((string)target.Text ?? "").EndsWith("\r"))target.MoveEnd(1,-1);
             ReplaceChangedText(target,edit.text);
             partial.Visible=false;
@@ -282,6 +283,9 @@ namespace ObsidianInWord.NativePane
                 while(boundaryIndex<boundaries.Count && boundaries[boundaryIndex].Item2<=blocks[first].Item1) boundaryIndex++;
                 if(boundaryIndex<boundaries.Count && boundaries[boundaryIndex].Item1<blocks[last].Item2)
                     throw new InvalidOperationException("Word 원본 범위가 바뀌었습니다. 다시 불러오세요.");
+                if((first!=last || item.remove || item.text.Contains("\r")) &&
+                    doc.Range(blocks[first].Item1,blocks[last].Item2).Revisions.Count!=0)
+                    throw new InvalidOperationException("변경 추적 문단은 문단 수를 유지하고 글만 수정하세요.");
                 for(int j=first;j<=last;j++) {
                     if(listPrefixes[j]==null) continue;
                     if(first!=last || item.remove || string.IsNullOrWhiteSpace(item.text) ||

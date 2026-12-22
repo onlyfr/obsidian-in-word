@@ -43,6 +43,8 @@ Word asks for confirmation before replacing an ordinary selection you haven't lo
 
 If an object cannot make a safe round trip, the default is to **keep the entire object in Word**. This also applies when only part of it can be converted. When a table appears alongside ordinary paragraphs, the pane represents it with a single marker. Select just the table to use the cell editor.
 
+You can edit ordinary paragraphs inside long Word-generated `_Toc` and `_Hlk` bookmarks. Their endpoints stay protected. With Track Changes on, you can also reload and edit plain paragraphs that contain only tracked insertions. Other revision types remain protected.
+
 A protected paragraph might appear as `[Word 원본 각주 2] Example sentence`. The marker identifies a footnote in the second block of the selection. Keep the entire line unchanged, including its preview. In this mode, edits to neighboring paragraphs change plain text only. Edit the protected paragraph itself in Word. See [Word object handling](docs/object-model.md) (Korean).
 
 Paragraphs containing charts, SmartArt or embedded OLE objects stay in Word. A bookmark, comment or content control spanning several paragraphs appears as one marker, even if you select only the middle paragraph. Edit tables that overlap these ranges in Word.

@@ -7,10 +7,17 @@ new MutationObserver(() => {
   const view = document.querySelector(".cm-content").cmTile.root.view;
   const md = view.state.doc.toString();
   if (submitted) {
-    const expected = submitted.split("\n\n").map((line, i) =>
-      tracked && line.endsWith(" [OIW_EDIT]") ? "[Word 원본 변경 추적 " + (i+1) + "]" : line
-    ).join("\n\n");
-    status.textContent = md === expected ? "시험 public verified" : "시험 public mismatch";
+    if (md !== submitted) {
+      const previous = submitted.split("\n\n"), lines = md.split("\n\n");
+      const i = previous.findIndex((line, n) => line !== lines[n]);
+      status.textContent = "시험 mismatch " + i + " " + (lines[i]?.match(/^\[Word 원본 [^\]]+\]/)?.[0] ?? "text");
+      return;
+    }
+    if (tracked && !md.includes(" [OIW_EDIT] [again]")) {
+      submitted = md.replace(" [OIW_EDIT]", " [OIW_EDIT] [again]");
+      view.dispatch({changes: {from:0, to:view.state.doc.length, insert:submitted}});
+    }
+    status.textContent = "시험 public verified";
     return;
   }
   submitted = md.split("\n\n").map(line =>

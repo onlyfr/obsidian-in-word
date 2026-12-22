@@ -83,7 +83,15 @@ foreach ($caption in @('불러오기','적용','새로 삽입','한 문단만 �
     }
 }
 if ($env:OIW_LAYOUT) { $boundsList | ForEach-Object {Write-Output "$($_.Width)x$($_.Height) @ $($_.Top)"} }
-if ($toolbar.Current.BoundingRectangle.Top -lt $bottom) {throw 'Editor toolbar overlaps native controls'}
+# WebView2 may briefly return an empty rectangle during its initial layout.
+$layoutDeadline = [DateTime]::UtcNow.AddSeconds(3)
+while ($toolbar.Current.BoundingRectangle.Top -lt $bottom -and [DateTime]::UtcNow -lt $layoutDeadline) {
+    Start-Sleep -Milliseconds 150
+    $toolbar = Find-Name '명령'
+}
+if (!$toolbar -or $toolbar.Current.BoundingRectangle.Top -lt $bottom) {
+    throw ("Editor toolbar overlaps native controls: toolbar={0}, bottom={1}" -f $toolbar.Current.BoundingRectangle.Top,$bottom)
+}
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
 if ($LongInput) {
     $until=[DateTime]::UtcNow.AddSeconds(15)
@@ -136,6 +144,7 @@ do {
                 } while ([DateTime]::UtcNow -lt $until)
                 throw (($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match "셀|표 원본|Alpha|Beta|불러오기|원문|다시 읽|변경|런타임|오류|인덱스|개체|지원하지|되었습니다"}) -join '; ')
             }
+            if ($env:OIW_TIME_ACTIONS -eq '1') { Write-Output ("Action ms: " + $readTimer.ElapsedMilliseconds) }
             if ($Expected.StartsWith("Word")) {
                 Press-Button (Find-Name '설정')
                 Start-Sleep -Milliseconds 300
