@@ -19,6 +19,13 @@ foreach($key in $expected.Keys){
 }
 "PASS: $($catalog.Count) embedded translations"
 
+$resolveImage=$assembly.GetType('ObsidianInWord.NativePane.EditorControl',$true).GetMethod('AttachmentPath',[Reflection.BindingFlags]'NonPublic,Static')
+$icon=Join-Path $PSScriptRoot 'fixtures\icon32.png'
+if($resolveImage.Invoke($null,@($PSScriptRoot,'fixtures/icon32.png')) -ne $icon){throw 'Nested image unavailable'}
+foreach($bad in @('../native-pane/fixtures/icon32.png','./fixtures/icon32.png','fixtures\icon32.png','fixtures//icon32.png',$icon)){
+    if($resolveImage.Invoke($null,@($PSScriptRoot,[string]$bad))){throw "Unexpected image path: $bad"}
+}
+
 function Read-ApplyFixture([string]$value) {
     $data=$json.DeserializeObject($value)
     $reply=$parser.Invoke($null,@($data))

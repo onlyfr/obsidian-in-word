@@ -306,11 +306,16 @@ with ExitStack() as cleanup:
             document.body.prepend(edit);
             document.getElementById("status").textContent="Long input ready";
             """,encoding="utf8")
-        if "--notes" in sys.argv or "--note-formats" in sys.argv or "--many-math" in sys.argv:
-            images=fixture/"images"
-            images.mkdir()
-            shutil.copyfile(repo/"scripts/native-pane/fixtures/icon32.png",images/"sample.png")
-            shutil.copyfile(images/"sample.png",images/"sketch.excalidraw.png")
+        if "--vault" in sys.argv:
+            from vault_notes import prepare_note
+            note = prepare_note(Path(sys.argv[sys.argv.index("--vault")+1]),editor)
+            images=note["folder"]
+        if any(flag in sys.argv for flag in ("--notes","--note-formats","--many-math","--vault")):
+            if "--vault" not in sys.argv:
+                images=fixture/"images"
+                images.mkdir()
+                shutil.copyfile(repo/"scripts/native-pane/fixtures/icon32.png",images/"sample.png")
+                shutil.copyfile(images/"sample.png",images/"sketch.excalidraw.png")
             config=Path(os.environ["LOCALAPPDATA"])/"ObsidianInWord"/"attachments.txt"
             config.parent.mkdir(exist_ok=True)
             if config.exists(): cleanup.callback(config.write_bytes,config.read_bytes())
@@ -443,6 +448,10 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--vault" in sys.argv:
+            from vault_notes import run_note
+            run_note(word, doc, note, fixture)
+            raise SystemExit(0)
         if "--public" in sys.argv:
             from public_docs import exercise
             exercise(word, sample)

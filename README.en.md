@@ -72,7 +72,7 @@ The add-in recognizes [Obsidian's 13 built-in callout types](https://help.obsidi
 
 ## Attachments and text styles
 
-Choose one folder under **Settings → Options → Attachments → Choose folder**. The path is saved for your Windows account. The add-in looks for files by name directly inside that folder. It does not search subfolders or external paths.
+Choose one folder under **Settings → Options → Attachments → Choose folder**. The path is saved for your Windows account. Use `![[image.png]]` for a file directly in that folder or `![[figures/image.png|caption|300]]` for an explicit relative path. The add-in never searches recursively or follows parent paths.
 
 - `![[sample.png]]` uses the original size. `![[sample.png|center|550]]` requests a width of 550 pixels. Standalone images support `left`, `center` and `right`. Oversized images shrink to fit the page or a fixed-width cell.
 - In tables, escape the separator as in `![[sample.png\|40]]`. Word embeds the picture so the document can be opened without the source file.

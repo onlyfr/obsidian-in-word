@@ -456,13 +456,24 @@ namespace ObsidianInWord.NativePane
 
         private static string AttachmentPath(string folder,string name)
         {
-            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
-                !System.Text.RegularExpressions.Regex.IsMatch(name,@"\.(png|jpe?g|gif|bmp|tiff?)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return null;
+            if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrEmpty(name) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(name,@"\.(png|jpe?g|gif|bmp|tiff?)\z",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return null;
+            // Only follow explicit segments below the configured folder. Never search
+            // for another file with the same basename or cross a junction/symlink.
             try {
-                var path=Path.Combine(folder,name);
-                return File.Exists(path) && (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0 ? path : null;
-            } catch (IOException) { return null; }
-              catch (UnauthorizedAccessException) { return null; }
+                var path=folder;
+                foreach(string segment in name.Split('/')) {
+                    if(segment.Length==0 || segment.EndsWith(".",StringComparison.Ordinal) ||
+                       segment.EndsWith(" ",StringComparison.Ordinal) ||
+                       segment.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+                       System.Text.RegularExpressions.Regex.IsMatch(segment,@"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                        return null;
+                    path=Path.Combine(path,segment);
+                    if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0) return null;
+                }
+                return File.Exists(path) ? path : null;
+            } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException ||
+                                         e is ArgumentException || e is NotSupportedException) { return null; }
         }
 
         private static bool InsertPicture(dynamic doc,dynamic target,string folder,RenderItem item)

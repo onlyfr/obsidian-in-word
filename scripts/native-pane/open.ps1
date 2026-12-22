@@ -1,4 +1,4 @@
-﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft,[switch]$LongInput,[switch]$InsertOnly,[switch]$Revise,[switch]$OpenOnly,[switch]$ReadOnly)
+﻿param([long]$WindowHandle,[string]$Expected="",[switch]$Open,[switch]$Existing,[switch]$DraftOnly,[switch]$ApplyOnly,[switch]$EditText,[switch]$PluginTest,[switch]$Mixed,[switch]$Equation,[switch]$Raster,[switch]$Blocks,[switch]$DeleteBlock,[switch]$PartialApply,[switch]$PartialDraft,[switch]$LongInput,[int]$MissingImages=0,[switch]$InsertOnly,[switch]$Revise,[switch]$OpenOnly,[switch]$ReadOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -98,7 +98,7 @@ if ($LongInput) {
     while (!(Find-Name $Expected) -and [DateTime]::UtcNow -lt $until) {Start-Sleep -Milliseconds 100}
     if (!(Find-Name $Expected)) {throw 'Long input unavailable'}
     $read=Find-Name '적용'
-    $Expected=if ($Expected -eq 'Limit input ready') {'Long input ready'} else {'선택한 본문을 적용했습니다.'}
+    $Expected=if ($Expected -eq 'Limit input ready') {'Long input ready'} elseif ($MissingImages) {"적용 완료 · 이미지 $($MissingImages)개는 원문으로 유지했습니다."} else {'선택한 본문을 적용했습니다.'}
 }
 if ($PartialApply) {$read=Find-Name "한 문단만 적용"}
 if ($Revise) {Press-Button (Find-Name "시험 연속 수정")}

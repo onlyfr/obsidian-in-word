@@ -11,12 +11,20 @@ export function frontMatterLength(source:string) {
 }
 
 export function parseAttachment(value:string) {
-  const [name,...args]=value.replace(/\\\|/g,"|").split("|");
+  const [name,...parts]=value.replace(/\\\|/g,"|").split("|");
+  const args=parts.map(part=>part.trim());
   // Obsidian Excalidraw can export a PNG alongside the drawing. Keep the
   // original embed in the Word alt text for a lossless read back.
   const file=/\.excalidraw(?:\.md)?$/i.test(name) ? name.replace(/\.md$/i,"")+".png" : name;
-  const align=args.find(a=>/^(left|center|right)$/i.test(a))?.toLowerCase() ?? "";
-  const size=args.find(a=>/^\d{1,5}(?:x\d{1,5})?$/.test(a))?.split("x").map(Number);
-  if (!/\.(png|jpe?g|gif|bmp|tiff?)$/i.test(file) || args.some(a=>! /^(left|center|right|\d{1,5}(?:x\d{1,5})?)$/i.test(a))) return null;
+  if (!/\.(png|jpe?g|gif|bmp|tiff?)$/i.test(file)) return null;
+  const dimensions=/^\d{1,5}(?:x\d{1,5})?$/;
+  const alignment=/^(left|center|right)$/i;
+  // Vaults may use an alias before the final size. Keep it in the original
+  // embed, never in the file path. Reject malformed numeric options.
+  if (args.length && !alignment.test(args[0]) && !/^\d/.test(args[0]) &&
+      (args.length===1 || (args.length===2 && dimensions.test(args[1])))) args.shift();
+  if (args.some(a=>!alignment.test(a) && !dimensions.test(a))) return null;
+  const align=args.find(a=>alignment.test(a))?.toLowerCase() ?? "";
+  const size=args.find(a=>dimensions.test(a))?.split("x").map(Number);
   return {file,align,size};
 }

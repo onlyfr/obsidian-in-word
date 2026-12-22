@@ -90,3 +90,17 @@ python -u scripts/native-pane/check.py --public .\Zurich_trial.docx
 ```
 
 원본 SHA-256이 등록된 버전과 일치할 때만 임시 복사본을 만듭니다. 복사본에서 하이퍼링크를 제외한 외부 연결(서식 파일, 외부 OLE 등)을 제거합니다. 편집 보호된 Zurich 문서는 적용 거부와 원문 보존까지만 확인합니다. Taylor 보고서는 12만 자 이상의 숨은 책갈피 안에서 일반 문단을 수정하고 책갈피별 본문과 차트 캐시를 대조합니다. 나머지 문서는 작업창에서 고유한 일반 문단 끝에 시험 문자열을 붙이고 본문과 셀 내용, 수식, 그림 데이터, 각주, 필드 코드, 구역별 단 수를 비교합니다. 실행 취소와 다시 실행, Markdown 재읽기, 저장 후 재열기를 포함합니다. EIF/GIF 설문지는 변경 내용 추적을 켠 상태로 검사합니다. 189개 이상 문단을 수정하고 재읽기 후 같은 문단을 한 번 더 편집합니다. 변경 기록과 본문을 대조하며, 버튼 클릭 이후 경과 시간과 UI 자동화를 포함한 전체 시간을 따로 표시합니다. 페이지별 시각 비교는 포함하지 않습니다.
+
+### 공개 Obsidian 노트로 실제 Word 검사
+
+[Daniel Tyukov의 TU/e 노트](https://github.com/danieltyukov/tue-notes/tree/b7551bb9d698884e40efb15e602fe2c4aa7438a0)에서 아래 파일 중 하나를 줄바꿈까지 원본 그대로 별도 폴더의 `input.md`로 복사합니다. 같은 노트 디렉터리의 `attachments/` 내용은 시험 폴더의 `assets/`에, 볼트 기준 경로가 명시된 이미지는 그 경로 그대로 `assets/` 아래에 둡니다. 예를 들어 `5EMA0/attachments/sensitivity.png`는 `assets/5EMA0/attachments/sensitivity.png`로 복사합니다. 플러그인이나 볼트 설정은 필요 없습니다.
+
+| 원본 파일 | 수식 | 표 | 삽입 그림 |
+| --- | ---: | ---: | ---: |
+| `5EMA0/Math II - 5EMA0.md` | 337 | 0 | 16 |
+| `5EWA0/Electromechanics - 5EWA0.md` | 245 | 0 | 74 |
+| `5EIB0/resit/Processor Design (resit) - 5EIB0.md` | 0 | 3 | 9 |
+| `BEP/Bachelor End Project - BEP.md` | 313 | 11 | 26 |
+| `5EPB0/Electromagnetics II - 5EPB0.md` | 365 | 0 | 195 |
+
+`python -u scripts/native-pane/check.py --vault <시험폴더>`로 한 번에 한 노트를 검사합니다. 입력 파일 SHA-256으로 시험 대상을 확인한 후 임시 작업창에서 혼합 수식 모드로 적용합니다. 원문 그림 표기, 표와 셀, 이미지 수식의 LaTeX, 실행 취소·다시 실행, 저장 후 재열기를 확인합니다. 졸업 프로젝트의 누락 그림 6건과 PDF 1건은 원문 링크로 남아야 합니다. Word가 저장할 때 인접 수식을 분리할 수 있어 수식 수는 재열기 후 대조하며 저장 전후에는 수식 텍스트를 순서대로 비교합니다.

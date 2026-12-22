@@ -1,3 +1,4 @@
+import {parseAttachment} from "../src/body/note-syntax";
 import {expect,it} from "vitest";
 import {EditorView} from "@codemirror/view";
 import {prepareReview} from "../src/taskpane/preflight";
@@ -22,7 +23,7 @@ it("flags incomplete display math and unsupported diagram blocks without scannin
  expect(reviewIssues(note,[]).map(i=>i.kind)).toEqual(["diagram","math"]);
 });
 it("leaves clean input alone and checks each attachment option",()=>{
- const note=checkNote("![[ok.JPG|center|50]]\n![[a.png|bad]]");
+ const note=checkNote("![[ok.JPG|center|50]]\n![[a.png|bad|wrong]]");
  expect(note.files).toEqual(["ok.JPG"]);
  expect(reviewIssues(note,[]).map(i=>i.kind)).toEqual(["embed"]);
 });
@@ -104,4 +105,11 @@ it("keeps unmatched backticks from hiding equations and attachments in later blo
 it("allows multiline inline code but not across list items, headings or paragraphs",()=>{
  const source=["`multi","$literal$`","- stray`","- $a$","# $b$ `title`","","``open","","$c$ ``code``"].join("\n");
  expect(checkNote(source).scan.equations.map(m=>m.latex)).toEqual(["a","b","c"]);
+});
+
+it("keeps vault image aliases separate from paths and dimensions",()=>{
+ expect(parseAttachment("a.png|%")).toEqual({file:"a.png",size:undefined,align:""});
+ expect(parseAttachment("img/a.png\\|wave (a)\\|200x100 ")).toEqual({file:"img/a.png",size:[200,100],align:""});
+ expect(parseAttachment("a.png|left|200 ")).toEqual({file:"a.png",size:[200],align:"left"});
+ expect(parseAttachment("a.png|200x")).toBeNull();
 });
