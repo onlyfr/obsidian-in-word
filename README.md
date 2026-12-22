@@ -6,7 +6,7 @@ Windows용 64비트 Word에서 선택한 내용을 마크다운으로 편집하�
 
 ## 설치와 업데이트
 
-1. [Windows 빌드](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml)에서 최근 성공한 `main` 실행을 열고 **Artifacts → windows-native**를 받습니다.
+1. [Windows 빌드](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml)에서 최근 성공한 `main` 실행을 열고 **Artifacts → windows-native**를 받습니다. 이전 Windows ZIP은 새 패키지 업로드 확인 후 정리하며 최신 파일은 최대 90일간 보관합니다.
 2. 안쪽 `obsidian-in-word-native.zip`까지 풀고, 파일을 계속 둘 폴더에서 64비트 PowerShell을 엽니다.
 3. Word를 모두 닫고 다음 명령으로 현재 사용자에게 등록합니다.
 

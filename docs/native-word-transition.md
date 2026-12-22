@@ -27,6 +27,7 @@ python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --plugins
 python -u scripts/native-pane/check.py --restore
 python -u scripts/native-pane/check.py --stress
+python -u scripts/native-pane/check.py --md-stress
 python -u scripts/native-pane/check.py --long
 python -u scripts/native-pane/check.py --notes
 python -u scripts/native-pane/check.py --protected
@@ -40,6 +41,7 @@ python -u scripts/native-pane/check.py --hybrid-edit
 python -u scripts/native-pane/check.py --many-math
 ```
 
+- `--md-stress`는 약 16만 자의 다단 문서에서 작업창 Markdown 일반 문단 800개 중 700개를 수정하고 100개를 삭제하며 100개를 새로 씁니다. 추가로 표 양쪽에 문단을 넣고 수식과 그림 사이 문단을 완전히 지웁니다. 본문 전체와 표·중첩 표·수식·그림·구역을 비교하고 실행 취소, 다시 실행, Markdown 재읽기, 저장 후 재열기를 확인합니다.
 - `--stress`는 실제 Word에서 1단·2단·3단 구역, 단·페이지 나누기, 병합 셀, 수식·그림이 있는 중첩 표를 조합합니다. 본문 전체를 읽고 삭제·복원한 뒤 Word에서 수식과 표, 그림 크기를 바꾸고 약 19만 자를 추가해 반복합니다. 작업창의 전체 Markdown, Word의 구역별 단 수와 여백, 셀 내용, 수식 구조, 그림 데이터 등을 비교하고 실행 취소·다시 실행과 저장 후 재열기까지 검사합니다. 복원에는 같은 작업창이 보관한 원본과 수정하지 않은 Markdown이 필요합니다.
 - `--restore`는 복합 본문 전체를 읽고 삭제한 뒤 복원합니다. 텍스트와 목록, 표, 수식, 서식 구조를 실행 취소·다시 실행·저장 후 재열기까지 비교합니다.
 - `--omml-syntax`는 논리 기호, 필기체, 절댓값, 앞첨자를 Word 수식으로 삽입하고 편집·실행 취소·다시 실행·저장 후 재열기와 원문 복원을 확인합니다.

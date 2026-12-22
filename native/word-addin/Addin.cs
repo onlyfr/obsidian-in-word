@@ -123,6 +123,20 @@ namespace ObsidianInWord.NativePane
             return at==text.Length;
         }
 
+        // Mixed selections cannot use flat offsets. Reuse a paragraph from the
+        // selection XML only when its visible text identifies one plain paragraph.
+        private static Dictionary<string,string> UniqueParagraphs(XElement root)
+        {
+            var result=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(var p in root.Elements(WordNs+"p")) {
+                string value=string.Concat(p.Descendants(WordNs+"t").Select(t=>t.Value))+"\r";
+                if(result.ContainsKey(value)) { result[value]=null; continue; }
+                result[value]=CanMapText(new[]{p},value,value.Length) && ProtectedKind(p)==null
+                    ? "P:"+p.ToString(SaveOptions.DisableFormatting) : null;
+            }
+            return result;
+        }
+
         private bool MatchesParagraph(int index,dynamic target)
         {
             string xml=SelectionMarkup((string)target.WordOpenXML);
@@ -667,6 +681,10 @@ namespace ObsidianInWord.NativePane
                     mapped=!hasBreaks && !hasLists && shapePositions.Count==0 && range.Fields.Count==0 &&
                         range.InlineShapes.Count==0 && range.OMaths.Count==0 && range.Tables.Count==0 &&
                         CanMapText(flat,text,selectionEnd-selectionStart);
+                    var unique=!mapped && !special && !hasLists && selectionStart==0 &&
+                        selectionEnd==doc.Content.End && root.Elements().Take(64).Count()==64 &&
+                        root.Elements().All(e=>e.Name==WordNs+"p" || e.Name==WordNs+"tbl" || e.Name==WordNs+"sectPr")
+                        ? UniqueParagraphs(root) : null;
                     int ordinal=0;
                     int boundaryIndex=0, coveredUntil=-1;
                     // Join only when a scope crosses the break, never just for adjacency.
@@ -722,7 +740,9 @@ namespace ObsidianInWord.NativePane
                         string kind=shapePositions.GetViewBetween(at,end-1).Any() ? "부동 개체 문단" : null;
                         bool hasObjects=p.InlineShapes.Count>0 || p.OMaths.Count>0 || p.Fields.Count>0;
                         string markup=null;
-                        if(kind==null && (special || !hasObjects))
+                        if(unique!=null && kind==null && !hasObjects && at==para.Start && end==paraEnd)
+                            unique.TryGetValue((string)p.Text ?? "",out markup);
+                        if(markup==null && kind==null && (special || !hasObjects))
                             markup=SelectionMarkup((string)p.WordOpenXML,out kind,true);
                         if((kind==null && hasLists) || kind=="목록") {
                             if(para.ListFormat.ListType!=0) {

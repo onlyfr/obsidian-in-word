@@ -6,7 +6,7 @@ Edit a Word selection as Markdown in a task pane, or paste an Obsidian note into
 
 ## Install or update
 
-1. Open the latest successful `main` run under [Windows builds](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml). Download **Artifacts → windows-native**.
+1. Open the latest successful `main` run under [Windows builds](https://github.com/onlyfr/obsidian-in-word/actions/workflows/windows-build.yml). Download **Artifacts → windows-native**. After a verified upload, only the latest Windows package is retained for up to 90 days.
 2. Extract the download and the inner `obsidian-in-word-native.zip`. Keep the extracted package in a permanent folder.
 3. Close all Word windows. Open 64-bit PowerShell in the folder containing `register.ps1` and register the add-in for your Windows account.
 
