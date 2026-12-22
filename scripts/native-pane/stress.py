@@ -89,6 +89,8 @@ def run_stress(word, doc, fixture, repo, edit_md=False):
     if edit_md:
         equation(at("LongStart").Start, "z")
     equation(at("Solo ").Start + 5, "y")
+    initial = snapshot(doc)
+    assert initial["math"] == (["y", "x2", "a/b", "z"] if edit_md else ["y", "x2", "a/b"]), initial["math"]
     click("-Open", "-OpenOnly")
     if edit_md:
         return check_markdown(word, doc, fixture, click)
@@ -112,6 +114,7 @@ def run_stress(word, doc, fixture, repo, edit_md=False):
         assert before["columns"] == [1, 2, 3] and len(before["widths"]) == 2 and before["images"]
         assert len(before["math"]) == cycle + 2 and "INNER" in before["cells"]
         if cycle == 2:
+            assert before["math"] == ["z", "x2", "b/c", "a/b"]
             assert {"Added", "Updated"} <= set(before["cells"])
         doc.Content.Select()
         click(f"시험 {cycle * 2 - 1} PASS")

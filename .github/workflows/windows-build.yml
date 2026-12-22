@@ -67,7 +67,7 @@ jobs:
             for (const a of artifacts) {
               if (a.name !== current.name || a.workflow_run?.head_branch !== 'main' ||
                   a.workflow_run.head_repository_id !== current.workflow_run.head_repository_id ||
-                  a.id >= current.id || a.created_at > current.created_at) continue;
+                  a.id === current.id || a.created_at >= current.created_at) continue;
               core.info('Removing previous Windows artifact ' + a.id);
               await api.deleteArtifact({...context.repo, artifact_id: a.id});
             }
