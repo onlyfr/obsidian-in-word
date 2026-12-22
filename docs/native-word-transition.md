@@ -73,3 +73,19 @@ python scripts/bench/pandoc.py "sample.md"
 작업창의 사전 검사가 찾은 수식을 인라인·블록 구분과 함께 양쪽 변환기에 넣는다. Pandoc에는 수식 노드만 전달하고 DOCX를 메모리에서 검사한다. 결과는 두 변환기 모두 성공, Pandoc만 성공, 자체 변환기만 성공, 양쪽 모두 미지원으로 나눠 출현 횟수와 중복 제거 건수를 출력한다. 문법별 출현 횟수는 중복될 수 있다.
 
 이 비교는 OMML 생성 여부를 측정한다. 수식의 시각적 일치, 의미 보존, Word 재편집 가능성은 실제 Word에서 별도로 확인한다. 두 경로가 같은 사전 검사를 사용하므로 Markdown 단계에서 빠진 수식도 별도로 검사한다.
+
+## 공개 DOCX 회귀 검사
+
+아래 원본 파일을 로컬에 받아 실제 Word 검사와 같은 환경에서 한 번에 하나씩 실행합니다. 외부 문서는 저장소와 빌드에 포함하지 않습니다.
+
+- Ben O’Neill, [Optimal guessing in ‘Guess Who’](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0247361)의 [부록 DOCX](https://journals.plos.org/plosone/article/file?type=supplementary&id=10.1371/journal.pone.0247361.s001)
+- Sadjadi 외, [Retailer Stackelberg game](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0195109)의 [부록 DOCX](https://journals.plos.org/plosone/article/file?type=supplementary&id=10.1371/journal.pone.0195109.s001)
+- 영국 [EIF/GIF 평가 설문지](https://www.gov.uk/government/publications/employer-investment-fund-and-growth-and-innovation-fund-programme-level-evaluation)의 [DOCX](https://assets.publishing.service.gov.uk/media/5a81761640f0b623026976ed/EIF_GIFQuestionnaire_FINAL_for_web.docx)
+- 영국 [Taylor Review Pilot 중간 평가 보고서](https://www.gov.uk/government/publications/evaluation-of-the-taylor-review-pilot-emerging-monitoring-and-evaluation-evidence-september-2018-to-march-2019)의 [DOCX](https://assets.publishing.service.gov.uk/media/5e18828eed915d3b07ed038d/Interim_Evalution_of_the_Taylor_Review_Pilot__Word_.docx)
+- 영국 Government Equalities Office, [Zurich 채용 현장실험 보고서](https://www.gov.uk/government/publications/a-field-trial-with-zurich-insurance-to-advertise-all-jobs-as-part-time)의 [DOCX](https://assets.publishing.service.gov.uk/media/60a7a35fe90e071b54214bd9/Zurich_trial.docx)
+
+```powershell
+python -u scripts/native-pane/check.py --public .\Zurich_trial.docx
+```
+
+원본 SHA-256이 등록된 버전과 일치할 때만 임시 복사본을 만듭니다. 복사본에서 하이퍼링크를 제외한 외부 연결(서식 파일, 외부 OLE 등)을 제거합니다. 편집 보호된 Zurich 문서는 적용 거부와 원문 보존까지만 확인합니다. Taylor 보고서는 12만 자 이상의 숨은 책갈피가 있어 원본 표식과 읽기 전후 내용 및 차트 캐시를 대조합니다. 나머지 문서는 작업창에서 고유한 일반 문단 끝에 시험 문자열을 붙이고 본문과 셀 내용, 수식, 그림 데이터, 각주, 필드 코드, 구역별 단 수를 비교합니다. 실행 취소와 다시 실행, Markdown 재읽기, 저장 후 재열기를 포함합니다. EIF/GIF 설문지는 변경 내용 추적을 켠 상태로 검사합니다. 새로 추가한 189건의 변경 기록과 재읽기 시 해당 문단에 표시되는 변경 추적 표식을 확인합니다. 페이지별 시각 비교는 포함하지 않습니다.

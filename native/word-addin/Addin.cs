@@ -273,6 +273,10 @@ namespace ObsidianInWord.NativePane
                 .ToDictionary(el=>(string)el.Attribute("Id"),el=>(string)el.Attribute("Target"));
             XNamespace wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
             body.Descendants().Attributes().Where(a=>a.Name==XName.Get("anchorId","http://schemas.microsoft.com/office/word/2010/wordml") || a.Name==wp14+"anchorId" || a.Name==wp14+"editId").Remove();
+            // Word regenerates wp:docPr/@id when exporting legacy floating text boxes.
+            // Retain drawing content, layout, names and resolved media relationships.
+            XNamespace wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+            body.Descendants(wp+"docPr").Attributes("id").Remove();
             // Each WordOpenXML export allocates a new OLE ObjectID. Keep the
             // relationship, payload and ProgID in the comparison.
             body.Descendants(XName.Get("OLEObject","urn:schemas-microsoft-com:office:office"))

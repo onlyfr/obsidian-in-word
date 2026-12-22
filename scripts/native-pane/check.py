@@ -367,6 +367,9 @@ with ExitStack() as cleanup:
     if "--stress" in sys.argv or "--md-stress" in sys.argv:
         script = "md-stress.mjs" if "--md-stress" in sys.argv else "stress.mjs"
         shutil.copyfile(Path(__file__).with_name(script),editor/"fixture-edit.mjs")
+    if "--public" in sys.argv:
+        from public_docs import prepare
+        sample = prepare(Path(sys.argv[sys.argv.index("--public")+1]), fixture, editor)
     register = ["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(dll.parent / "register.ps1")]
     # The fixture may only register a fresh copy, never uninstall an existing user's add-in.
     for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",
@@ -417,6 +420,10 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--public" in sys.argv:
+            from public_docs import exercise
+            exercise(word, sample)
+            raise SystemExit(0)
         if "--stress" in sys.argv or "--md-stress" in sys.argv:
             from stress import run_stress
             run_stress(word,doc,fixture,repo,edit_md="--md-stress" in sys.argv)

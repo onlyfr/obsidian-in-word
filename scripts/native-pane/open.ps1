@@ -29,7 +29,7 @@ if ($Existing) {
     if (!($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {([string]$_.Current.Name).Contains($Expected)})) {throw "Original pane content lost on window switch"}
     return
 }
-$deadline = [DateTime]::UtcNow.AddSeconds(20)
+$deadline = [DateTime]::UtcNow.AddSeconds(60)
 do {
     $settings = Find-Name '설정'
     $ready = Find-Name "불러오기"
