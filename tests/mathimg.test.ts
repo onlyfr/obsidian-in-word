@@ -57,7 +57,7 @@ describe("corpus: what OMML cannot do but Temml can draw", () => {
     [String.raw`\operatorname*{argmax}_{x} f(x)`, false],
     [String.raw`\mathcal{L}\{f\}`, true],
     [String.raw`\mathfrak{g}`, false],
-    [String.raw`\widehat{xyz}+\widetilde{abc}`, false],
+    [String.raw`\widehat{xyz}+\widetilde{abc}`, true],
     [String.raw`\overrightarrow{AB}`, false],
     [String.raw`a \not\equiv b`, true],
     [String.raw`a \stackrel{!}{=} b`, false],

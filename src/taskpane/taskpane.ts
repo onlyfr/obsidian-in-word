@@ -257,14 +257,14 @@ function useInlineRuns(source:string) {
     const note=checker.prepareReview(source,view);
     const missing=note.files.length ? await checkFiles(note.files) : [];
     validate();
-    review(true);
-    try {
-      if(!await note.show(missing)) throw new Error("적용을 취소했습니다.");
-    } finally { review(false); }
-    validate();
     const count=note.scan.equations.length;
     if(count>=24) setStatus("수식 "+count+"개 준비 중…");
-    const output=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan);
+    const {warnings,...output}=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan);
+    validate();
+    review(true);
+    try {
+      if(!await note.show(missing,warnings)) throw new Error("적용을 취소했습니다.");
+    } finally { review(false); }
     validate();
     if(count>=24) setStatus("Word에 본문과 수식 삽입 중…");
     return {kind:"rich",...output,fonts,readId,unchanged};

@@ -2,7 +2,7 @@ import {findMath,type ScanDiagnostics} from "../convert/equations";
 import {noteCodeRanges} from "../convert/obsidian";
 import {frontMatterLength,parseAttachment} from "./note-syntax";
 
-export type IssueKind="math"|"embed"|"missing"|"reference"|"diagram";
+export type IssueKind="literal"|"math"|"embed"|"missing"|"reference"|"diagram";
 export interface Issue {from:number;to:number;kind:IssueKind}
 export function checkNote(source:string) {
   const offset=frontMatterLength(source);

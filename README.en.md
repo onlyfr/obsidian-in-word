@@ -98,6 +98,8 @@ Word normally adjusts the selection to the new text length. You can keep editing
 
 ## Before applying
 
+If an equation cannot be rendered, the review dialog points to its source. Continuing keeps that equation as highlighted LaTeX text. MathJax renders an explicit `\tag{1}` together with its equation in one image.
+
 A review dialog appears only when the converter detects a potential issue. It checks for missing or unsupported `![[...]]` attachments and options, possibly unmatched `$` or `$$`, undefined footnote references, and Mermaid, Dataview or Excalidraw blocks that will appear as code.
 
 - Click a warning to cancel the operation and select the source location.

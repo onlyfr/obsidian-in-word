@@ -328,9 +328,20 @@ export function planMathImages(html: string, equations: MathResolved[], outcomes
 }
 
 export async function mathRasterizerFor(style:MathAppearance):Promise<MathRasterizer> {
-  return style.fontFamily
-    ? (await import('./document-font-raster')).documentFontRaster(style,style.fontFamily)
-    : (await import('./mathraster')).createRasterizer(style);
+  const loadTeX=async()=>(await import('./mathraster')).createRasterizer(style);
+  if(!style.fontFamily) return loadTeX();
+  const native=await (await import('./document-font-raster')).documentFontRaster(style,style.fontFamily);
+  let tex:Promise<MathRasterizer>|undefined;
+  return {async render(latex,display){
+    // MathML layout may silently omit a tag. Preserve it even in document-font mode.
+    if(!/\\(?:tag|notag|nonumber)(?![a-zA-Z])/.test(latex)){
+      try { return await native.render(latex,display); }
+      catch(error){
+        if(!(error instanceof RasterError) || error.code!=="unsupported") throw error;
+      }
+    }
+    return (await (tex??=loadTeX())).render(latex,display);
+  }};
 }
 
 /** The whole picture rung for one apply: stored pictures / renders / literal fallbacks (the real rasterizer is lazy). */

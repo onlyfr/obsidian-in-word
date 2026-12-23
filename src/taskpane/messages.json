@@ -226,7 +226,7 @@
   "네이티브 문단 전환에는 탭/제어 문자를 사용할 수 없습니다": "Tabs and control characters are unsupported here.",
   "네이티브 단계에서는 링크·줄바꿈을 아직 편집하지 않습니다": "Links and line breaks are unsupported here.",
   "출력할 본문이 없습니다. 주석과 문서 속성은 Word에 표시되지 않습니다.": "Nothing to insert. Comments and document properties are omitted.",
-  "수식 그림 생성 실패: ": "Equation image failed: ",
+  "변환할 수 없어 LaTeX 원문으로 유지할 수식": "Cannot render equation. Keep original LaTeX as text",
   "변환할 개체 위치를 찾지 못했습니다.": "Cannot locate an object for conversion.",
   "각주 안의 수식은 본문으로 옮겨 주세요.": "Move equations out of footnotes and into the main text.",
   "실험 단계에서는 수식 없는 일반 문단 한 개만 편집합니다": "Select one ordinary paragraph without equations.",

@@ -80,7 +80,7 @@ def run_hybrid_edit(word,doc,fixture):
             else:
                 import unicodedata
                 assert unicodedata.normalize("NFKC",actual)==expected,ascii(actual)
-        assert doc.Range(0,objects[0][0]).Text=="Start ", (objects[0][0],doc.Content.End,doc.OMaths.Count,doc.InlineShapes.Count)
+        assert doc.Range(0,objects[0][0]).Text=="Start ", (ascii(doc.Range(0,objects[0][0]).Text),objects[0][0],doc.Content.End,doc.OMaths.Count,doc.InlineShapes.Count)
         first_end=doc.OMaths(1).Range.End if not left.startswith("\\") else doc.InlineShapes(1).Range.End
         assert doc.Range(first_end,objects[1][0]).Text==" "+mid+" ",ascii(doc.Content.Text)
         assert doc.Content.Text.rstrip("\r").endswith(" end"),ascii(doc.Content.Text)

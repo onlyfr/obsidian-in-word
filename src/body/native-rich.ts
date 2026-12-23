@@ -1,5 +1,5 @@
 import type {RenderItem} from "../taskpane/apply.generated";
-import type {checkNote} from "./preflight";
+import type {checkNote,Issue} from "./preflight";
 import {frontMatterLength,parseAttachment} from "./note-syntax";
 import {markdownToHtml,noteCodeRanges} from "../convert/obsidian";
 import {findMath,wrapPackage} from "../convert/equations";
@@ -12,7 +12,9 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
   source=source.replace(/\r\n?/g,"\n");
   if (scan?.source!==source) scan=undefined;
-  source=source.slice(scan?.offset??frontMatterLength(source));
+  const offset=scan?.offset??frontMatterLength(source);
+  source=source.slice(offset);
+  const omitted:{at:number;length:number}[]=[];
   if (source.includes("%%")) {
     const comments:{start:number;end:number}[]=scan?.comments??[];
     if(!scan) findMath(source,comments,noteCodeRanges(source));
@@ -22,6 +24,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
       const ownLine=(start===0 || source[start-1]==="\n") && (end===source.length || source[end]==="\n");
       visible+=source.slice(pos,start);
       pos=end+(ownLine?1:0);
+      omitted.push({at:visible.length,length:pos-start});
     }
     source=visible+source.slice(pos);
   }
@@ -46,25 +49,64 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   // Repeated references don't need a rasterizer result or another image package.
   const images=await resolveMathImages(equations.filter(e=>!e.omml && !e.equationRef),sidecar,
     ()=>mathRasterizerFor(style),Date.now,mathAppearanceKey(style));
-  let imageIndex=0;
+  const literals=new Map<string,string>();
+  const warnings:Issue[]=[];
+  let imageIndex=0,skip=0,removed=offset;
+  function keepSource(span:typeof equations[number]){
+    // Insert text after Markdown parsing so pipes and markup cannot change the document.
+    literals.set(span.marker,source.slice(span.start,span.end));
+    while(skip<omitted.length && omitted[skip].at<=span.start) removed+=omitted[skip++].length;
+    warnings.push({kind:"literal",from:removed+span.start,to:removed+span.end});
+  }
   for(const span of equations) {
     const {marker,omml,equationRef}=span;
     markdown+=source.slice(start,span.start)+marker;
     start=span.end;
-    if(equationRef) {
+    if(equationRef && literals.has(equationRef)) {
+      keepSource(span);
+    } else if(equationRef) {
       const repeated={marker,xml:"",equationRef};
       objects.push(repeated);
     } else if(omml) {
       objects.push({marker,xml:wrapPackage("<w:p>"+omml+"</w:p>")});
     } else {
       const result=images[imageIndex++];
-      if(result.kind!=="image") throw new Error("수식 그림 생성 실패: "+result.reason);
+      if(result.kind!=="image") { keepSource(span); continue; }
       const image=mathImagePackageParts(result.id,result.entry,objects.length+1,span.display);
       objects.push({marker,xml:wrapPackage(image.body,image.rels,image.parts)});
     }
   }
   const display=new Set(equations.filter(eq=>eq.display).map(eq=>eq.marker));
-  const html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts,display);
+  let html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts,display);
+  if(literals.size){
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
+    const texts:Text[]=[];
+    while(walker.nextNode()) if(walker.currentNode.textContent?.includes(prefix)) texts.push(walker.currentNode as Text);
+    for(const text of texts){
+      let pos=0;
+      const parts=doc.createDocumentFragment();
+      for(const match of text.data.matchAll(new RegExp(prefix+"[0-9]+END","g"))){
+        const raw=literals.get(match[0]);
+        if(!raw) continue;
+        const literal=doc.createElement("span");
+        literal.setAttribute("style","background:#ffff00;mso-highlight:yellow");
+        for(const line of raw.split("\n")){
+          if(literal.hasChildNodes()) literal.append(doc.createElement("br"));
+          literal.append(line);
+        }
+        parts.append(text.data.slice(pos,match.index),literal);
+        pos=match.index!+match[0].length;
+        literals.delete(match[0]);
+      }
+      if(pos) {
+        parts.append(text.data.slice(pos));
+        text.replaceWith(parts);
+      }
+    }
+    if(literals.size) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
+    html=doc.body.innerHTML;
+  }
   // Footnotes and attachments are collected after math, even on the plain HTML fast path.
   if (objects.some(item=>"footnote" in item || "file" in item || "fold" in item)) {
     const indices=new Map(Array.from(html.matchAll(new RegExp(prefix+"(?:IMG|NOTE|FOLD)?[0-9]+END","g")),m=>[m[0],m.index!]));
@@ -74,7 +116,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   // Word embeds the PNG in the media part. Reopening needs the source and
   // rendering profile only, never a second copy of the image in custom XML.
   for(const [,entry] of sidecar.entries()) delete entry.png;
-  return {html,objects,sidecar:images.length ? sidecarToXml(sidecar) : ""};
+  return {html,objects,warnings,sidecar:images.some(image=>image.kind==="image") ? sidecarToXml(sidecar) : ""};
 }
 
 const defaultFonts:{body:string;code:string;sizePt?:number;style?:string}={body:"",code:"Consolas"};

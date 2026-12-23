@@ -34,7 +34,12 @@ const SYMBOLS: Record<string, string> = {
   ulcorner: "⌜", urcorner: "⌝", llcorner: "⌞", lrcorner: "⌟",
   nequiv: "≢", nsubseteq: "⊈", nsupseteq: "⊉", nmid: "∤", nparallel: "∦", nleq: "≰", ngeq: "≱",
   nless: "≮", ngtr: "≯", nsim: "≁", ncong: "≇", nexists: "∄",
-  Box: "□", mid: "∣", sharp: "♯", flat: "♭",
+  langle:"⟨", rangle:"⟩", lang:"⟨", rang:"⟩", lfloor:"⌊", rfloor:"⌋", lceil:"⌈", rceil:"⌉",
+  dagger:"†", ddagger:"‡", top:"⊤", bot:"⊥", intercal:"⊺", odot:"⊙", imath:"ı", wp:"℘", backslash:"\\",
+  longrightarrow:"⟶", longmapsto:"⟼", hookrightarrow:"↪", rightleftharpoons:"⇌", nearrow:"↗",
+  geqslant:"⩾", leqslant:"⩽", lesssim:"≲", gtrsim:"≳", prec:"≺", preceq:"⪯", succeq:"⪰",
+  triangleq:"≜", coloneqq:"≔", doteq:"≐", blacksquare:"■", checkmark:"✓",
+  Box: "□", square:"□", mid: "∣", sharp: "♯", flat: "♭",
 };
 
 // Only combine relations with a known single-character negation.
@@ -76,6 +81,7 @@ const DELIMS: Record<string, string> = {
   "(": "(", ")": ")", "[": "[", "]": "]", "|": "|", "\\{": "{", "\\}": "}", "\\|": "‖", "\\langle": "⟨",
   "\\rangle": "⟩", "\\lfloor": "⌊", "\\rfloor": "⌋", "\\lceil": "⌈", "\\rceil": "⌉", ...Object.fromEntries(Object.entries(BARS).map(([name,char])=>["\\"+name,char])),
   "\\ulcorner":"⌜", "\\urcorner":"⌝", "\\llcorner":"⌞", "\\lrcorner":"⌟",
+  "\\lang":"⟨", "\\rang":"⟩", "\\lbrack":"[", "\\rbrack":"]",
   ".": "", "<": "⟨", ">": "⟩", "/": "/", "\\lbrace": "{", "\\rbrace": "}",
 };
 const DELIM_TO_LATEX: Record<string, string> = {
@@ -501,7 +507,7 @@ class Parser {
   }
 
   /** Sequence until `}` / `]` (when `bracket`) / `&` / `\\` / `\right` / `\middle` / `\end` / end of input. */
-  seq(bracket = false): MNode[] {
+  seq(bracket = false, stop?: string): MNode[] {
     const out: MNode[] = [];
     for (;;) {
       this.ws();
@@ -510,6 +516,8 @@ class Parser {
       if (c === "}" || c === "&" || (bracket && c === "]")) return out;
       if (c === "\\") {
         const cmd = this.peekCmd();
+        if (stop && cmd === stop) return out;
+        if (cmd==="notag" || cmd==="nonumber") { this.i+=cmd.length+1; continue; }
         if (cmd === "\\" || cmd === "right" || cmd === "middle" || cmd === "end") return out;
       }
       if (!out.length && (c === "_" || c === "^")) out.push(...this.preScripts(true));
@@ -744,7 +752,38 @@ class Parser {
     if (name in SPACES) return SPACES[name] ? [{ k: "ch", c: SPACES[name] }] : [];
     if (/^[{}$%&#_]$/.test(name)) return [{ k: "ch", c: name }];
     if (name === "|") return [{ k: "ch", c: "‖" }];
-    if (name in SYMBOLS) return [{ k: "ch", c: SYMBOLS[name] }];
+
+    if (["lbrace","rbrace","lbrack","rbrack"].includes(name)) return [{k:"ch",c:DELIMS["\\"+name]}];
+    if (/^(?:big|Big|bigg|Bigg)l?$/.test(name)) {
+      // Word sizes paired delimiters to their contents. Leave unpaired sizes to MathJax.
+      const beg=this.readDelim();
+      const close=name.replace(/l$/,"r");
+      const inner=this.seq(false,close);
+      if (this.peekCmd()!==close || !inner.length) return fail("unpaired delimiter");
+      this.i+=close.length+1;
+      return [xnode(this.delimXml(beg,this.readDelim(),[inner]))];
+    }
+    if (/^(?:[bB]ra(?:ket)?|[kK]et)$/.test(name)) {
+      const arg=this.operand();
+      if (!arg.length) return fail("empty Dirac argument");
+      const kind=name.toLowerCase();
+      const parts:MNode[][]=[[]];
+      for(const node of arg){
+        if(kind==="braket" && node.k==="ch" && node.c==="|") parts.push([]);
+        else parts[parts.length-1].push(node);
+      }
+      if(parts.some(part=>!part.length)) return fail("ambiguous Dirac separator");
+      return [xnode(this.delimXml(kind==="ket"?"|":"⟨",kind==="bra"?"|":"⟩",parts,parts.length>1?"|":undefined))];
+    }
+    if(name==="comm"){
+      this.ws();
+      const a=this.braced();
+      this.ws();
+      const b=this.braced();
+      if(!a.length || !b.length) return fail("empty commutator");
+      return [xnode(this.delimXml("[","]",[[...a,{k:"ch",c:","},...b]]))];
+    }
+    if (Object.hasOwn(SYMBOLS,name)) return [{ k: "ch", c: SYMBOLS[name] }];
     if (name in NARY) {
       const chr = NARY[name];
       const natural = INT_LIKE.has(chr) ? "subSup" : "undOvr";
@@ -778,7 +817,7 @@ class Parser {
         `<m:naryPr><m:chr m:val="${chr}"/>${locXml}${lo ? "" : '<m:subHide m:val="1"/>'}${hi ? "" : '<m:supHide m:val="1"/>'}${CTRL}</m:naryPr>`;
       return [xnode(`<m:nary>${pr}${wrapE("sub", lo ?? [])}${wrapE("sup", hi ?? [])}${wrapE("e", e)}</m:nary>`)];
     }
-    if (FUNC_NAMES.has(name) || name === "operatorname") {
+    if (FUNC_NAMES.has(name) || name === "operatorname" || name==="tr" || name==="Tr") {
       let fname: string;
       if (name === "operatorname") fname = this.rawGroupText();
       else fname = name;
@@ -951,9 +990,10 @@ class Parser {
       case "nolimits":
         return [];
     }
-    if (name in ACCENTS) {
+    const accent=name==="widehat" ? "hat" : name==="widetilde" ? "tilde" : name;
+    if (Object.hasOwn(ACCENTS,accent)) {
       const e = this.operand();
-      return [xnode(`<m:acc><m:accPr><m:chr m:val="${ACCENTS[name]}"/>${CTRL}</m:accPr>${wrapE("e", e)}</m:acc>`)];
+      return [xnode(`<m:acc><m:accPr><m:chr m:val="${ACCENTS[accent]}"/>${CTRL}</m:accPr>${wrapE("e", e)}</m:acc>`)];
     }
     return fail("command \\" + name);
   }
@@ -965,6 +1005,7 @@ export function latexToOmml(latex: string, display = false): string | null {
     const p = new Parser(latex);
     const nodes = p.seq();
     p.i < latex.length && /\S/.test(latex.slice(p.i)) && fail("trailing input");
+    if (!nodes.length) return null;
     const body = `<m:oMath>${emit(nodes)}</m:oMath>`;
     return display ? `<m:oMathPara>${body}</m:oMathPara>` : body;
   } catch (e) {

@@ -1,10 +1,11 @@
 import {ui,formatMessage,type MessageKey} from "./interface";
 import {noteBlockCounts} from "../convert/obsidian";
 import {EditorView} from "@codemirror/view";
-import {checkNote,reviewIssues,type IssueKind} from "../body/preflight";
+import {checkNote,reviewIssues,type Issue,type IssueKind} from "../body/preflight";
 
 const labels:Record<IssueKind,MessageKey>={
   missing:"이미지를 찾을 수 없음",
+  literal:"변환할 수 없어 LaTeX 원문으로 유지할 수식",
   math:"닫히지 않은 수식 확인",
   embed:"지원하지 않는 첨부 형식 또는 옵션",
   reference:"각주 정의 없음",
@@ -17,8 +18,8 @@ export function prepareReview(source:string,view:EditorView) {
   return {
     files:note.files,
     scan:note.scan,
-    async show(missing:string[]) {
-      const issues=reviewIssues(note,missing);
+    async show(missing:string[],warnings:Issue[]=[]) {
+      const issues=reviewIssues(note,missing).concat(warnings).sort((a,b)=>a.from-b.from);
       if(!issues.length) return true;
       const dialog=document.createElement("dialog");
       dialog.id="note-review";
