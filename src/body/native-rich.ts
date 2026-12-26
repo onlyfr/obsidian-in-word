@@ -15,7 +15,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   const offset=scan?.offset??frontMatterLength(source);
   source=source.slice(offset);
   const omitted:{at:number;length:number}[]=[];
-  if (source.includes("%%")) {
+  if (source.includes("%%") || source.includes("<!-- word:style ")) {
     const comments:{start:number;end:number}[]=scan?.comments??[];
     if(!scan) findMath(source,comments,noteCodeRanges(source));
     if(comments.length) scan=undefined; // Omitting a comment changes subsequent offsets.
@@ -36,18 +36,31 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   let start=0,markdown="";
   const style=normalizeMathAppearance(mode==="images" ? appearance : undefined);
   const spans=scan?.equations??(source.includes("$") ? findMath(source,undefined,noteCodeRanges(source)) : []);
+  const marked=spans.map((span,i)=>{
+    const marker=prefix+i+"END";
+    markdown+=source.slice(start,span.start)+marker;
+    start=span.end;
+    return {...span,marker};
+  });
+  markdown+=source.slice(start);
+  // Image alt text is an attribute, never an editable Word range. Identify
+  // these markers before deduplicating so a later body equation stays independent.
+  const alt=new Set<string>();
+  const display=new Set(marked.filter(eq=>eq.display).map(eq=>eq.marker));
+  let html=renderNoteHtml(markdown,objects,prefix,fonts,display,alt);
   const compact=spans.length>=24;
   const first=new Map<string,{omml:string;marker:string}>();
-  const equations=spans.map((span,i)=>{
-    const marker=prefix+i+"END";
+  const equations=marked.map(span=>{
+    const {marker}=span;
+    if(alt.has(marker)) return {...span,omml:"",equationRef:undefined};
     const key=(span.display?"D":"I")+span.latex;
     const previous=first.get(key);
     const omml=previous?.omml ?? (mode==="images" ? "" : latexToOmml(span.latex,span.display) || "");
     if(!previous) first.set(key,{omml,marker});
-    return {...span,marker,omml,equationRef:compact ? previous?.marker : undefined};
+    return {...span,omml,equationRef:compact ? previous?.marker : undefined};
   });
   // Repeated references don't need a rasterizer result or another image package.
-  const images=await resolveMathImages(equations.filter(e=>!e.omml && !e.equationRef),sidecar,
+  const images=await resolveMathImages(equations.filter(e=>!e.omml && !e.equationRef && !alt.has(e.marker)),sidecar,
     ()=>mathRasterizerFor(style),Date.now,mathAppearanceKey(style));
   const literals=new Map<string,string>();
   const warnings:Issue[]=[];
@@ -56,13 +69,11 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     // Insert text after Markdown parsing so pipes and markup cannot change the document.
     literals.set(span.marker,source.slice(span.start,span.end));
     while(skip<omitted.length && omitted[skip].at<=span.start) removed+=omitted[skip++].length;
-    warnings.push({kind:"literal",from:removed+span.start,to:removed+span.end});
+    warnings.push({kind:alt.has(span.marker)?"alt":"literal",from:removed+span.start,to:removed+span.end});
   }
   for(const span of equations) {
     const {marker,omml,equationRef}=span;
-    markdown+=source.slice(start,span.start)+marker;
-    start=span.end;
-    if(equationRef && literals.has(equationRef)) {
+    if(alt.has(marker) || (equationRef && literals.has(equationRef))) {
       keepSource(span);
     } else if(equationRef) {
       const repeated={marker,xml:"",equationRef};
@@ -76,17 +87,26 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
       objects.push({marker,xml:wrapPackage(image.body,image.rels,image.parts)});
     }
   }
-  const display=new Set(equations.filter(eq=>eq.display).map(eq=>eq.marker));
-  let html=renderNoteHtml(markdown+source.slice(start),objects,prefix,fonts,display);
   if(literals.size){
     const doc=new DOMParser().parseFromString(html,"text/html");
+    const pattern=new RegExp(prefix+"[0-9]+END","g");
+    if(alt.size) for(const image of doc.querySelectorAll<HTMLImageElement>("img[alt]")) {
+      const raw:string[]=[];
+      image.alt=image.alt.replace(pattern,marker=>{
+        const tex=literals.get(marker);
+        if(!tex) return marker;
+        raw.push(marker);
+        return tex;
+      });
+      if(raw.length) image.after(" "+raw.join(" "));
+    }
     const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
     const texts:Text[]=[];
     while(walker.nextNode()) if(walker.currentNode.textContent?.includes(prefix)) texts.push(walker.currentNode as Text);
     for(const text of texts){
       let pos=0;
       const parts=doc.createDocumentFragment();
-      for(const match of text.data.matchAll(new RegExp(prefix+"[0-9]+END","g"))){
+      for(const match of text.data.matchAll(pattern)){
         const raw=literals.get(match[0]);
         if(!raw) continue;
         const literal=doc.createElement("span");
@@ -107,7 +127,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     if(literals.size) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
     html=doc.body.innerHTML;
   }
-  // Footnotes and attachments are collected after math, even on the plain HTML fast path.
+  // Footnotes and attachments are collected before math. Restore document order.
   if (objects.some(item=>"footnote" in item || "file" in item || "fold" in item)) {
     const indices=new Map(Array.from(html.matchAll(new RegExp(prefix+"(?:IMG|NOTE|FOLD)?[0-9]+END","g")),m=>[m[0],m.index!]));
     if (objects.some(item=>!indices.has(item.marker))) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
@@ -194,7 +214,7 @@ function isolateDisplayObjects(doc:Document,prefix:string,display:Set<string>,al
 }
 
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
-export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,fonts=defaultFonts,display=new Set<string>()) {
+export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,fonts=defaultFonts,display=new Set<string>(),alt=new Set<string>()) {
   const named=new Map<string,string>();
   const html=markdownToHtml(source,undefined,true,(text,id)=>{
     if (text.includes(prefix)) throw new Error("각주 안의 수식은 본문으로 옮겨 주세요.");
@@ -215,6 +235,11 @@ export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,
         html.replaceAll('<p class="MsoNormal">','<p class="MsoNormal" style="font-size: '+size+'pt;">');
   }
   const doc=new DOMParser().parseFromString("<body>"+html,"text/html");
+  if(html.includes("<img ")) {
+    const markers=new RegExp(prefix+"[0-9]+END","g");
+    for(const image of doc.querySelectorAll<HTMLImageElement>("img[alt]"))
+      for(const match of image.alt.matchAll(markers)) alt.add(match[0]);
+  }
   for (const code of doc.querySelectorAll("code")) {
     const pre=code.closest("pre");
     if(dedicated && !code.closest("table")) continue;

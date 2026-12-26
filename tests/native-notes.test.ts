@@ -250,3 +250,50 @@ it("counts repeated equations and attachments once per occurrence",async()=>{
  const result=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
  expect(result.stats).toEqual({nativeCount:30,imageCount:0,attachments:30});
 });
+
+it("omits native style markers outside code without shifting warnings",async()=>{
+ const marker="<!-- word:style class=a3 name=Quote -->";
+ const bad=String.raw`$\nosuchcmd$`;
+ const source="First\n"+marker+"\n"+bad+"\n\n~~~\n"+marker+"\n~~~";
+ const {html,warnings}=await render(source);
+ const body=new DOMParser().parseFromString(html,"text/html").body;
+ expect(body.textContent?.split(marker)).toHaveLength(2);
+ expect(body.querySelector("code")?.textContent).toContain(marker);
+ expect(source.slice(warnings[0].from,warnings[0].to)).toBe(bad);
+ await expect(render(marker)).rejects.toThrow("출력할 본문");
+});
+it("keeps image descriptions with equations recoverable",async()=>{
+ const bad=String.raw`$\nosuchcmd$`;
+ const source="Before ![part "+bad+" and $x$](url) after $y$";
+ const {objects,html,warnings}=await render(source);
+ const body=new DOMParser().parseFromString(html,"text/html").body;
+ expect(body.querySelector("img")?.getAttribute("alt")).toBe("part "+bad+" and $x$");
+ expect(body.textContent).toContain(bad);
+ expect(body.textContent).toContain("after");
+ expect(objects.map(o=>body.textContent?.split(o.marker).length)).toEqual([2]);
+ expect(warnings.map(w=>source.slice(w.from,w.to))).toEqual([bad,"$x$"]);
+});
+it("treats a selected list subtree as a list but preserves indented code",async()=>{
+ const source="    - [ ] Task $x$\n\n        - Child\n\n    - Last";
+ const {html,objects}=await render(source);
+ const body=new DOMParser().parseFromString(html,"text/html").body;
+ expect(body.querySelectorAll("li")).toHaveLength(3);
+ expect(body.querySelector("li li")?.textContent).toContain("Child");
+ expect(body.textContent).toContain("☐ Task");
+ expect(objects).toHaveLength(1);
+ expect((await render("    3. Three")).html).toContain("<ol");
+ const label=await render("    4.1. Child");
+ expect(label.html).toContain("4.1. Child");
+ expect(label.html).not.toContain("<code");
+ for(const code of ["    a = 2\n    - b","~~~\n    - example\n~~~","Body\n\n    - example"])
+   expect((await render(code)).html).toContain("<code");
+});
+
+it("does not reuse picture descriptions as repeated equation targets",async()=>{
+ const source="![$x$](url) "+Array(25).fill("$x$").join(" ");
+ const result=await render(source);
+ expect(result.stats).toMatchObject({nativeCount:25,imageCount:0});
+ expect(result.objects[0].xml).toContain("<m:oMath>");
+ expect(result.objects[1].equationRef).toBe(result.objects[0].marker);
+ expect(result.warnings).toEqual([{kind:"alt",from:2,to:5}]);
+});

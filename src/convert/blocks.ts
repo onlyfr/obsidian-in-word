@@ -95,6 +95,13 @@ const STYLE_TOKEN_RE = /^OWBSTYLE([0-9a-f]*)N([0-9a-f]*)END$/gm;
 /** `<!-- word:style class=a3 name=%EB%B3%B8... -->`: the Word paragraph style of the next paragraph. */
 export const STYLE_MARKER_RE = /^<!-- word:style class=([\w-]+) name=(\S+) -->\s*$/;
 
+export function parseStyleMarker(line:string) {
+  const match=STYLE_MARKER_RE.exec(line);
+  if(!match) return;
+  try { return {cls:match[1],name:decodeURIComponent(match[2])}; }
+  catch { return; } // Incomplete percent escapes are ordinary visible text.
+}
+
 const toHex = (s: string) => Array.from(new TextEncoder().encode(s), (b) => b.toString(16).padStart(2, "0")).join("");
 const fromHex = (h: string) => new TextDecoder().decode(Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16)));
 

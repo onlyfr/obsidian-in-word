@@ -110,6 +110,8 @@ After applying a Markdown note, open **Report** for elapsed time, source paragra
 
 Select a math image or ordinary text containing math images and click **Load**. If **Convert … pictures to Word equations** appears, use it to replace supported images that still carry their original TeX. Word keeps unsupported pictures. Reload before editing again.
 
+Equations in Markdown image descriptions stay as TeX. Continuing after the warning also places the highlighted TeX beside the picture. Equations in the body are converted separately.
+
 Counts refer to the source. The check cannot detect every TeX error or damaged image. Partial edits to protected objects and table cells use separate preservation checks.
 
 ## Line breaks and equations
@@ -151,7 +153,7 @@ First citation[^a] and another reference to the same source[^a].
 
 - **••• → Numbered list** and **Bullet list** replace existing markers. Indent child items to nest them. Parent numbering resumes afterward. Choosing the same list type again removes its markers.
 
-**Load a Word list** by selecting complete items and clicking **Load**. Bullets appear as `- Item` and decimal labels as `3. Item` or `3) Item`. Edit the text and click **Apply** to keep Word's numbering and bullet style. Change numbering, nesting and item count in Word. Nested entries keep their numbering and use four spaces per level. Partially selected and object-bearing items remain protected, as do paragraphs containing footnotes or links.
+**Load a Word list** by selecting complete items and clicking **Load**. Bullets appear as `- Item` and decimal labels as `3. Item` or `3) Item`. Edit the text and click **Apply** to keep Word's numbering and bullet style. Change numbering, nesting and item count in Word. Nested entries keep their numbering and use four spaces per level. Inserting an indented list on its own removes the common indent. Compound numbers remain text. Use a fenced code block to show literal list syntax. Partially selected and object-bearing items remain protected, as do paragraphs containing footnotes or links.
 
 ## Highlights and tasks
 

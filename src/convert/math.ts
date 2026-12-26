@@ -84,6 +84,10 @@ const DELIMS: Record<string, string> = {
   "\\lang":"⟨", "\\rang":"⟩", "\\lbrack":"[", "\\rbrack":"]",
   ".": "", "<": "⟨", ">": "⟩", "/": "/", "\\lbrace": "{", "\\rbrace": "}",
 };
+const SIZED_PAIRS=new Map([
+  ["(",")"],["[","]"],["{","}"],["⟨","⟩"],["⌊","⌋"],["⌈","⌉"],
+  ["⌜","⌝"],["⌞","⌟"],["|","|"],["‖","‖"],
+]);
 const DELIM_TO_LATEX: Record<string, string> = {
   "(": "(", ")": ")", "[": "[", "]": "]", "|": "|", "{": "\\{", "}": "\\}", "‖": "\\|", "⟨": "\\langle",
   "⌜":"\\ulcorner", "⌝":"\\urcorner", "⌞":"\\llcorner", "⌟":"\\lrcorner",
@@ -507,6 +511,7 @@ const fail = (msg: string): never => {
 
 class Parser {
   i = 0;
+  private sizedDepth=0;
   constructor(private readonly s: string) {}
 
   private ws() {
@@ -521,7 +526,7 @@ class Parser {
   }
 
   /** Sequence until `}` / `]` (when `bracket`) / `&` / `\\` / `\right` / `\middle` / `\end` / end of input. */
-  seq(bracket = false, stop?: string): MNode[] {
+  seq(bracket = false, stop?: string, expected?:string): MNode[] {
     const out: MNode[] = [];
     for (;;) {
       this.ws();
@@ -530,7 +535,16 @@ class Parser {
       if (c === "}" || c === "&" || (bracket && c === "]")) return out;
       if (c === "\\") {
         const cmd = this.peekCmd();
-        if (stop && cmd === stop) return out;
+        if (stop && cmd === stop) {
+          if (!expected) return out; // Explicit bigl/bigr can delimit half-open intervals.
+          const start=this.i;
+          this.i+=stop.length+1;
+          const next=this.readDelim();
+          this.i=start;
+          if(next===expected) return out;
+          // Another opening delimiter starts a nested term. A mismatched
+          // closing delimiter will fail the opening check in command().
+        }
         if (cmd==="notag" || cmd==="nonumber") { this.i+=cmd.length+1; continue; }
         if (cmd === "\\" || cmd === "right" || cmd === "middle" || cmd === "end") return out;
       }
@@ -776,7 +790,12 @@ class Parser {
       // Word sizes paired delimiters to their contents. Leave unpaired sizes to MathJax.
       const beg=this.readDelim();
       const close=name.replace(/l$/,"r");
-      const inner=this.seq(false,close);
+      const expected=close===name ? SIZED_PAIRS.get(beg) : undefined;
+      if(close===name && !expected) return fail("ambiguous opening delimiter");
+      // Do not exhaust the JS stack on a long sequence of unclosed openers.
+      if(++this.sizedDepth>64) return fail("delimiter nesting");
+      const inner=this.seq(false,close,expected);
+      this.sizedDepth--;
       if (this.peekCmd()!==close || !inner.length) return fail("unpaired delimiter");
       this.i+=close.length+1;
       return [xnode(this.delimXml(beg,this.readDelim(),[inner]))];

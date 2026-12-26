@@ -5,7 +5,7 @@ import {
   hasFloating,
   PLACEHOLDER_SPLIT_RE,
   isFloatingImg,
-  STYLE_MARKER_RE,
+  parseStyleMarker,
   findFloatingInDoc,
   parseStyleNames,
   protectOpaque,
@@ -232,14 +232,11 @@ md.renderer.rules.word_inline_image=(tokens,index,_options,env)=>{
 md.block.ruler.before("paragraph", "word_style", (state, startLine, _endLine, silent) => {
   const pos = state.bMarks[startLine] + state.tShift[startLine];
   if(state.env?.nativeNotes) return false; // Native notes never import CSS from a comment.
-  const m = STYLE_MARKER_RE.exec(state.src.slice(pos, state.eMarks[startLine]));
-  if (!m) return false;
-  let name:string;
-  try { name=decodeURIComponent(m[2]); }
-  catch { return false; } // Malformed metadata is ordinary visible text.
+  const marker=parseStyleMarker(state.src.slice(pos,state.eMarks[startLine]));
+  if(!marker) return false;
   if (silent) return true;
   const token = state.push("word_style", "", 0);
-  token.meta = { cls: m[1], name };
+  token.meta = marker;
   token.map = [startLine, startLine + 1];
   state.line = startLine + 1;
   return true;
@@ -281,10 +278,26 @@ md.core.ruler.after("block", "word_style_apply", (state) => {
 
 const escapeCss = (v: string) => v.replace(/["\\\n]/g, "");
 
+// A standalone subtree copied from Word can have no parent in the selection.
+// Rebase only a list-only input. Never dedent a mixed document or fenced example.
+function standaloneList(source:string) {
+  if(!/^[ \t\n]/.test(source)) return source;
+  let base=Infinity;
+  const lines=source.split("\n");
+  for(const line of lines) {
+    if(!line.trim()) continue;
+    const match=/^([ \t]+)(?:[-+*]|(?:\d{1,9}\.){0,8}\d{1,9}[.)])[ \t]+\S/.exec(line);
+    if(!match) return source;
+    base=Math.min(base,match[1].replaceAll("\t","    ").length);
+  }
+  if(base<4 || !Number.isFinite(base)) return source;
+  return lines.map(line=>line.replace(/^[ \t]+/,indent=>indent.replaceAll("\t","    ").slice(base))).join("\n");
+}
+
 /** Counts of source blocks, before Word paginates the document. Only needed for a warning. */
 export function noteBlockCounts(source:string) {
   const tokens:ReturnType<typeof md.parse>=[];
-  md.block.parse(source,md,{},tokens);
+  md.block.parse(standaloneList(source),md,{},tokens);
   let paragraphs=0,tables=0;
   for(const token of tokens) {
     if(token.type==="table_open") tables++;
@@ -301,7 +314,7 @@ export function noteCodeRanges(source:string) {
   const starts=[0];
   for(let pos=source.indexOf("\n");pos>=0;pos=source.indexOf("\n",pos+1)) starts.push(pos+1);
   const tokens:ReturnType<typeof md.parse>=[];
-  md.block.parse(source,md,{addFootnote:()=>"",scanOnly:true},tokens);
+  md.block.parse(standaloneList(source),md,{addFootnote:()=>"",scanOnly:true},tokens);
   for (const token of tokens) {
     if(token.type==="inline" && token.map) inlineEnds.push(starts[token.map[1]]??source.length);
     if ((token.type==="fence" || token.type==="code_block") && token.map)
@@ -313,7 +326,7 @@ export function noteCodeRanges(source:string) {
 /** Obsidian-flavored markdown -> HTML suitable for Word's insertHtml. */
 export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeNotes=false,addFootnote?:StyleEnv["addFootnote"]): string {
   const env: Record<PropertyKey,unknown> = {images,nativeNotes,addFootnote};
-  const body = md.render(nativeNotes ? src : preprocessCallouts(src), env);
+  const body = md.render(nativeNotes ? standaloneList(src) : preprocessCallouts(src), env);
   const used = (env as StyleEnv).styles;
   if (!used?.size) return body;
   // Without a real name (name === class) a style block would just create a junk style called e.g. "MsoQuote".

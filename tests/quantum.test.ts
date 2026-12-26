@@ -66,3 +66,17 @@ it("keeps explicit aliases available for image-only output",()=>{
     expect(renderMathSvg(tex,false).querySelectorAll("path").length).toBeGreaterThan(1);
   }
 });
+
+it.each(["big","Big","bigg","Bigg"])("pairs nested unqualified %s delimiters",size=>{
+ const b="\\"+size;
+ const nested=b+"( a "+b+"( b "+b+") c "+b+")";
+ expect(latexToOmml(nested)).toBe(latexToOmml(r`\left( a \left( b \right) c \right)`));
+ expect(latexToOmml(b+"[ "+b+"|x"+b+"| "+b+"]")).toBe(latexToOmml(r`\left[ \left|x\right| \right]`));
+ for(const pair of [")(","(]","((","|)","]["])
+   expect(latexToOmml(b+pair[0]+" x "+b+pair[1])).toBeNull();
+ expect(latexToOmml(b+"l[ x "+b+"r)")).toBeTruthy();
+});
+
+it("rejects extremely deep runs of opening delimiters without overflowing",()=>{
+ expect(latexToOmml("\\big(".repeat(5000))).toBeNull();
+});

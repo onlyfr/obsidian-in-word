@@ -2,7 +2,7 @@ import {findMath,type ScanDiagnostics} from "../convert/equations";
 import {noteCodeRanges} from "../convert/obsidian";
 import {frontMatterLength,parseAttachment} from "./note-syntax";
 
-export type IssueKind="literal"|"math"|"embed"|"missing"|"reference"|"diagram";
+export type IssueKind="literal"|"alt"|"math"|"embed"|"missing"|"reference"|"diagram";
 export interface Issue {from:number;to:number;kind:IssueKind}
 export function checkNote(source:string) {
   const offset=frontMatterLength(source);
@@ -11,7 +11,7 @@ export function checkNote(source:string) {
   const code=blocks.ranges;
   const comments:{start:number;end:number}[]=[];
   const diagnostics:ScanDiagnostics={unclosed:[],literal:[]};
-  const equations=body.includes("$") || body.includes("%%") || body.includes("[") ? findMath(body,comments,blocks,diagnostics) : [];
+  const equations=body.includes("$") || body.includes("%%") || body.includes("<!-- word:style ") || body.includes("[") ? findMath(body,comments,blocks,diagnostics) : [];
   const excluded=body.includes("[") ? [...code,...comments,...equations,...diagnostics.literal].sort((a,b)=>a.start-b.start) : [];
   const issues:Issue[]=[];
   const images:{file:string;from:number;to:number}[]=[];

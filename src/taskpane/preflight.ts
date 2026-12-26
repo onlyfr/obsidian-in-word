@@ -5,6 +5,7 @@ import {checkNote,reviewIssues,type Issue,type IssueKind} from "../body/prefligh
 
 const labels:Record<IssueKind,MessageKey>={
   missing:"이미지를 찾을 수 없음",
+  alt:"그림 설명의 수식은 TeX 원문으로 유지",
   literal:"변환할 수 없어 LaTeX 원문으로 유지할 수식",
   math:"닫히지 않은 수식 확인",
   embed:"지원하지 않는 첨부 형식 또는 옵션",

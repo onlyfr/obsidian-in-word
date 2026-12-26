@@ -158,6 +158,9 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--conversion-edges" in sys.argv:
+            from conversion_edges import prepare
+            prepare(editor)
         if "--upgrade" in sys.argv:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
@@ -474,6 +477,10 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
+        if "--conversion-edges" in sys.argv:
+            from conversion_edges import exercise
+            exercise(word,doc,fixture)
+            raise SystemExit(0)
         if "--quantum" in sys.argv:
             from quantum import exercise
             exercise(word,doc,fixture,"--images" in sys.argv)

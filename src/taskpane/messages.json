@@ -1,4 +1,5 @@
 {
+  "그림 설명의 수식은 TeX 원문으로 유지": "Math in image descriptions is kept as TeX",
   "그림 삽입 실패": "Picture insertion failed",
   "할 일 표시 [ ] 또는 [x]를 유지하세요.": "Keep the task marker [ ] or [x].",
   "그림 수식을 Word 수식으로": "Convert pictures to Word equations",

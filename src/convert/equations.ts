@@ -1,5 +1,5 @@
 import {nextFence} from "./fence";
-import { hashId } from "./blocks";
+import { hashId,parseStyleMarker } from "./blocks";
 import { OMML_PKG_NAMESPACES, latexToOmml, ommlToLatex } from "./math";
 import type { Sidecar } from "./sidecar";
 import {parseMathImgAlt} from './math-marker';
@@ -188,6 +188,12 @@ export function findMath(src: string, comments?:{start:number;end:number}[], blo
       const previous=fence;
       fence=nextFence(line,fence);
       if (previous || fence) {
+        i=end+1;
+        continue;
+      }
+      // Remove complete metadata lines through the same offset map as %% comments.
+      if(comments && line.includes("<!-- word:style ") && parseStyleMarker(line.replace(/^ {0,3}/,""))) {
+        comments.push({start:i,end});
         i=end+1;
         continue;
       }
