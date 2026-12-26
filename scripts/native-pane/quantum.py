@@ -77,7 +77,7 @@ def exercise(word, doc, fixture, images):
 
     pane("Quantum warning verified", "-Open", "-ApplyOnly")
     assert doc.Content.End == 1
-    pane("선택한 본문을 적용했습니다.", "-ApplyOnly")
+    pane("Report jump passed", "-ApplyOnly")
 
     def verify():
         text = doc.Content.Text

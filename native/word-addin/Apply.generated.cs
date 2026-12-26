@@ -7,6 +7,22 @@ namespace ObsidianInWord.NativePane
 {
     internal abstract class ApplyReply { public string id,kind; }
     internal abstract class PlanReply : ApplyReply { public string readId; }
+    internal sealed class EquationEdit
+    {
+        public int start;
+        public string alt;
+        public string omml;
+        internal static EquationEdit Read(Dictionary<string,object> data)
+        {
+            foreach(var key in data.Keys)
+                switch(key) { case "start": case "alt": case "omml": break; default: throw Invalid(); }
+            return new EquationEdit {
+                start = Required<int>(data["start"]),
+                alt = Required<string>(data["alt"]),
+                omml = Required<string>(data["omml"]),
+            };
+        }
+    }
     internal sealed class BlockEdit
     {
         public int first;
@@ -126,6 +142,21 @@ namespace ObsidianInWord.NativePane
                 id = Required<string>(data["id"]),
                 kind = Required<string>(data["kind"]),
                 readId = Required<string>(data["readId"]),
+            };
+        }
+    }
+    internal sealed class UpgradeReply : PlanReply
+    {
+        public EquationEdit[] equations;
+        internal static UpgradeReply Read(Dictionary<string,object> data)
+        {
+            foreach(var key in data.Keys)
+                switch(key) { case "id": case "kind": case "readId": case "equations": break; default: throw Invalid(); }
+            return new UpgradeReply {
+                id = Required<string>(data["id"]),
+                kind = Required<string>(data["kind"]),
+                readId = Required<string>(data["readId"]),
+                equations = List(data["equations"], v0 => EquationEdit.Read(Map(v0))),
             };
         }
     }
@@ -283,6 +314,7 @@ namespace ObsidianInWord.NativePane
         {
             switch(Required<string>(data["kind"])) {
                 case "restore": return RestoreReply.Read(data);
+                case "upgrade": return UpgradeReply.Read(data);
                 case "partial": return PartialReply.Read(data);
                 case "blocks": return BlocksReply.Read(data);
                 case "mixed": return MixedReply.Read(data);

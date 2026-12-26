@@ -106,6 +106,10 @@ A review dialog appears only when the converter detects a potential issue. It ch
 - Choose **Cancel** or press **Esc** to leave Word unchanged.
 - Choose **Apply anyway** to proceed with supported content. Overwrite prompts and document change checks still apply.
 
+After applying a Markdown note, open **Report** for elapsed time, source paragraphs, tables, pictures and the counts of Word equations, math images and literal TeX. Select a warning to jump to the source. Editing clears the report.
+
+Select a math image or ordinary text containing math images and click **Load**. If **Convert … pictures to Word equations** appears, use it to replace supported images that still carry their original TeX. Word keeps unsupported pictures. Reload before editing again.
+
 Counts refer to the source. The check cannot detect every TeX error or damaged image. Partial edits to protected objects and table cells use separate preservation checks.
 
 ## Line breaks and equations
@@ -147,12 +151,12 @@ First citation[^a] and another reference to the same source[^a].
 
 - **••• → Numbered list** and **Bullet list** replace existing markers. Indent child items to nest them. Parent numbering resumes afterward. Choosing the same list type again removes its markers.
 
-**Load a Word list** by selecting complete items and clicking **Load**. Top-level bullets appear as `- Item` and decimal labels as `3. Item` or `3) Item`. Edit the text and click **Apply** to keep Word's numbering and bullet style. Change numbering, nesting and item count in Word. Nested, partially selected and object-bearing items remain protected, as do paragraphs containing footnotes or links.
+**Load a Word list** by selecting complete items and clicking **Load**. Bullets appear as `- Item` and decimal labels as `3. Item` or `3) Item`. Edit the text and click **Apply** to keep Word's numbering and bullet style. Change numbering, nesting and item count in Word. Nested entries keep their numbering and use four spaces per level. Partially selected and object-bearing items remain protected, as do paragraphs containing footnotes or links.
 
 ## Highlights and tasks
 
 - `==Important **text**==` adds yellow shading. Toggle it with **••• → Highlight**. For a custom color, use `<mark style="background:#b1ffff">text</mark>`.
-- `- [ ] Prepare` and `- [x] Done` become printable ☐ and ☑ symbols. Select lines and use **••• → Task list** to create tasks, then toggle their completion together.
+- `- [ ] Prepare` and `- [x] Done` become printable ☐ and ☑ symbols. Load complete items to edit the text or toggle [ ] and [x] in Markdown. Select lines and use **••• → Task list** to create tasks, then toggle their completion together.
 - On load, the selected code font helps identify inline code. If the body and code fonts match, the font alone cannot distinguish them.
 
 ## Shortcuts and plugins

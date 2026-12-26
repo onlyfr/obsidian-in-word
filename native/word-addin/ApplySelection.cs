@@ -11,7 +11,7 @@ namespace ObsidianInWord.NativePane
 {
     public sealed partial class EditorControl
     {
-        private async void ApplySelection(CoreWebView2 core,bool partialOnly=false,bool insertOnly=false)
+        private async void ApplySelection(CoreWebView2 core,bool partialOnly=false,bool insertOnly=false,bool upgrade=false)
         {
             if (applying || core.Source != EditorUrl) return;
             applying = true;
@@ -41,11 +41,11 @@ namespace ObsidianInWord.NativePane
                 string directXml=direct ? SelectionMarkup((string)range.WordOpenXML) : null;
                 string restoreId=empty && !partialOnly && fullBodyPackage!=null &&
                     SameDocument(fullBodyDocument,(object)doc) ? readId : null;
-                var reply=await RequestPlan(core,json,partialOnly,direct,restoreId,(object)MathFont(range));
+                var reply=await RequestPlan(core,json,partialOnly,direct,upgrade,restoreId,(object)MathFont(range));
                 if(IsDisposed || core.Source!=EditorUrl) return;
                 if(reply is ErrorReply failure) throw new InvalidOperationException(failure.error);
                 if(!(reply is PlanReply change)) throw InvalidPlan();
-                if(partialOnly!=(change is PartialReply)) throw InvalidPlan();
+                if(upgrade!=(change is UpgradeReply) || partialOnly!=(change is PartialReply)) throw InvalidPlan();
                 if (window.Selection.Start!=clickedStart || window.Selection.End!=clickedEnd || window.Selection.Range.StoryType!=1)
                     throw new InvalidOperationException("선택 영역이 이동했습니다. 다시 적용하세요.");
                 if(change is RestoreReply restore) {
@@ -180,7 +180,8 @@ namespace ObsidianInWord.NativePane
             RequireUnprotected((object)range);
             int oldEnd=doc.Content.End;
             var folds=new List<dynamic>();
-            int missing=InsertRich(window,range,change,folds);
+            var failedFiles=new List<string>();
+            int missing=InsertRich(window,range,change,folds,failedFiles);
             fullBodyPackage=null;
             fullBodyDocument=null;
             originalStart=directStart;
@@ -199,7 +200,7 @@ namespace ObsidianInWord.NativePane
             appliedXml=SelectionMarkup((string)doc.Range(appliedStart,appliedEnd).WordOpenXML);
             window.Selection.SetRange(appliedStart,appliedEnd);
             CollapseNotes(window,folds);
-            return new {kind="text-applied",missing,direct=true,readId};
+            return new {kind="text-applied",missing,failedFiles,direct=true,readId};
         }
 
         private object ApplyLoaded(dynamic window,PlanReply change)
@@ -222,6 +223,7 @@ namespace ObsidianInWord.NativePane
             int selectedEnd=range.End;
             int documentEnd=doc.Content.End;
             var folds=new List<dynamic>();
+            var failedFiles=new List<string>();
             int missing=0;
             if(change is PartialReply one) ApplyPartial(range,one);
             else if(!textSelection) {
@@ -231,7 +233,8 @@ namespace ObsidianInWord.NativePane
                 var boundaries=ValidateText(range,change,plain);
                 switch(change) {
                     case BlocksReply edits: ApplyBlocks(window,edits,boundaries); break;
-                    case RichReply rich: missing=InsertRich(window,range,rich,folds); break;
+                    case RichReply rich: missing=InsertRich(window,range,rich,folds,failedFiles); break;
+                    case UpgradeReply upgrade when anchors.Length>0: UpgradeEquations(window,upgrade); break;
                     case MixedReply mixed when anchors.Length>0: ApplyMixed(window,mixed); break;
                     case RunsReply runs when anchors.Length==0 && blocks==null: ApplyRuns(window,range,runs); break;
                     default: throw InvalidPlan();
@@ -239,7 +242,7 @@ namespace ObsidianInWord.NativePane
             }
             KeepSelection(window,change,plain,selectedStart,selectedEnd,documentEnd);
             if(folds.Count>0) CollapseNotes(window,folds);
-            return new {kind=change is CellsReply ? "cell-applied" : "text-applied",missing};
+            return new {kind=change is CellsReply ? "cell-applied" : "text-applied",missing,failedFiles};
         }
 
         private void KeepSelection(dynamic window,PlanReply change,bool plain,int selectedStart,int selectedEnd,int documentEnd)
@@ -344,6 +347,69 @@ namespace ObsidianInWord.NativePane
                 }
             }
             finally {recordBlocks.EndCustomRecord();}
+        }
+
+        // Only the original in-line pictures can be replaced. Validate the whole
+        // batch before writing, then edit right-to-left under one undo record.
+        private void UpgradeEquations(dynamic window,UpgradeReply change)
+        {
+            dynamic doc=window.Document;
+            if(change.equations.Length==0 || doc.TrackRevisions) throw InvalidPlan();
+            XNamespace m="http://schemas.openxmlformats.org/officeDocument/2006/math";
+            var positions=new HashSet<int>(anchors.Where(a=>a.Item2==a.Item1+1).Select(a=>a.Item1));
+            var packages=new Dictionary<int,string>();
+            int prior=-1;
+            foreach(var item in change.equations) {
+                int at=item.start;
+                if(at<=prior || !positions.Contains(at) || !item.alt.StartsWith("owb:math:",StringComparison.Ordinal))
+                    throw InvalidPlan();
+                prior=at;
+                dynamic picture=doc.Range(at,at+1);
+                if(picture.InlineShapes.Count!=1 || picture.InlineShapes[1].Type!=3 ||
+                   picture.InlineShapes[1].AlternativeText!=item.alt || picture.Tables.Count!=0 ||
+                   picture.ListFormat.ListType!=0) throw InvalidPlan();
+                var wrapper=XElement.Parse("<w:p xmlns:w='"+WordNs+"' xmlns:m='"+m+"'>"+item.omml+"</w:p>",LoadOptions.PreserveWhitespace);
+                var root=wrapper.Elements().Single();
+                if((root.Name!=m+"oMath" && root.Name!=m+"oMathPara") ||
+                   root.DescendantsAndSelf().Any(e=>e.Name.Namespace!=m && e.Name!=WordNs+"rPr" && e.Name!=WordNs+"rFonts") ||
+                   root.DescendantsAndSelf(m+"oMath").Count()!=1) throw InvalidPlan();
+                packages.Add(at,EquationBatch.SinglePackage(root));
+                if(root.Name==m+"oMathPara" && ((at>0 && doc.Range(at-1,at).Text!="\r") ||
+                    doc.Range(at+1,at+2).Text!="\r")) throw InvalidPlan();
+            }
+            dynamic undo=window.Application.UndoRecord;
+            if(undo.CustomRecordLevel!=0) throw InvalidPlan();
+            int priorCount=doc.Paragraphs.Count;
+            bool wrote=false;
+            undo.StartCustomRecord(Ui("그림 수식을 Word 수식으로"));
+            try {
+                try {
+                    foreach(var item in change.equations.Reverse()) {
+                        int at=item.start;
+                        dynamic target=doc.Range(at,at+1);
+                        int alignment=target.ParagraphFormat.Alignment;
+                        // Word rejects InsertXML over a picture range. Replace it
+                        // with a one-character text range inside this same record.
+                        target.InlineShapes[1].Delete();
+                        wrote=true;
+                        doc.Range(at,at).Text="X";
+                        int before=doc.Content.End;
+                        doc.Range(at,at+1).InsertXML(packages[at]);
+                        int end=at+1+doc.Content.End-before;
+                        if(doc.Paragraphs.Count>priorCount && end>at && doc.Range(end-1,end).Text=="\r") {
+                            end--;
+                            doc.Range(end,end+1).Delete();
+                        }
+                        if(end<=at || doc.Range(at,end).OMaths.Count!=1) throw InvalidPlan();
+                        if(alignment!=9999999) doc.Range(at,at+1).ParagraphFormat.Alignment=alignment;
+                    }
+                    if(doc.Paragraphs.Count!=priorCount) throw InvalidPlan();
+                } finally { undo.EndCustomRecord(); }
+            } catch {
+                if(wrote && undo.CustomRecordLevel==0 && SameDocument((object)window.Application.ActiveDocument,(object)doc))
+                    doc.Undo(1);
+                throw;
+            }
         }
 
         private void ApplyMixed(dynamic window,MixedReply change)

@@ -116,7 +116,10 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   // Word embeds the PNG in the media part. Reopening needs the source and
   // rendering profile only, never a second copy of the image in custom XML.
   for(const [,entry] of sidecar.entries()) delete entry.png;
-  return {html,objects,warnings,sidecar:images.some(image=>image.kind==="image") ? sidecarToXml(sidecar) : ""};
+  const nativeCount=equations.filter(eq=>eq.omml).length;
+  const stats={nativeCount,imageCount:equations.length-nativeCount-warnings.length,
+    attachments:objects.filter(o=>o.file).length};
+  return {html,objects,warnings,stats,sidecar:images.some(image=>image.kind==="image") ? sidecarToXml(sidecar) : ""};
 }
 
 const defaultFonts:{body:string;code:string;sizePt?:number;style?:string}={body:"",code:"Consolas"};

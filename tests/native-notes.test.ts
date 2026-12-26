@@ -238,3 +238,15 @@ it("leaves document body and headings to the built-in styles",async()=>{
  expect(html).toContain('class="MsoNormal"');
  expect(html).not.toMatch(/font-(size|family)|OiwBody/);
 });
+
+it("keeps malformed style metadata visible",async()=>{
+ const {html}=await renderNativeRich("<!-- word:style class=a3 name=100% -->\nhello","hybrid",{sizePt:11,color:"#000000"});
+ expect(html).toContain("100%");
+ expect(html).toContain("hello");
+});
+
+it("counts repeated equations and attachments once per occurrence",async()=>{
+ const source=Array(30).fill("$x$ ![[pic.png]]").join("\n\n");
+ const result=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
+ expect(result.stats).toEqual({nativeCount:30,imageCount:0,attachments:30});
+});

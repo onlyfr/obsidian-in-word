@@ -16,6 +16,19 @@ namespace ObsidianInWord.NativePane
         private static readonly XNamespace Rel="http://schemas.openxmlformats.org/package/2006/relationships";
 
         private static readonly XNamespace Wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+        // Only insert a package assembled by the host from the validated math node.
+        internal static string SinglePackage(XElement equation)
+        {
+            var body=new XElement(W+"document",new XAttribute(XNamespace.Xmlns+"w",W),
+                new XAttribute(XNamespace.Xmlns+"m",M),new XElement(W+"body",new XElement(W+"p",equation)));
+            return "<pkg:package xmlns:pkg='"+P+"'>"+
+                "<pkg:part pkg:name='/_rels/.rels' pkg:contentType='application/vnd.openxmlformats-package.relationships+xml'>"+
+                "<pkg:xmlData><Relationships xmlns='"+Rel+"'><Relationship Id='rId1' Type='"+R+"/officeDocument' "+
+                "Target='word/document.xml'/></Relationships></pkg:xmlData></pkg:part>"+
+                "<pkg:part pkg:name='/word/document.xml' pkg:contentType='application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'>"+
+                "<pkg:xmlData>"+body.ToString(SaveOptions.DisableFormatting)+"</pkg:xmlData></pkg:part></pkg:package>";
+        }
+
         internal static bool IsEquation(RenderItem item) =>
             item.equationRef!=null || !string.IsNullOrEmpty(item.xml);
 

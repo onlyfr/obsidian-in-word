@@ -12,25 +12,36 @@ const labels:Record<IssueKind,MessageKey>={
   diagram:"코드로 표시되는 블록",
 };
 
+type Report={nativeCount:number;imageCount:number;attachments:number;missing:number;seconds:string};
 export function prepareReview(source:string,view:EditorView) {
   const note=checkNote(source);
   const doc=view.state.doc;
+  let counts:ReturnType<typeof noteBlockCounts>|undefined;
   return {
     files:note.files,
     scan:note.scan,
-    async show(missing:string[],warnings:Issue[]=[]) {
+    async show(missing:string[],warnings:Issue[]=[],report?:Report) {
       const issues=reviewIssues(note,missing).concat(warnings).sort((a,b)=>a.from-b.from);
-      if(!issues.length) return true;
+      if(!issues.length && !report) return true;
       const dialog=document.createElement("dialog");
       dialog.id="note-review";
       dialog.setAttribute("aria-labelledby","review-title");
       const title=document.createElement("h2");
       title.id="review-title";
-      title.textContent=ui("적용 전 확인");
-      const {paragraphs,tables}=noteBlockCounts(source.slice(note.scan.offset));
+      title.textContent=ui(report?"변환 결과":"적용 전 확인");
+      const {paragraphs,tables}=counts??=noteBlockCounts(source.slice(note.scan.offset));
       const summary=document.createElement("p");
       summary.textContent=formatMessage("경고 {0}건 · 원문 문단 {1}개 · 표 {2}개 · 수식 {3}개 · 이미지 {4}개",
         issues.length,paragraphs,tables,note.equations,note.images.length);
+      if(report) {
+        summary.textContent=formatMessage("원문 문단 {0}개 · 표 {1}개 · 첨부 그림 {2}개 · {3}초",
+          paragraphs,tables,Math.max(0,report.attachments-report.missing),report.seconds);
+        const details=document.createElement("strong");
+        details.textContent=formatMessage("Word 수식 {0}개 · 그림 수식 {1}개 · TeX 유지 {2}개",
+          report.nativeCount,report.imageCount,warnings.length);
+        summary.append(document.createElement("br"),details);
+        if(report.missing) summary.append(document.createElement("br"),formatMessage("첨부 그림 {0}개는 원문으로 유지했습니다.",report.missing));
+      }
       const help=document.createElement("p");
       help.textContent=ui("경고를 누르면 원문으로 이동합니다. 변환하지 못한 항목은 글자로 남을 수 있습니다.");
       const list=document.createElement("div");
@@ -46,7 +57,7 @@ export function prepareReview(source:string,view:EditorView) {
         more.remove();
         for(const issue of issues.slice(count,count+40)) {
           const line=doc.lineAt(issue.from).number;
-          const label=ui(labels[issue.kind]);
+          const label=ui(report && issue.kind==="missing" ? "그림 삽입 실패" : labels[issue.kind]);
           const row=button(formatMessage("{0}행",line)+" · "+label,()=>{
             jump=issue;
             dialog.close();
@@ -61,8 +72,11 @@ export function prepareReview(source:string,view:EditorView) {
       });
       more.click();
       const actions=document.createElement("footer");
-      actions.append(button(ui("취소"),()=>dialog.close()),button(ui("그대로 적용"),()=>dialog.close("apply")));
-      dialog.append(title,summary,help,list,actions);
+      if(report) actions.append(button(ui("닫기"),()=>dialog.close()));
+      else actions.append(button(ui("취소"),()=>dialog.close()),button(ui("그대로 적용"),()=>dialog.close("apply")));
+      dialog.append(title,summary);
+      if(issues.length) dialog.append(help,list);
+      dialog.append(actions);
       document.body.append(dialog);
       try {
         dialog.showModal();

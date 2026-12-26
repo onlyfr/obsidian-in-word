@@ -43,6 +43,7 @@ $cases=@(
     '{"kind":"mixed","id":"1","readId":"x","pieces":[null,""]}',
     '{"kind":"runs","id":"1","readId":"x","paragraphs":[[],[{"text":"a","bold":true,"italic":false,"code":false,"strike":false}]],"body":"","code":"test","unchanged":false,"caret":0}',
     '{"kind":"rich","id":"1","readId":"","fonts":{"style":"direct","sizePt":12.5,"body":"","code":"test"},"html":"test","objects":[{"marker":"A","xml":"test"}],"sidecar":"","unchanged":false}',
+    '{"kind":"upgrade","id":"1","readId":"x","equations":[{"start":0,"alt":"image","omml":"xml"}]}',
     '{"kind":"restore","id":"1","readId":"x"}'
 )
 foreach($case in $cases){$null=Read-ApplyFixture $case}
@@ -69,4 +70,4 @@ foreach($case in $invalid){
     }
     throw "Invalid reply accepted: $case"
 }
-'PASS: 10 reply variants, 9 invalid messages'
+'PASS: 11 reply variants, 9 invalid messages'

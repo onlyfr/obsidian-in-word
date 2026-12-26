@@ -15,7 +15,7 @@ dotnet build native/word-addin/NativePane.csproj -c Release
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/native-pane/check-contract.ps1
 ```
 
-`npm.cmd test`는 생성 결과가 정의와 다르면 실패합니다. `npm.cmd run build`는 생성부터 실행합니다. 마지막 PowerShell 명령은 Word를 실행하지 않고 빌드한 DLL에서 정상 응답 10종과 잘못된 응답 9건을 검사합니다. [계약 변경 방법](architecture.md#적용-응답-계약)
+`npm.cmd test`는 생성 결과가 정의와 다르면 실패합니다. `npm.cmd run build`는 생성부터 실행합니다. 마지막 PowerShell 명령은 Word를 실행하지 않고 빌드한 DLL에서 정상 응답 11종과 잘못된 응답 9건을 검사합니다. [계약 변경 방법](architecture.md#적용-응답-계약)
 
 출력 폴더는 `native/word-addin/bin/Release/net48`입니다. 등록 스크립트와 DLL, `editor`, `runtimes`를 함께 배포합니다.
 
@@ -32,6 +32,7 @@ python -u scripts/native-pane/check.py --restore-sections
 
 | 검사 대상 | 옵션 | 구현 |
 | --- | --- | --- |
+| 다단계 목록·체크 상태, 그림 수식 재변환, 고해상도 그림·메모·여러 표와 변경 추적 | `--advanced`, `--upgrade`, `--compound` | [advanced.py](../scripts/native-pane/advanced.py) |
 | 전체 삭제 후 원본 복원 | `--restore`, `--restore-sections`, `--restore-rollback` | [restore.py](../scripts/native-pane/restore.py) |
 | 목록·책갈피·추적·보호 개체 | `--lists`, `--complex-scopes`, `--dense`, `--embeds`, `--boundaries`, `--protected` | [scope_checks.py](../scripts/native-pane/scope_checks.py) |
 | 적용 전 확인·노트 서식·글머리표 | `--preflight`, `--repeat-style`, `--note-formats`, `--bullets` | [format_checks.py](../scripts/native-pane/format_checks.py) |
@@ -44,7 +45,8 @@ ZIP을 검사할 때는 `$env:OIW_NATIVE_PACKAGE`에 압축을 푼 `register.ps1
 
 ### 검사별 조건
 
-- `--quantum`은 Python Pillow를 사용합니다. 양자 수식과 번호 수식, 지원하지 않는 명령과 공백 수식을 섞어 경고 위치와 적용 취소, 원문 유지, 실행 취소·다시 실행, 재열기를 검사합니다. `--quantum --images`로 모두 그림 모드를 확인합니다. 문서 글꼴 우선 모드는 같은 명령을 실행하기 전에 `$env:OIW_QUANTUM_FONT="document"`를 설정합니다. 저장된 PNG에서 본문과 각 행의 번호 영역에 실제로 그려진 픽셀이 있는지 대조합니다.
+- `--compound`는 Pillow로 고해상도 그림 12개를 만들고 시험 문서에서 그림 자동 압축을 끕니다. 변경 추적과 두 표를 가로지르는 책갈피, 메모 및 콘텐츠 컨트롤 양쪽의 문단을 수정한 뒤 본문과 개체, 미디어 해시를 비교합니다.
+- `--quantum`은 Python Pillow를 사용합니다. 양자 수식과 번호 수식, 지원하지 않는 명령과 공백 수식을 섞어 경고 위치와 적용 취소, 변환 결과의 수식별 건수와 원문 이동, 원문 유지, 실행 취소·다시 실행, 재열기를 검사합니다. `--quantum --images`로 모두 그림 모드를 확인합니다. 문서 글꼴 우선 모드는 같은 명령을 실행하기 전에 `$env:OIW_QUANTUM_FONT="document"`를 설정합니다. 저장된 PNG에서 본문과 각 행의 번호 영역에 실제로 그려진 픽셀이 있는지 대조합니다.
 
 - `--plugins`는 네트워크를 사용합니다. 언어·테마 전환, LaTeX Suite 다운로드와 활성화, 수식 미리보기, 명령 팔레트, 스니펫 추가와 복원을 확인합니다.
 - `--restore-sections`는 여백과 단 수가 다른 두 구역의 경계와 배치를 비교합니다. `--restore-rollback`은 임시 DLL에서 삽입 직후 구역 검사를 실패시켜 빈 문서로 자동 복귀하고 다음 실행 취소가 이전 삭제를 되돌리는지 확인합니다.

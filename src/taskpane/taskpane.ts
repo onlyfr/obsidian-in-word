@@ -3,10 +3,10 @@ import {initWordFonts} from "./word-fonts";
 import {askConfirm} from "./confirm";
 import {trackDrafts} from "./drafts";
 import {initEditorTools} from "./editor-tools";
-import {initInterface} from "./interface";
+import {formatMessage,ui,initInterface} from "./interface";
 import {nativeMathAppearance} from "../convert/math-appearance";
 import {wordObjectLabels} from "./object-labels";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, StateEffect } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { loadMathOutput, saveMathOutput,loadMathAppearance,saveMathAppearance,loadMathAppearanceSource,saveMathAppearanceSource,loadEditorPreferences,saveEditorPreferences,type EditorPreferences } from "./preferences";
@@ -186,14 +186,45 @@ function useInlineRuns(source:string) {
   setStatus("빈 문서에는 바로 적용하고, 기존 본문은 불러오거나 새로 삽입하세요.");
   let selection:SelectionState={mode:"empty",readId:"",markdown:""};
   let submitted=view.state.doc;
+  const upgradeButton=document.getElementById("upgrade-math") as HTMLButtonElement;
+  let upgrades:import("./apply.generated").EquationEdit[]=[];
+  function offerUpgrade(items:typeof upgrades=[]) {
+    upgrades=items;
+    upgradeButton.hidden=!items.length;
+    upgradeButton.textContent=formatMessage("그림 수식 {0}개를 Word 수식으로",items.length);
+  }
+  upgradeButton.onclick=()=>{if(!busy && upgrades.length) bridge.postMessage("math:upgrade");};
+  const reportButton=document.getElementById("conversion-report") as HTMLButtonElement;
+  let showReport:((missing:number,failedFiles:string[])=>void)|undefined;
+  function clearReport() {
+    reportButton.hidden=true;
+    reportButton.onclick=null;
+    showReport=undefined;
+  }
+  view.dispatch({effects:StateEffect.appendConfig.of(EditorView.updateListener.of(update=>{
+    if(update.docChanged) {
+      clearReport();
+      if(upgrades.length) upgradeButton.hidden=!update.state.doc.eq(syncedDoc);
+    }
+  }))});
+  let upgrading=false;
   bindApply(bridge,request=>withPaneLock(()=>planChange(request)));
-  async function planChange({direct,partial,restoreId,wordFont,signal,checkFiles,review}:ApplyContext):Promise<ApplyPlan> {
+  async function planChange({direct,upgrade,partial,restoreId,wordFont,signal,checkFiles,review}:ApplyContext):Promise<ApplyPlan> {
     const current=selection;
     const {readId,markdown}=current;
     if(!direct && (current.mode==="empty" || current.mode==="locked"))
       throw new Error("적용할 본문이나 일반 표 전체를 다시 읽으세요.");
     submitted=view.state.doc;
     const draft=submitted;
+    upgrading=false;
+    clearReport();
+    const started=performance.now();
+    if(upgrade) {
+      if(direct || !upgrades.length || !draft.eq(view.state.toText(markdown)))
+        throw new Error("수식 재변환 전에 선택 영역을 다시 불러오세요.");
+      upgrading=true;
+      return {kind:"upgrade",readId,equations:upgrades};
+    }
     // Only the native host holds the package. Never rebuild it from preview labels.
     if(direct && !partial && readId && restoreId===readId) {
       if(draft.eq(view.state.toText(markdown))) return {kind:"restore",readId};
@@ -207,7 +238,7 @@ function useInlineRuns(source:string) {
     setStatus("Word에 적용 중…");
     if(partial && (direct || current.mode!=="blocks"))
       throw new Error("일반 문단을 포함하는 영역을 다시 읽으세요.");
-    if(direct && /<!-- word:|\[Word 원본|Word 원본 유지/.test(source))
+    if(direct && /<!-- word:(?!style class=[\w-]+ name=\S+ -->)|\[Word 원본|Word 원본 유지/.test(source))
       throw new Error("원본 개체 표식을 포함한 내용은 새로 삽입할 수 없습니다.");
     const unchanged=draft.eq(syncedDoc);
     if(!direct) switch(current.mode) {
@@ -259,13 +290,22 @@ function useInlineRuns(source:string) {
     validate();
     const count=note.scan.equations.length;
     if(count>=24) setStatus("수식 "+count+"개 준비 중…");
-    const {warnings,...output}=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan);
+    const {warnings,stats,...output}=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan);
     validate();
+    const reviewStart=performance.now();
     review(true);
     try {
       if(!await note.show(missing,warnings)) throw new Error("적용을 취소했습니다.");
     } finally { review(false); }
     validate();
+    const wait=performance.now()-reviewStart;
+    if(source===draft.toString()) showReport=(missingCount,failedFiles)=>{
+      if(view.state.doc!==draft) return;
+      const seconds=((performance.now()-started-wait)/1000).toFixed(1);
+      reportButton.hidden=false;
+      reportButton.textContent=formatMessage("변환 결과 · {0}초 · Word 수식 {1} · 그림 수식 {2}",seconds,stats.nativeCount,stats.imageCount);
+      reportButton.onclick=()=>{ if(!busy && view.state.doc===draft) void note.show(failedFiles,warnings,{...stats,seconds,missing:missingCount}); };
+    };
     if(count>=24) setStatus("Word에 본문과 수식 삽입 중…");
     return {kind:"rich",...output,fonts,readId,unchanged};
   }
@@ -293,12 +333,22 @@ function useInlineRuns(source:string) {
       return;
     }
     if (data?.kind === "restored") {
+      offerUpgrade();
       syncedDoc=submitted;
       drafts.save();
       setStatus("불러온 Word 원본을 복원했습니다. 추가 편집은 다시 불러오세요.");
       return;
     }
     if (data?.kind === "text-applied") {
+      offerUpgrade();
+      showReport?.(data.missing??0,data.failedFiles??[]);
+      showReport=undefined;
+      if(upgrading) {
+        upgrading=false;
+        selection={mode:"locked",readId:"",markdown:""};
+        setStatus(ui("수식을 재변환했습니다. 추가 편집은 다시 불러오세요."));
+        return;
+      }
       if (data.direct) {
         selection={mode:"direct",readId:data.readId,markdown:submitted.toString()};
         showTableCopies();
@@ -309,14 +359,15 @@ function useInlineRuns(source:string) {
       return;
     }
     if (data?.kind === "cell-applied") { syncedDoc = submitted; drafts.save(); setStatus("수정한 셀을 적용했습니다."); return; }
-    if (data?.kind === "read-error") { setStatus(data.message); return; }
+    if (data?.kind === "read-error") { showReport=undefined; upgrading=false; setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
+    offerUpgrade();
     await run("불러오기", async () => {
       const draft = view.state.doc;
       if (!draft.eq(syncedDoc)) {
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","바꿔서 불러오기","편집 계속")) return false;
       }
-      const {previewReader,protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,stripEquationLabels,splitNativeObjects,nativeBlockChanges} = await import("../body/native-port");
+      const {upgradePictures,blockMarkdown,previewReader,protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,stripEquationLabels,splitNativeObjects,nativeBlockChanges} = await import("../body/native-port");
       const fonts=wordFonts();
       const codeFace=fonts.body===fonts.code ? "" : fonts.code;
       const table = data.wholeTable ? readNativeTable(data.xml,codeFace) : undefined;
@@ -324,7 +375,7 @@ function useInlineRuns(source:string) {
       const newBlocks=data.blockData as Parameters<typeof nativeBlockChanges>[0]|undefined;
       const readPreview=previewReader(data.sidecars,codeFace);
       const markdown = newBlocks?.map((block,index)=>{
-        if (!block.kind) return (block.prefix??"")+(block.text??"").replace(/\r$/,"");
+        if (!block.kind) return blockMarkdown(block);
         const label=protectedPreview(block.kind,index,block.text??"");
         const preview=data.blockData[index];
         if (!preview.xml) return label;
@@ -339,6 +390,9 @@ function useInlineRuns(source:string) {
       }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved,codeFace) : readNativeSelection(data.xml,data.text,codeFace));
       const mapping=data.caretOffset>=0 ? (await import("../body/caret-map")).sourceCaret : undefined;
       if (!view.state.doc.eq(draft)) return false;
+      clearReport();
+      const candidates=!data.tracking && !newBlocks && !table && data.objects?.some((o:{alt?:string})=>o.alt?.startsWith("owb:math:"))
+        ? upgradePictures(data.objects,data.sidecars) : [];
       const base={readId:data.readId as string,markdown};
       const before=splitNativeObjects(markdown,preserved);
       const onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))
@@ -362,6 +416,7 @@ function useInlineRuns(source:string) {
       else selection={...base,mode:onlyMath?"direct":"locked"};
       drafts.save();
       setDoc(markdown);
+      offerUpgrade(candidates);
       if (mapping && selection.mode==="text") {
         try { view.dispatch({selection:{anchor:mapping(markdown,data.text,data.caretOffset)},scrollIntoView:true}); }
         catch { /* Fall back to the full paragraph on apply. */ selection.map=undefined; }

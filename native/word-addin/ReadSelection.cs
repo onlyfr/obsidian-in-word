@@ -51,7 +51,9 @@ namespace ObsidianInWord.NativePane
                     blockMode |= shapePositions.Count>0;
                 }
                 string xml = range.WordOpenXML;
-                if (xml.Length > 8000000) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
+                // Keep the original package only in Word. Allow media-heavy block
+                // selections without raising the WebView message limit.
+                if (xml.Length > (blockMode ? 24000000 : 8000000)) throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다.");
                 string snapshot=SelectionMarkup(xml,out var selectionKind,!wholeTable);
                 bool special=selectionKind!=null;
                 bool hasLists=!wholeTable && range.ListParagraphs.Count>0;
@@ -62,6 +64,9 @@ namespace ObsidianInWord.NativePane
                 // Word exposes page/section and column breaks as control characters.
                 // Keep the containing paragraph intact when editing neighboring text.
                 bool hasBreaks=!wholeTable && HasLayoutBreak(text);
+                // Word may remove list formatting on import of list-style-type:none.
+                if(!wholeTable && System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:^|\r)[☐☑] "))
+                    blockMode=true;
                 blockMode |= hasBreaks;
                 bool mapped=blockMode && ReadBlocks((object)doc,(object)range,selectionStart,selectionEnd,
                     snapshot,text,special,hasBreaks,hasLists,shapePositions,boundaries,tableEnds);
@@ -119,7 +124,7 @@ namespace ObsidianInWord.NativePane
                 partial.Visible=blocks!=null;
                 apply.Enabled=true;
                 appliedXml=null;
-                result = new {documentName=(string)doc.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(doc),blockData,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                result = new {tracking=(bool)doc.TrackRevisions,documentName=(string)doc.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(doc),blockData,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
             }
             catch (Exception error)
             {

@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {protectedPreview,nativeBlockChanges,nativeCellChange,previewReader,splitNativeObjects,stripEquationLabels,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph} from "../src/body/native-port";
+import {upgradePictures,blockMarkdown,protectedPreview,nativeBlockChanges,nativeCellChange,previewReader,splitNativeObjects,stripEquationLabels,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph} from "../src/body/native-port";
 import {inlineBodyCodec} from "../src/body/inline-codec";
 import {wrapPackage} from "../src/convert/equations";
 const W="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -206,4 +206,22 @@ it("recognizes a named code style after a font change and rejects cycles",()=>{
    .replace("</pkg:package>",'<pkg:part pkg:name="/word/styles.xml"><pkg:xmlData><w:styles xmlns:w="'+W+'"><w:style w:styleId="custom"><w:name w:val="OIW Code"/></w:style></w:styles></pkg:xmlData></pkg:part></pkg:package>');
  expect(readNativeSelection(xml,"text","")).toBe("`text`");
  expect(()=>readNativeSelection(xml.replace("</w:style>",'<w:basedOn w:val="custom"/></w:style>'),"text")).toThrow("순환");
+});
+
+it("keeps nested Word labels and writes only task state and text",()=>{
+ const blocks=[{kind:null,prefix:"    3.2. ",text:"Body\r"},{kind:null,prefix:"        - ",text:"☐ Task\r"},{kind:null,text:"☑ Done\r"}];
+ const old=blocks.map(blockMarkdown).join("\n\n");
+ expect(old).toBe("    3.2. Body\n\n        - [ ] Task\n\n- [x] Done");
+ expect(nativeBlockChanges(blocks,old,old.replace("[ ]","[X]").replace("[x]","[ ]"))).toEqual([
+   {first:1,last:1,text:"☑ Task"},{first:2,last:2,text:"☐ Done"}]);
+ expect(()=>nativeBlockChanges(blocks,old,old.trim())).toThrow();
+ expect(()=>nativeBlockChanges(blocks,old,old.replace("[ ]","[?]"))).toThrow();
+});
+
+it("only upgrades identified, complete, supported picture equations in document order",()=>{
+ const pictures=["owb:math:deadbeef x^2","owb:math:00000001 \\boxed{x}","ordinary","owb:math:00000002 a…","owb:math:00000003:d _{p}"];
+ const edits=upgradePictures(pictures.map((alt,start)=>({start,end:start+1,alt})).reverse(),[]);
+ expect(edits.map(e=>e.start)).toEqual([0,4]);
+ expect(edits[1].omml).toContain("<m:oMathPara>");
+ expect(edits[1].omml).toContain("<m:sSub>");
 });

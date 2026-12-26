@@ -271,6 +271,20 @@ function delimToLatex(el: Element): Piece {
     if (o.localName === "eqArr" && beg === "{" && end === "")
       return { s: `\\begin{cases} ${eqArrBody(o)} \\end{cases}`, atomic: true };
   }
+  // A stretchable divider between two equally tall matrices is an augmented array.
+  if(!beg && !end && sep==="|" && es.length===2) {
+    const matrices=es.map(e=>kids(e).filter(n=>!n.localName.endsWith("Pr")));
+    if(matrices.every(parts=>parts.length===1 && parts[0].localName==="m")) {
+      const sides=matrices.map(([m])=>kids(m).filter(row=>row.localName==="mr")
+        .map(row=>kids(row).filter(c=>c.localName==="e").map(c=>seqToLatex(c).s)));
+      if(sides[0].length && sides[0].length===sides[1].length &&
+         sides.every(rows=>rows[0].length && rows.every(r=>r.length===rows[0].length))) {
+        const spec=sides.map(rows=>"c".repeat(rows[0].length)).join("|");
+        const rows=sides[0].map((left,i)=>left.concat(sides[1][i]).join(" & "));
+        return {s:"\\begin{array}{"+spec+"} "+rows.join(" \\\\ ")+" \\end{array}",atomic:true};
+      }
+    }
+  }
   const sepL = delimLatex(sep);
   const inner = es.map((e) => seqToLatex(e).s).join(` \\middle${sepL} `);
   return { s: `\\left${delimLatex(beg)} ${inner} \\right${delimLatex(end)}`, atomic: true };
@@ -289,7 +303,7 @@ function nodeToLatex(el: Element): Piece {
     case "sSub":
     case "sSubSup": {
       const b = sub(el, "e");
-      const base = b.atomic ? b.s : group(b.s);
+      const base = b.s==="\u200b" ? "" : b.atomic ? b.s : group(b.s);
       const sup = el.localName === "sSub" ? undefined : sub(el, "sup");
       const lo = el.localName === "sSup" ? undefined : sub(el, "sub");
       if (sup && sup.s === "'" && !lo) return { s: base + "'", atomic: false };
@@ -644,6 +658,10 @@ class Parser {
       }
     }
     const e = this.tail();
+    // An empty OMML base displays a placeholder in Word. Use an invisible base
+    // only for a complete standalone subscript, never for a malformed operand.
+    if(!e.length && lo?.length && !hi && this.atEnd() && /^\s*_/.test(this.s))
+      return this.script([{k:"ch",c:"\u200b"}],lo);
     if (requireBase && (!e.length || (!lo?.length && !hi?.length))) fail("missing prescript base");
     return [xnode(`<m:sPre><m:sPrePr>${CTRL}</m:sPrePr>${wrapE("sub", lo ?? [])}${wrapE("sup", hi ?? [])}${wrapE("e", e)}</m:sPre>`)];
   }
@@ -922,6 +940,19 @@ class Parser {
         const delims: Record<string, [string, string]> = {
           pmatrix: ["(", ")"], bmatrix: ["[", "]"], Bmatrix: ["{", "}"], vmatrix: ["|", "|"], Vmatrix: ["‖", "‖"],
         };
+        if(env==="array") {
+          const spec=this.rawGroupText().replace(/\s/g,"");
+          if(!/^c{1,63}(?:\|c{1,63})?$/.test(spec)) return fail("array layout");
+          const rows=this.rows(env), divider=spec.indexOf("|");
+          if(rows.some(r=>r.length!==spec.replace("|","").length)) return fail("array width");
+          if(divider<0) return [xnode(this.matrixXml(rows))];
+          // Each side has independent row heights. Fractions/scripts could
+          // silently misalign the rows, so keep those arrays as images.
+          if(rows.some(row=>row.some(cell=>!cell.length || cell.some(n=>n.k!=="ch" || !/^[a-zA-Z0-9+−=]$/.test(n.c)))))
+            return fail("variable height array");
+          const sides=[rows.map(r=>r.slice(0,divider)),rows.map(r=>r.slice(divider))];
+          return [xnode(this.delimXml("","",sides.map(side=>[xnode(this.matrixXml(side))]),"|"))];
+        }
         if (env === "matrix" || env in delims) {
           const mx = this.matrixXml(this.rows(env));
           if (env === "matrix") return [xnode(mx)];

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { findFloatingBlocks, htmlToMarkdown, renderWithSidecar, styleHintsFromParagraphs } from "../src/convert/obsidian";
+import { markdownToHtml, findFloatingBlocks, htmlToMarkdown, renderWithSidecar, styleHintsFromParagraphs } from "../src/convert/obsidian";
 import { MemorySidecar, pruneSidecar, sidecarFromXml, sidecarToXml } from "../src/convert/sidecar";
 import { hasFloating, hashId, parseStyleNames, placeholderIds } from "../src/convert/blocks";
 
@@ -421,4 +421,10 @@ describe("parseStyleNames", () => {
     parseStyleNames(`<html><head><style>p.a{mso-style-name:"A";}</style></head><body>${body}</body></html>`);
     expect(performance.now() - t0).toBeLessThan(1000);
   });
+});
+
+it("does not abort the parser on an incomplete percent escape in style metadata",()=>{
+ const source="<!-- word:style class=a3 name=%E2%82 -->\nkept";
+ expect(markdownToHtml(source)).toContain("kept");
+ expect(markdownToHtml(source)).not.toContain("mso-style-name");
 });

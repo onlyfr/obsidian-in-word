@@ -91,12 +91,19 @@ namespace ObsidianInWord.NativePane
         private static string ListPrefix(dynamic paragraph)
         {
             dynamic format=paragraph.ListFormat;
-            if(format.ListLevelNumber!=1) return null;
+            int level=format.ListLevelNumber;
+            if(level<1 || level>9) return null;
+            string indent=new string(' ',4*(level-1));
             int type=format.ListType;
-            if(type==2) return "- ";
+            // HTML lists can be wdListOutlineNumbering even when the
+            // individual level is wdListNumberStyleBullet.
+            if(type==2 || (type==4 && format.ListTemplate.ListLevels[level].NumberStyle==23))
+                return indent+"- ";
             string label=(string)format.ListString;
             if((type==3 || type==4) && label!=null &&
-               System.Text.RegularExpressions.Regex.IsMatch(label,@"^[0-9]{1,9}[.)]$")) return label+" ";
+               System.Text.RegularExpressions.Regex.IsMatch(label,@"^(?:[0-9]{1,9}\.){0,8}[0-9]{1,9}[.)]$")) return indent+label+" ";
+            if(type==4 && label!=null && System.Text.RegularExpressions.Regex.IsMatch(label,@"^[a-zA-Z][.)]$"))
+                return indent+label+" ";
             return null;
         }
 
@@ -338,12 +345,21 @@ namespace ObsidianInWord.NativePane
                 .Attributes("ObjectID").Remove();
             // Resolve package-local IDs: Word can renumber relationships on each export.
             XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            // Do not duplicate base64 payloads for every occurrence of a shared picture.
+            var media=new Dictionary<string,string>();
+            using var digest=System.Security.Cryptography.SHA256.Create();
             foreach (var attr in body.DescendantsAndSelf().Attributes().Where(a=>a.Name.Namespace==r))
             {
                 if (targets==null || !targets.TryGetValue(attr.Value,out var target)) continue;
                 var uri=new Uri(new Uri("https://package.invalid/word/document.xml"),target);
                 parts.TryGetValue(uri.AbsolutePath,out var part);
-                attr.Value=part?.Element(pkg+"binaryData")?.Value ?? target;
+                var binary=part?.Element(pkg+"binaryData");
+                if(binary==null) { attr.Value=target; continue; }
+                if(!media.TryGetValue(uri.AbsolutePath,out var fingerprint)) {
+                    fingerprint="media:"+Convert.ToBase64String(digest.ComputeHash(Convert.FromBase64String(binary.Value)));
+                    media.Add(uri.AbsolutePath,fingerprint);
+                }
+                attr.Value=fingerprint;
             }
             return body.ToString(SaveOptions.DisableFormatting);
         }
@@ -519,7 +535,7 @@ namespace ObsidianInWord.NativePane
             foreach (dynamic heading in folds) heading.Paragraphs[1].CollapsedState=true;
         }
 
-        private int InsertRich(dynamic window,dynamic range,RichReply change,List<dynamic> folds)
+        private int InsertRich(dynamic window,dynamic range,RichReply change,List<dynamic> folds,List<string> failedFiles)
         {
             int missing=0;
             string folder=AttachmentFolder();
@@ -625,6 +641,7 @@ namespace ObsidianInWord.NativePane
                             dynamic target=doc.Range(at,location.Item2);
                             if (!InsertPicture(doc,target,folder,item)) {
                                 target.Text=item.source;
+                                failedFiles.Add(item.file);
                                 missing++;
                             }
                             continue;
@@ -693,6 +710,10 @@ namespace ObsidianInWord.NativePane
                     string message;
                     try { message=args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
                     if(message.StartsWith("apply:",StringComparison.Ordinal)) return;
+                    if(message=="math:upgrade") {
+                        BeginInvoke(new Action(()=>{ if(!IsDisposed && !web.IsDisposed) ApplySelection(core,upgrade:true); }));
+                        return;
+                    }
                     if (message=="fonts:get") {
                         using (var fonts=new System.Drawing.Text.InstalledFontCollection()) {
                             var names=fonts.Families.Select(f=>f.Name).Distinct().OrderBy(n=>n).ToArray();

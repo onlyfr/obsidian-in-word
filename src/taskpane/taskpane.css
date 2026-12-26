@@ -188,3 +188,10 @@ header #open-commands, header #open-settings { padding: 5px 7px; font-size: 12px
 .review-list small { display:block; color:var(--muted); margin-top:4px; font-family:Consolas,monospace; }
 #note-review footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px; }
 #note-review footer button:last-child { background:var(--accent); color:var(--paper); }
+
+#conversion-report, #upgrade-math {
+  flex:none; font-size:12px; padding:5px 8px; margin:2px 6px;
+  white-space:normal; color:var(--ink); background:var(--active); border-radius:6px;
+}
+#conversion-report:hover, #upgrade-math:hover { text-decoration:underline; }
+#note-review strong { color:var(--ink); }

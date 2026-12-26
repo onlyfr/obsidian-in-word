@@ -231,11 +231,15 @@ md.renderer.rules.word_inline_image=(tokens,index,_options,env)=>{
 // `<!-- word:style class=a3 name=... -->` on its own line applies a Word paragraph style to the next paragraph.
 md.block.ruler.before("paragraph", "word_style", (state, startLine, _endLine, silent) => {
   const pos = state.bMarks[startLine] + state.tShift[startLine];
+  if(state.env?.nativeNotes) return false; // Native notes never import CSS from a comment.
   const m = STYLE_MARKER_RE.exec(state.src.slice(pos, state.eMarks[startLine]));
   if (!m) return false;
+  let name:string;
+  try { name=decodeURIComponent(m[2]); }
+  catch { return false; } // Malformed metadata is ordinary visible text.
   if (silent) return true;
   const token = state.push("word_style", "", 0);
-  token.meta = { cls: m[1], name: decodeURIComponent(m[2]) };
+  token.meta = { cls: m[1], name };
   token.map = [startLine, startLine + 1];
   state.line = startLine + 1;
   return true;

@@ -26,6 +26,25 @@ if(!localStorage.getItem(test.key)){
     } else {
       clearInterval(timer);
       dialog.querySelector("footer button:last-child").click();
+      const report=setInterval(()=>{
+        const button=document.querySelector("#conversion-report");
+        if(button.hidden) return;
+        clearInterval(report);
+        button.click();
+        const result=document.querySelector("#note-review");
+        const first=result?.querySelector(".review-list button");
+        const expected=test.images ? "Word 수식 0개 · 그림 수식 300개" : "Word 수식 276개 · 그림 수식 24개";
+        if(!result?.textContent.includes(expected+" · TeX 유지 14개") || !first?.textContent.includes("6행")) {
+          document.querySelector("#status").textContent="Report mismatch "+result?.querySelector("p")?.textContent;
+          return;
+        }
+        first.click();
+        setTimeout(()=>{
+          const sel=view.state.selection.main;
+          if(view.state.sliceDoc(sel.from,sel.to)==="$\\unknownOiw{a_b}$")
+            document.querySelector("#status").textContent="Report jump passed";
+        },150);
+      },50);
     }
   },50);
 } else localStorage.removeItem(test.key);

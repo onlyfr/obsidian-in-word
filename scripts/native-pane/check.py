@@ -151,12 +151,24 @@ with ExitStack() as cleanup:
                 !old.includes("Table before CellOne Table after"))) return;
             if(old.includes("Bullet alpha") && (!old.includes("- Bullet alpha") || !old.includes("1. Number first") ||
                 !old.includes("2. Number second") || !old.includes("Hidden start Hidden middle Hidden end"))) return;
-            const text=old.includes("Bullet alpha") ? old.replace("Bullet alpha","Bullet changed").replace("Number second","Number edited") : old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?(old.endsWith(' changed')?old:old+' changed'):
+            if(old.includes("Level two") && (!old.includes("    4.1. Level two") || !old.includes("- [ ] Pending") || !old.includes("- [x] Complete"))) return;
+            const text=old.includes("Level two") ? old.replace("Level two","Edited two").replace("[ ] Pending","[x] Pending").replace("[x] Complete","[ ] Complete") : old.includes("Bullet alpha") ? old.replace("Bullet alpha","Bullet changed").replace("Number second","Number edited") : old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?(old.endsWith(' changed')?old:old+' changed'):
               old.replace('[1행 3열] Plain','[1행 3열] Revised').replace('[3행 3열] Plain','[3행 3열] Changed').replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
             if(old.startsWith("한글") && v.state.selection.main.head!==7) throw Error("caret read");
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
+        if "--upgrade" in sys.argv:
+            (editor/"fixture-edit.mjs").write_text(r"""
+            const view=document.querySelector('.cm-content').cmTile.root.view;
+            document.querySelector('#math-output').value="images";
+            view.dispatch({changes:{from:0,insert:"Start $_{p}$ and $\\boxed{b}$ then $x^2$ end\n\n$$\\begin{array}{cc|c}1&0&a\\\\0&1&b\\end{array}$$\n\nTail"}});
+            const timer=setInterval(()=>{
+              const button=document.querySelector('#upgrade-math');
+              if(!button.hidden) { clearInterval(timer);button.click(); }
+            },100);
+            document.querySelector('#status').textContent="Long input ready";
+            """,encoding="utf8")
         if "--quantum" in sys.argv:
             from quantum import prepare
             prepare(editor, "--images" in sys.argv)
@@ -254,9 +266,17 @@ with ExitStack() as cleanup:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.getElementById("math-output").value="MODE";
-            const source="Intro\n- First\n- **Second**\n  - Nested\n- Third\n\nAfter\n\n- 한국어 $a$ 항목\n  - $c$ nestedMath\n\n- $x$ math\n- End $y$\n- $z$\n- Last\n\n- [ ] Task\n- Normal\n\n- Standalone\n\n3. Alpha $d$\n4. Mid $b$ test\n5. Omega\n\nFinal";
+            const source="Intro\n- First\n- **Second**\n  - [ ] Nested\n- Third\n\nAfter\n\n- 한국어 $a$ 항목\n  - $c$ nestedMath\n\n- $x$ math\n- End $y$\n- $z$\n- Last\n\n- [ ] Task\n- Normal\n\n- Standalone\n\n3. Alpha $d$\n4. Mid $b$ test\n5. Omega\n\nFinal";
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById("status").textContent="Long input ready";
+            const edit=document.createElement("button");
+            edit.textContent="시험 보존 편집";
+            edit.onclick=()=>{
+              const md=view.state.doc.toString();
+              if(!md.includes("    - [ ] Nested") || !md.includes("- [ ] Task")) return;
+              view.dispatch({changes:{from:0,to:md.length,insert:md.replace("[ ] Nested","[x] Edited").replace("[ ] Task","[x] Task")}});
+            };
+            document.body.prepend(edit);
             """.replace("MODE",mode),encoding="utf8")
         if "--alignment" in sys.argv:
             mode="images" if "--images" in sys.argv else "hybrid"
@@ -477,6 +497,10 @@ with ExitStack() as cleanup:
         if "--complex-scopes" in sys.argv:
             from scope_checks import run_complex_scopes
             run_complex_scopes(word,doc,fixture)
+            raise SystemExit(0)
+        if "--advanced" in sys.argv or "--upgrade" in sys.argv or "--compound" in sys.argv:
+            from advanced import exercise
+            exercise(word,doc,fixture,"--upgrade" in sys.argv,"--compound" in sys.argv)
             raise SystemExit(0)
         if "--lists" in sys.argv:
             from scope_checks import run_lists

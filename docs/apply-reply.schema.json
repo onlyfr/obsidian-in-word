@@ -1,6 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "EquationEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "alt": {
+          "type": "string"
+        },
+        "omml": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "alt",
+        "omml"
+      ]
+    },
     "BlockEdit": {
       "type": "object",
       "additionalProperties": false,
@@ -246,6 +268,33 @@
         "id",
         "kind",
         "readId"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "upgrade"
+        },
+        "readId": {
+          "type": "string"
+        },
+        "equations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EquationEdit"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "readId",
+        "equations"
       ]
     },
     {

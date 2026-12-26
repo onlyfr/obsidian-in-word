@@ -5,6 +5,8 @@ const r = String.raw;
 
 /** [input LaTeX, canonical LaTeX after a round trip through OMML] */
 const CORPUS: [string, string][] = [
+  [r`_{p}`,r`_p`],
+  [r`\begin{array}{cc|c} 1 & 0 & a \\ 0 & 1 & b \end{array}`,r`\begin{array}{cc|c} 1 & 0 & a \\ 0 & 1 & b \end{array}`],
   [r`a~b`,r`a\ b`],
   [r`\ulcorner P\urcorner\vdash Q`,r`\ulcorner P\urcorner\vdash Q`],
   [r`A\models B\not\vdash C`,r`A\vDash B\nvdash C`],
@@ -107,6 +109,6 @@ it("preserves Word boxes with extra lines or visible edges", () => {
 });
 
 it("keeps unsupported variants on the picture path",()=>{
- for(const value of [r`\not\alpha`, r`\not\inside`, r`\mathcal{a}`, r`\mathcal{X+Y}`, r`^2`])
+ for(const value of [r`\not\alpha`, r`\not\inside`, r`\mathcal{a}`, r`\mathcal{X+Y}`, r`^2`,r`\begin{array}{c|c}\frac{a}{b}&y\end{array}`,r`\begin{array}{cc|c}1&2\end{array}`])
    expect(latexToOmml(value)).toBeNull();
 });

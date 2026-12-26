@@ -83,4 +83,11 @@ def run_bullets(word,doc,fixture,mode):
     verify_bullets()
     assert doc.Undo() and doc.Content.Text=="\r" and doc.Redo()
     verify_bullets()
-    print("PASS: bullet and numbered lists with equations",mode)
+    old=doc.Content.Text
+    doc.Content.Select()
+    subprocess.run([*pane,"Nested","-Blocks"],check=True,timeout=60)
+    expected=old.replace("☐ Nested","☑ Edited").replace("☐ Task","☑ Task")
+    assert "☑ Edited" in expected and doc.Content.Text==expected,ascii(doc.Content.Text)
+    assert doc.Undo() and doc.Content.Text==old and doc.Redo() and doc.Content.Text==expected
+    verify_bullets()
+    print("PASS: native task levels, bullet and numbered lists with equations",mode)

@@ -122,14 +122,14 @@ do {
         if ($nodes | Where-Object {([string]$_.Current.Name).Contains($Expected)} | Select-Object -First 1) {
             if ($PartialDraft) {Press-Button (Find-Name "시험 부분 수정");return}
             if ($EditText -or $Mixed -or $Equation -or $Raster -or $Blocks -or $DeleteBlock) {
-                if ($DeleteBlock) {Write-Output ("Read ms: "+$readTimer.ElapsedMilliseconds)}
+                if ($DeleteBlock -or $Blocks) {Write-Output ("Read ms: "+$readTimer.ElapsedMilliseconds)}
                 $name=if ($DeleteBlock) {'시험 문단 삭제'} elseif ($Blocks) {'시험 보존 편집'} elseif ($Raster) {'시험 그림 출력'} elseif ($Equation) {'시험 수식 수정'} elseif ($Mixed) {'시험 혼합 수정'} else {'시험 본문 수정'}
                 Press-Button (Find-Name $name)
                 $apply=Find-Name '적용'
                 $applyTimer=[Diagnostics.Stopwatch]::StartNew()
                 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$apply.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
                 $until=[DateTime]::UtcNow.AddSeconds(12)
-                do {if (Find-Name '선택한 본문을 적용했습니다.') {if ($DeleteBlock) {Write-Output ('Apply ms: '+$applyTimer.ElapsedMilliseconds)};return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
+                do {if (Find-Name '선택한 본문을 적용했습니다.') {if ($DeleteBlock -or $Blocks) {Write-Output ('Apply ms: '+$applyTimer.ElapsedMilliseconds)};return}; Start-Sleep -Milliseconds 100} while ([DateTime]::UtcNow -lt $until)
                 throw ('Paragraph apply failed: '+(($root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '바뀌|일반 텍스트|변경한 내용|다시 읽|식별할 수|오류|실패|찾지|XML'}) -join ' '))
             }
             if ($Expected -in @('| Alpha','[1행 3열] Plain','[1행 1열] PlainAlpha')) {

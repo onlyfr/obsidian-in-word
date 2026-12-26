@@ -13,6 +13,7 @@ function output(path,content) {
 
 // ? on a key means omitted. A nullable array element is an explicit JSON null.
 const records={
+  EquationEdit:{start:"int",alt:"string",omml:"string"},
   BlockEdit:{first:"int",last:"int",text:"string","remove?":"bool"},
   CellEdit:{row:"int",column:"int",oldText:"string",text:"string","xml?":"string"},
   RunEdit:{text:"string",bold:"bool",italic:"bool",strike:"bool",code:"bool"},
@@ -21,7 +22,7 @@ const records={
     "noteRef?":"string","file?":"string","source?":"string","align?":"string","width?":"int","height?":"int"}
 };
 const plans={
-  restore:{},
+  restore:{},upgrade:{equations:"EquationEdit[]"},
   partial:{partial:"BlockEdit"},blocks:{blocks:"BlockEdit[]"},mixed:{pieces:"string?[]"},
   cells:{cells:"CellEdit[]"},runs:{paragraphs:"RunEdit[][]",body:"string",code:"string","caret?":"int",unchanged:"bool"},
   rich:{fonts:"RenderFonts",html:"string",objects:"RenderItem[]",sidecar:"string",unchanged:"bool"}

@@ -1,4 +1,4 @@
-import {ommlToLatex} from "../convert/math";
+import {latexToOmml,ommlToLatex} from "../convert/math";
 import {MemorySidecar,sidecarFromXml} from "../convert/sidecar";
 import {inlineToRuns,findTableBlocks,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
 import {parseMathImgAlt} from "../convert/math-marker";
@@ -29,6 +29,20 @@ function parseSidecars(parts:string[]) {
   const sidecar = new MemorySidecar();
   for (const xml of parts) sidecarFromXml(xml,sidecar);
   return sidecar;
+}
+
+export function upgradePictures(objects:NativeObject[],parts:string[]) {
+  const sidecar=parseSidecars(parts);
+  const edits=[];
+  for(const {start,end,alt} of objects) {
+    if(!alt || end!==start+1 || !parseMathImgAlt(alt)) continue;
+    let source:string;
+    try { source=readNativePicture(alt,sidecar); } catch { continue; }
+    const [{latex,display}]=findMath(source);
+    const xml=latexToOmml(latex,display);
+    if(xml) edits.push({start,alt,omml:xml});
+  }
+  return edits.sort((a,b)=>a.start-b.start);
 }
 
 // Each preview in a selection shares the same image metadata. Never share across documents.
@@ -128,7 +142,18 @@ export function protectedPreview(kind:string,index:number,text:string) {
   return !value ? label : label+" "+(value.length>160 ? value.slice(0,159)+"…" : value);
 }
 
-export function nativeBlockChanges(blocks:{kind:string|null;text:string;prefix?:string|null}[],original:string,draft:string) {
+type WordBlock={kind:string|null;text:string;prefix?:string|null};
+function taskPrefix(block:WordBlock) {
+  if(!/^[☐☑] \S/.test(block.text) || (block.prefix && !/^ *- $/.test(block.prefix))) return;
+  return block.prefix || "- ";
+}
+export function blockMarkdown(block:WordBlock) {
+  const value=(block.text??"").replace(/\r$/,"");
+  const task=taskPrefix(block);
+  return task ? task+(value[0]==="☐"?"[ ]":"[x]")+value.slice(1) : (block.prefix??"")+value;
+}
+
+export function nativeBlockChanges(blocks:WordBlock[],original:string,draft:string) {
   const previous=original.split("\n\n"), next=draft.split("\n\n");
   const changes:{first:number;last:number;text:string;remove?:true}[]=[];
   // Index only protected lines. A duplicate anywhere in the draft makes the anchor ambiguous.
@@ -146,13 +171,18 @@ export function nativeBlockChanges(blocks:{kind:string|null;text:string;prefix?:
     if(end<from) throw new Error("Word 원본 표식과 순서를 유지하세요.");
     const old=previous.slice(first,i), fresh=next.slice(from,end);
     // Native list labels are presentation only. Never write them into the run.
-    const hasList=blocks.slice(first,i).some(b=>b.prefix);
+    const hasList=blocks.slice(first,i).some(b=>b.prefix || taskPrefix(b));
     if(hasList && old.length!==fresh.length) throw new Error("목록이 포함된 구간은 항목 수를 유지하세요.");
     if(old.length===fresh.length) {
       for(let j=0;j<old.length;j++) {
         if(old[j]===fresh[j])continue;
-        const prefix=blocks[first+j].prefix??"";
-        const text=fresh[j].slice(prefix.length);
+        const block=blocks[first+j], task=taskPrefix(block);
+        const prefix=task??block.prefix??"";
+        let text=fresh[j].slice(prefix.length);
+        if(task) {
+          if(!/^\[[ xX]\] \S/.test(text)) throw new Error("할 일 표시 [ ] 또는 [x]를 유지하세요.");
+          text=(text[1]===" "?"☐":"☑")+text.slice(3);
+        }
         if(prefix && (!fresh[j].startsWith(prefix) || !text.trim() || text.includes("\t")))
           throw new Error("목록 번호와 글머리표를 유지하고 항목 내용만 수정하세요.");
         if(/[\x00-\x08\x0a-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
