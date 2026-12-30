@@ -11,7 +11,7 @@ namespace ObsidianInWord.NativePane
         private void ReadSelection(CoreWebView2 core)
         {
             if (core.Source != EditorUrl) return;
-            object result;
+            string message;
             try
             {
                 dynamic window = OwnerWindow;
@@ -68,8 +68,9 @@ namespace ObsidianInWord.NativePane
                 if(!wholeTable && System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:^|\r)[☐☑] "))
                     blockMode=true;
                 blockMode |= hasBreaks;
+                var paragraphTexts=new Dictionary<int,string>();
                 bool mapped=blockMode && ReadBlocks((object)doc,(object)range,selectionStart,selectionEnd,
-                    snapshot,text,special,hasBreaks,hasLists,shapePositions,boundaries,tableEnds);
+                    snapshot,text,special,hasBreaks,hasLists,shapePositions,boundaries,tableEnds,paragraphTexts);
                 string pictureAlt = null;
                 if (!wholeTable && !blockMode && range.InlineShapes.Count == 1)
                 {
@@ -108,7 +109,7 @@ namespace ObsidianInWord.NativePane
                         sidecars.Add(payload);
                     }
                 }
-                var blockData=blockMode ? DescribeBlocks((object)doc,objects,mapped,text,selectionStart) : null;
+                var blockData=blockMode ? DescribeBlocks((object)doc,objects,mapped,text,selectionStart,paragraphTexts) : null;
                 ReadText((object)doc,objects,blockMode,selectionStart,selectionEnd);
                 textSelection = !wholeTable && (pictureAlt==null || pictureAlt.StartsWith("owb:math:"));
                 caretPosition=caret;
@@ -124,7 +125,17 @@ namespace ObsidianInWord.NativePane
                 partial.Visible=blocks!=null;
                 apply.Enabled=true;
                 appliedXml=null;
-                result = new {tracking=(bool)doc.TrackRevisions,documentName=(string)doc.Name,caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(doc),blockData,kind="selection", text, xml=blockMode ? null : xml, wholeTable, readId, pictureAlt, objects, sidecars, start=(int)range.Start};
+                // Block previews already carry the text and their own object ranges.
+                // Serialize inside the read guard so an oversized message invalidates the snapshot.
+                var result = new {
+                    tracking=(bool)doc.TrackRevisions,documentName=(string)doc.Name,
+                    caretOffset=caret<0 ? -1 : caret-selectionStart,draftKey=DraftKey(doc),
+                    blockData,kind="selection",text=blockMode ? null : text,xml=blockMode ? null : xml,
+                    wholeTable,readId,pictureAlt,objects=blockMode ? null : objects,sidecars,start=selectionStart
+                };
+                var serializer=new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=24000000};
+                try { message=serializer.Serialize(result); }
+                catch(InvalidOperationException) { throw new InvalidOperationException("선택 영역의 데이터가 너무 큽니다."); }
             }
             catch (Exception error)
             {
@@ -138,9 +149,9 @@ namespace ObsidianInWord.NativePane
                 originalXml=null;
                 apply.Enabled=true;
                 partial.Visible=false;
-                result=new {kind="read-error", message=error.Message};
+                message=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {kind="read-error",message=error.Message});
             }
-            core.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=24000000}.Serialize(result));
+            core.PostWebMessageAsJson(message);
         }
 
         private static bool ReadTable(dynamic range,int selectionStart,int selectionEnd,Dictionary<int,int> tableEnds)
@@ -169,7 +180,7 @@ namespace ObsidianInWord.NativePane
 
         private bool ReadBlocks(dynamic doc,dynamic range,int selectionStart,int selectionEnd,
             string snapshot,string text,bool special,bool hasBreaks,bool hasLists,SortedSet<int> shapePositions,
-            List<Tuple<int,int,string>> boundaries,Dictionary<int,int> tableEnds)
+            List<Tuple<int,int,string>> boundaries,Dictionary<int,int> tableEnds,Dictionary<int,string> paragraphTexts)
         {
             var spans=new System.Collections.Generic.List<Tuple<int,int,string>>();
             var snapshots=new List<string>();
@@ -179,8 +190,9 @@ namespace ObsidianInWord.NativePane
             var root=XElement.Parse(snapshot,LoadOptions.PreserveWhitespace);
             var flat=root.Elements().All(e=>e.Name==WordNs+"p" || e.Name==WordNs+"sectPr")
                 ? root.Elements(WordNs+"p").ToArray() : Array.Empty<XElement>();
-            bool mapped=!hasBreaks && !hasLists && shapePositions.Count==0 && range.Fields.Count==0 &&
-                range.InlineShapes.Count==0 && range.OMaths.Count==0 && range.Tables.Count==0 &&
+            bool hasPictures=range.InlineShapes.Count!=0, hasMath=range.OMaths.Count!=0, hasFields=range.Fields.Count!=0;
+            bool mapped=!hasBreaks && !hasLists && shapePositions.Count==0 && !hasFields &&
+                !hasPictures && !hasMath && tableEnds.Count==0 &&
                 CanMapText(flat,text,selectionEnd-selectionStart);
             bool tracking=doc.TrackRevisions;
             // Indexing all paragraphs pays off on large full reads by avoiding per-paragraph WordOpenXML calls.
@@ -189,8 +201,8 @@ namespace ObsidianInWord.NativePane
                 selectionEnd==doc.Content.End && root.Elements().Take(snapshotThreshold).Count()==snapshotThreshold
                 ? PlainSnapshots(root,tracking) : null;
             int ordinal=0;
-            bool hasPictures=range.InlineShapes.Count!=0, hasMath=range.OMaths.Count!=0, hasFields=range.Fields.Count!=0;
             int boundaryIndex=0, coveredUntil=-1;
+
             // Join only when a scope crosses the break, never just for adjacency.
             bool Preserve(int left,int right,string fallback)
             {
@@ -266,7 +278,10 @@ namespace ObsidianInWord.NativePane
                     kind="구역·단·페이지 나누기";
                 if(kind==null && hasObjects)
                     kind="개체 문단";
-                if(kind==null) editable.Add(at,(object)p);
+                if(kind==null) {
+                    editable.Add(at,(object)p);
+                    paragraphTexts.Add(at,paragraphText);
+                }
                 snapshots.Add(kind==null ? markup : null);
                 spans.Add(Tuple.Create(at,end,kind));at=end;
             }
@@ -280,7 +295,7 @@ namespace ObsidianInWord.NativePane
             return mapped;
         }
 
-        private object[] DescribeBlocks(dynamic doc,List<object> objects,bool mapped,string text,int selectionStart)
+        private object[] DescribeBlocks(dynamic doc,List<object> objects,bool mapped,string text,int selectionStart,Dictionary<int,string> paragraphTexts)
         {
             var descriptions=new List<object>();
             var ordered=objects.Cast<dynamic>().OrderBy(o=>(int)o.start).ToArray();
@@ -295,7 +310,11 @@ namespace ObsidianInWord.NativePane
                     descriptions.Add(new {kind=block.Item3,text=text.Substring(block.Item1-selectionStart,block.Item2-block.Item1),start=block.Item1});
                     continue;
                 }
-                dynamic part=trackedParagraphs[index] ?? (object)doc.Range(block.Item1,block.Item2);
+                if(paragraphTexts.TryGetValue(block.Item1,out var paragraphText)) {
+                    descriptions.Add(new {kind=block.Item3,prefix=listPrefixes[index],text=paragraphText,start=block.Item1});
+                    continue;
+                }
+                dynamic part=doc.Range(block.Item1,block.Item2);
                 bool preview=block.Item3=="개체 문단" && first<next && part.Fields.Count==0;
                 descriptions.Add(new {kind=block.Item3,prefix=listPrefixes[index],text=(string)part.Text,start=block.Item1,
                     xml=preview ? XDocument.Parse((string)part.WordOpenXML)

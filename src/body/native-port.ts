@@ -1,6 +1,6 @@
 import {latexToOmml,ommlToLatex} from "../convert/math";
 import {MemorySidecar,sidecarFromXml} from "../convert/sidecar";
-import {inlineToRuns,findTableBlocks,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
+import {inlineRuns,inlineToRuns,findTableBlocks,tableTextCopy,modelToLines,tableId,tableMarker,MAX_ROWS,MAX_COLS,MAX_CELL} from "../convert/tables";
 import {parseMathImgAlt} from "../convert/math-marker";
 import {findMath,wrapPackage} from "../convert/equations";
 import {inlineBodyCodec} from "./inline-codec";
@@ -8,10 +8,10 @@ import {inlineBodyCodec} from "./inline-codec";
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const escape = (s: string) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 
-export function readNativePicture(alt:string, sidecar?:MemorySidecar):string {
+function pictureSource(alt:string, sidecar:MemorySidecar) {
   const marker = parseMathImgAlt(alt);
   if (!marker) throw new Error("일반 그림은 Word 원본으로 유지합니다.");
-  const entry = sidecar?.get(marker.id);
+  const entry = sidecar.get(marker.id);
   if (entry && (entry.kind !== "mathimg" || !!entry.display !== marker.display)) throw new Error("수식 그림의 원본 정보가 일치하지 않습니다.");
   const latex = entry?.latex ?? marker.latex;
   if (!latex) throw new Error("그림 설명에 전체 수식이 없어 원본을 유지합니다.");
@@ -19,27 +19,31 @@ export function readNativePicture(alt:string, sidecar?:MemorySidecar):string {
   const spans = findMath(markdown);
   if (spans.length !== 1 || spans[0].latex !== latex || spans[0].display !== marker.display)
     throw new Error("그림 설명에서 수식을 복원할 수 없습니다.");
-  return markdown;
+  return {markdown,latex,display:marker.display};
 }
 
 interface NativeObject {start:number;end:number;math?:boolean;alt?:string}
 
 interface ObjectSelection {xml:string;text:string;start:number;pictureAlt?:string;objects:NativeObject[]}
-function parseSidecars(parts:string[]) {
+export function parseSidecars(parts:string[]) {
   const sidecar = new MemorySidecar();
   for (const xml of parts) sidecarFromXml(xml,sidecar);
   return sidecar;
 }
 
-export function upgradePictures(objects:NativeObject[],parts:string[]) {
-  const sidecar=parseSidecars(parts);
+export function upgradePictures(objects:NativeObject[],sidecar:MemorySidecar) {
   const edits=[];
+  // A repeated picture can have a distinct Word range. Reuse only its conversion.
+  const cache=new Map<string,string|null>();
   for(const {start,end,alt} of objects) {
-    if(!alt || end!==start+1 || !parseMathImgAlt(alt)) continue;
-    let source:string;
-    try { source=readNativePicture(alt,sidecar); } catch { continue; }
-    const [{latex,display}]=findMath(source);
-    const xml=latexToOmml(latex,display);
+    if(!alt?.startsWith("owb:math:") || end!==start+1) continue;
+    let xml=cache.get(alt);
+    if(xml===undefined) {
+      let source;
+      try { source=pictureSource(alt,sidecar); } catch { continue; }
+      xml=latexToOmml(source.latex,source.display);
+      cache.set(alt,xml);
+    }
     if(xml) edits.push({start,alt,omml:xml});
   }
   return edits.sort((a,b)=>a.start-b.start);
@@ -62,7 +66,7 @@ export function previewReader(parts:string[],codeFont:string) {
 export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|MemorySidecar}, preserved?: string[],codeFont="Consolas") {
   const sidecar=Array.isArray(data.sidecars) ? parseSidecars(data.sidecars) : data.sidecars;
   const attachment=(alt:string)=>/^owb:attachment:(!\[\[[^\]\r\n]+\]\])$/.exec(alt)?.[1];
-  if (typeof data.pictureAlt === "string") return attachment(data.pictureAlt) ?? readNativePicture(data.pictureAlt,sidecar);
+  if (typeof data.pictureAlt === "string") return attachment(data.pictureAlt) ?? pictureSource(data.pictureAlt,sidecar).markdown;
   const doc = new DOMParser().parseFromString(data.xml,"application/xml");
   const body = doc.getElementsByTagNameNS(W,"body")[0];
   const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
@@ -91,7 +95,7 @@ export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|Memo
       const run = doc.createElementNS(W,"w:r");run.append(token);node.replaceWith(run);
     } else {
       // This pane reads mixed paragraphs without a write path. Keep ordinary pictures in Word.
-      replacements[i] = attachment(obj.alt ?? "") ?? (parseMathImgAlt(obj.alt ?? "") ? readNativePicture(obj.alt ?? "",sidecar) : "[그림 · Word 원본 유지]");
+      replacements[i] = attachment(obj.alt ?? "") ?? (parseMathImgAlt(obj.alt ?? "") ? pictureSource(obj.alt ?? "",sidecar).markdown : "[그림 · Word 원본 유지]");
       node.replaceWith(token);
     }
     segments.push(data.text.slice(to,right),marker);
@@ -373,8 +377,7 @@ export function nativeCellChange(original:string,draft:string) {
       if (text.length > MAX_CELL) throw invalid();
       const rendered = (md:string) => {
         if (!md) return "";
-        const html = inlineBodyCodec.html(md);
-        const paragraph = new DOMParser().parseFromString(html,"text/html").body;
+        const paragraph = inlineBodyCodec.parse(md);
         if (paragraph.querySelector("br") || Array.from(paragraph.querySelectorAll("a")).some(link => !/^(https?:|mailto:)/i.test(link.getAttribute("href") ?? ""))) throw invalid();
         return paragraph.firstElementChild?.textContent ?? "";
       };
@@ -462,24 +465,19 @@ function parseNativeParagraphs(xml:string|Document, codeFont="Consolas") {
   return {body,paragraphs};
 }
 
-export function nativeParagraph(markdown: string): string {
+function paragraphRuns(markdown:string) {
   if (/[\0\t\v\f]/.test(markdown)) throw new Error("네이티브 문단 전환에는 탭/제어 문자를 사용할 수 없습니다");
-  const html = inlineBodyCodec.html(markdown);
-  if (new DOMParser().parseFromString(html,"text/html").querySelector("a,br")) throw new Error("네이티브 단계에서는 링크·줄바꿈을 아직 편집하지 않습니다");
-  return wrapPackage(`<w:p>${inlineToRuns(markdown,"",false,{htmlBreaks:false})}</w:p>`);
+  if (inlineBodyCodec.parse(markdown).querySelector("a,br")) throw new Error("네이티브 단계에서는 링크·줄바꿈을 아직 편집하지 않습니다");
+  return inlineRuns(markdown).map(({href,breakLine,...run})=>{
+    if(href || breakLine) throw new Error("네이티브 단계에서는 링크·줄바꿈을 아직 편집하지 않습니다");
+    return run;
+  });
 }
 /** Render an edited selection of ordinary paragraphs, keeping paragraph boundaries explicit. */
 export function nativeTextEdit(markdown:string) {
   if (markdown.length > 200_000) throw new Error("선택 영역이 너무 큽니다.");
   return markdown.split(/\n\n/).map(line => {
     if (!line || line === "<!-- word:blank -->") return [];
-    const xml = new DOMParser().parseFromString(nativeParagraph(line),"application/xml");
-    return Array.from(xml.getElementsByTagNameNS(W,"r"),r => ({
-      text:r.getElementsByTagNameNS(W,"t")[0]?.textContent ?? "",
-      bold:!!r.getElementsByTagNameNS(W,"b").length,
-      italic:!!r.getElementsByTagNameNS(W,"i").length,
-      strike:!!r.getElementsByTagNameNS(W,"strike").length,
-      code:!!r.getElementsByTagNameNS(W,"rFonts").length
-    }));
+    return paragraphRuns(line);
   });
 }

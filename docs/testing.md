@@ -28,10 +28,11 @@ python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --restore-sections
 ```
 
-기본 검사는 문단 서식, 수식과 그림, 병합·중첩 표, 외부 수정 충돌, 실행 취소·다시 실행 및 저장 후 재열기를 확인합니다. 개별 검사는 아래 옵션을 한 번에 하나씩 붙여 실행합니다.
+기본 검사는 문단 서식, 수식과 그림, 병합·중첩 표, 외부 수정 충돌, 실행 취소·다시 실행 및 저장 후 재열기를 확인합니다. 개별 검사는 아래 옵션을 한 번에 하나씩 붙여 실행합니다. `--help`로 목록을 확인할 수 있으며 알 수 없는 옵션은 Word를 열기 전에 거부합니다.
 
 | 검사 대상 | 옵션 | 구현 |
 | --- | --- | --- |
+| 초안 저장 직후 전환·다른 창의 수정 충돌과 취소 (오프라인) | `--drafts` | [check.py](../scripts/native-pane/check.py) |
 | 다단계 목록·체크 상태, 그림 수식 재변환, 고해상도 그림·메모·여러 표와 변경 추적 | `--advanced`, `--upgrade`, `--compound` | [advanced.py](../scripts/native-pane/advanced.py) |
 | 전체 삭제 후 원본 복원 | `--restore`, `--restore-sections`, `--restore-rollback` | [restore.py](../scripts/native-pane/restore.py) |
 | 목록·책갈피·추적·보호 개체 | `--lists`, `--complex-scopes`, `--dense`, `--embeds`, `--boundaries`, `--protected` | [scope_checks.py](../scripts/native-pane/scope_checks.py) |
@@ -62,6 +63,7 @@ ZIP을 검사할 때는 `$env:OIW_NATIVE_PACKAGE`에 압축을 푼 `register.ps1
 ## 성능 측정
 
 - `node scripts/bench/preflight.mjs`로 20만 자 입력의 사전 검사와 HTML 변환을 측정합니다.
+- `node scripts/bench/native-edits.mjs`로 문단 150개와 수식 그림 2,000개의 편집 계획 생성 시간을 측정합니다. Word가 실제 문서에 쓰는 시간은 제외합니다.
 - `node scripts/bench/native-blocks.mjs`로 보호 개체 사이의 문단 변경 계산을 측정합니다.
 - `pwsh -NoProfile -File scripts/bench/equation-batch.ps1`로 반복 수식의 XML 조립과 미디어 중복을 검사합니다.
 - 위 측정에는 Word 삽입이 포함되지 않습니다. 실제 Word에서는 `--dense`로 같은 선택을 세 번 읽습니다. 작업창 응답 대기 시간이 포함되므로 독립 측정과 구분합니다.

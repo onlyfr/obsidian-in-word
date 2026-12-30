@@ -1,4 +1,5 @@
 """Temporarily register the native prototype in HKCU for an owned, blank desktop Word instance."""
+import argparse
 from contextlib import ExitStack
 from pathlib import Path
 import os
@@ -7,13 +8,35 @@ from urllib.parse import quote
 import subprocess
 import shutil
 import tempfile
-import sys
 import winreg
 
 import win32com.client
 import win32api
 import win32event
 import win32process
+
+# A splatted PowerShell string becomes individual characters. Never silently
+# run the default suite when a scenario name was split or misspelled.
+scenarios = {
+    "--actions", "--advanced", "--alignment", "--boundaries", "--bullets",
+    "--complex-scopes", "--compound", "--conversion-edges", "--dense", "--drafts",
+    "--embeds", "--hybrid-edit", "--lists", "--long", "--many-math", "--md-stress",
+    "--mixed-math-font", "--note-formats", "--notes", "--omml-syntax", "--plugins",
+    "--preflight", "--protected", "--public", "--quantum", "--repeat-style",
+    "--restore-rollback", "--restore-sections", "--restore", "--stress", "--styles",
+    "--upgrade", "--vault",
+}
+parser=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
+group=parser.add_mutually_exclusive_group()
+for scenario in sorted(scenarios):
+    if scenario in ("--vault","--public"):
+        group.add_argument(scenario,metavar="PATH")
+    else:
+        group.add_argument(scenario,action="store_true")
+parser.add_argument("--images",action="store_true")
+options=parser.parse_args()
+if options.images and not (options.quantum or options.bullets or options.alignment):
+    parser.error("--images requires --quantum, --bullets or --alignment")
 
 repo = Path(__file__).resolve().parents[2]
 dll = Path(os.environ.get("OIW_NATIVE_PACKAGE",repo / "native/word-addin/bin/Release/net48")) / "ObsidianInWord.NativePane.dll"
@@ -25,7 +48,8 @@ for process in ("WINWORD.EXE", "ObsidianInWord.exe"):
 with ExitStack() as cleanup:
     profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
     os.environ["WEBVIEW2_USER_DATA_FOLDER"]=str(profile)
-    plugin_test = "--plugins" in sys.argv
+    drafts_only = options.drafts
+    plugin_test = drafts_only or options.plugins
     if plugin_test:
         # Only the disposable package receives the test entry point. The release bundle stays untouched.
         fixture = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
@@ -110,18 +134,38 @@ with ExitStack() as cleanup:
         await waitFor(()=>view.state.doc.toString()==="original" && document.getElementById("status").textContent.includes("완료"));
         view.dispatch({changes:{from:0,to:8,insert:"draft A"},selection:{anchor:3}});
         await waitFor(()=>Object.keys(localStorage).some(k=>k.startsWith("oiw:draft:test-a:")));
+        // Switch selections immediately, without waiting for the next debounce.
+        view.dispatch({changes:{from:7,insert:"!"},selection:{anchor:3}});
         readDraft("test-b");
         await waitFor(()=>document.getElementById("inline-confirm-yes"));
         document.getElementById("inline-confirm-yes").click();
         await waitFor(()=>view.state.doc.toString()==="original" && document.getElementById("status").textContent.includes("완료"));
         document.getElementById("open-drafts").click();
         const fields=document.querySelectorAll("#draft-list textarea");
-        must(fields.length===2 && fields[0].value==="original" && fields[1].value==="draft A","compare other document draft");
+        must(fields.length===2 && fields[0].value==="original" && fields[1].value==="draft A!","compare other document draft");
         document.getElementById("draft-dialog").close();
         readDraft("test-a");
         await waitFor(()=>document.getElementById("inline-confirm-yes"));
         document.getElementById("inline-confirm-yes").click();
-        await waitFor(()=>view.state.doc.toString()==="draft A" && view.state.selection.main.head===3);
+        await waitFor(()=>view.state.doc.toString()==="draft A!" && view.state.selection.main.head===3);
+        """
+        if drafts_only:
+            # Exercise a competing writer without loading any community bundle.
+            script+="""
+            const key=Object.keys(localStorage).find(k=>k.startsWith("oiw:draft:test-a:"));
+            const external=JSON.stringify({...JSON.parse(localStorage.getItem(key)),text:"other window"});
+            localStorage.setItem(key,external);
+            readDraft("test-b");
+            await waitFor(()=>document.getElementById("inline-confirm-yes"));
+            document.getElementById("inline-confirm-yes").click();
+            await waitFor(()=>document.getElementById("inline-confirm-no"));
+            document.getElementById("inline-confirm-no").click();
+            await waitFor(()=>document.getElementById("status").textContent.includes("취소"));
+            must(view.state.doc.toString()==="draft A!" && localStorage.getItem(key)===external,"concurrent draft overwritten");
+            document.getElementById("status").textContent="Native plugin PASS drafts";
+            } catch(e) {document.getElementById("status").textContent="Native plugin FAIL "+e.message;}"""
+        else:
+            script+="""
         const result=await (async()=>{""" + case + """})();
         const extra=await (async()=>{""" + transform + """})();
         document.querySelector('#status').textContent='Native plugin PASS '+result.version+' / '+extra.version;
@@ -158,10 +202,10 @@ with ExitStack() as cleanup:
             v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
           };
         }""",encoding="utf-8")
-        if "--conversion-edges" in sys.argv:
+        if options.conversion_edges:
             from conversion_edges import prepare
             prepare(editor)
-        if "--upgrade" in sys.argv:
+        if options.upgrade:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.querySelector('#math-output').value="images";
@@ -172,10 +216,10 @@ with ExitStack() as cleanup:
             },100);
             document.querySelector('#status').textContent="Long input ready";
             """,encoding="utf8")
-        if "--quantum" in sys.argv:
+        if options.quantum:
             from quantum import prepare
-            prepare(editor, "--images" in sys.argv)
-        if "--omml-syntax" in sys.argv:
+            prepare(editor, options.images)
+        if options.omml_syntax:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.getElementById("math-output").value="hybrid";
@@ -194,7 +238,7 @@ with ExitStack() as cleanup:
               document.getElementById("status").textContent="Long input ready";
             }
             """,encoding="utf8")
-        if "--hybrid-edit" in sys.argv:
+        if options.hybrid_edit:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.getElementById("math-output").value="hybrid";
@@ -217,7 +261,7 @@ with ExitStack() as cleanup:
             }
             document.getElementById("status").textContent="Long input ready";
             """.replace("REPEATED_EDIT",json.dumps(bool(os.getenv("OIW_EDIT_DUPLICATES")))),encoding="utf8")
-        if "--preflight" in sys.argv:
+        if options.preflight:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             const source="Review\n![[absent-image-oiw.png]]\n$broken\n![[Slides.pdf]]\n[^lost]";
@@ -245,7 +289,7 @@ with ExitStack() as cleanup:
             },50);
             status.textContent="Review ready";
             """,encoding="utf8")
-        if "--repeat-style" in sys.argv:
+        if options.repeat_style:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             const button=document.createElement('button');
@@ -257,15 +301,15 @@ with ExitStack() as cleanup:
               view.dispatch({changes:{from:0,to:old.length,insert:text}});
             };
             """,encoding="utf8")
-        if "--note-formats" in sys.argv:
+        if options.note_formats:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             const source="---\ntitle: HiddenTitle\n---\nStart #연구/노트 %%Secret $x$%%visible^[Foot text]\n\n---\n\n[[강의#개요|Jump]]\n\nGapA\n\n\nGapB\n\n> [!note]- Closed\n> HiddenBody\n\nOutside\n\n> [!tip]+ Open\n> VisibleBody\n\n==***Strong*** $a$ Tail==\n\n- List\n  - Nested $b$\n    more\n\n    ~~~txt\n    #code %%literal%%\n    ~~~\n\n- Visual\n  - Photo ![[sample.png|30]]\n\nFinal";
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById("status").textContent="Long input ready";
             """,encoding="utf8")
-        if "--bullets" in sys.argv:
-            mode="images" if "--images" in sys.argv else "hybrid"
+        if options.bullets:
+            mode="images" if options.images else "hybrid"
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.getElementById("math-output").value="MODE";
@@ -281,8 +325,8 @@ with ExitStack() as cleanup:
             };
             document.body.prepend(edit);
             """.replace("MODE",mode),encoding="utf8")
-        if "--alignment" in sys.argv:
-            mode="images" if "--images" in sys.argv else "hybrid"
+        if options.alignment:
+            mode="images" if options.images else "hybrid"
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             document.getElementById("math-output").value="MODE";
@@ -291,7 +335,7 @@ with ExitStack() as cleanup:
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById("status").textContent="Long input ready";
             """.replace("MODE",mode).replace("PROFILE",os.getenv("OIW_PROFILE","manual")),encoding="utf8")
-        if "--styles" in sys.argv:
+        if options.styles:
             (editor/"fixture-edit.mjs").write_text(r"""
             const timer=setInterval(()=>{
               const inline=document.getElementById("code-font"),block=document.getElementById("body-font");
@@ -322,7 +366,7 @@ with ExitStack() as cleanup:
               document.getElementById("status").textContent="Long input ready";
             },50);
             """.replace("SIZE_PT",os.getenv("OIW_SIZE","11")).replace("STYLE_MODE",os.getenv("OIW_STYLE","dedicated")),encoding="utf8")
-        if "--actions" in sys.argv:
+        if options.actions:
             (editor/"fixture-edit.mjs").write_text("""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             view.dispatch({changes:{from:0,insert:"**ActionCheck**"}});
@@ -332,12 +376,12 @@ with ExitStack() as cleanup:
             document.body.prepend(edit);
             document.getElementById("status").textContent="Long input ready";
             """,encoding="utf8")
-        if "--vault" in sys.argv:
+        if options.vault:
             from vault_notes import prepare_note
-            note = prepare_note(Path(sys.argv[sys.argv.index("--vault")+1]),editor)
+            note = prepare_note(Path(options.vault),editor)
             images=note["folder"]
-        if any(flag in sys.argv for flag in ("--notes","--note-formats","--many-math","--vault")):
-            if "--vault" not in sys.argv:
+        if options.notes or options.note_formats or options.many_math or options.vault:
+            if not options.vault:
                 images=fixture/"images"
                 images.mkdir()
                 shutil.copyfile(repo/"scripts/native-pane/fixtures/icon32.png",images/"sample.png")
@@ -347,14 +391,14 @@ with ExitStack() as cleanup:
             if config.exists(): cleanup.callback(config.write_bytes,config.read_bytes())
             else: cleanup.callback(config.unlink,missing_ok=True)
             config.write_text(str(images),encoding="utf8")
-        if "--notes" in sys.argv:
+        if options.notes:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             const source='<u>Under</u> <font color="#245bdb">Blue</font> <mark style="background:#b1ffff">Mark</mark><br>Tail\n\n![[sample.png|2024 회로도|center|80]]\nAfterPicture\n\n| A | B |\n| --- | --- |\n| ![[sample.png\\|1번 그림\\|40]] | ok |\n\nMath $x^2$ end';
             view.dispatch({changes:{from:0,insert:source}});
             document.getElementById('status').textContent='Long input ready';
             """,encoding="utf8")
-        if "--many-math" in sys.argv:
+        if options.many_math:
             count=int(os.getenv("OIW_COUNT","400"))
             interval=int(os.getenv("OIW_FALLBACK_INTERVAL","0"))
             mode=os.getenv("OIW_MODE","hybrid")
@@ -397,7 +441,7 @@ with ExitStack() as cleanup:
                .replace("REPEAT_EQUATIONS",json.dumps(bool(os.getenv("OIW_REPEAT"))))
                .replace("COUNT",str(count))
                .replace("MODE",mode),encoding="utf8")
-        if "--long" in sys.argv:
+        if options.long:
             (editor/"fixture-edit.mjs").write_text(r"""
             const view=document.querySelector('.cm-content').cmTile.root.view;
             const start='# Start\n\n$x^2$\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n~~~txt\n# literal $z$\n~~~\n\n';
@@ -418,15 +462,15 @@ with ExitStack() as cleanup:
             view.dispatch({changes:{from:200000,to:200001}});
             document.getElementById('status').textContent='Long input ready';
             """,encoding="utf8")
-    if "--stress" in sys.argv or "--md-stress" in sys.argv:
-        script = "md-stress.mjs" if "--md-stress" in sys.argv else "stress.mjs"
+    if options.stress or options.md_stress:
+        script = "md-stress.mjs" if options.md_stress else "stress.mjs"
         shutil.copyfile(Path(__file__).with_name(script),editor/"fixture-edit.mjs")
-    if "--restore-rollback" in sys.argv:
+    if options.restore_rollback:
         from restore import build_rollback_fixture
         build_rollback_fixture(repo,fixture,dll)
-    if "--public" in sys.argv:
+    if options.public:
         from public_docs import prepare
-        sample = prepare(Path(sys.argv[sys.argv.index("--public")+1]), fixture, editor)
+        sample = prepare(Path(options.public), fixture, editor)
     register = ["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(dll.parent / "register.ps1")]
     # The fixture may only register a fresh copy, never uninstall an existing user's add-in.
     for key_name in (r"Software\Classes\ObsidianInWord.NativePane",r"Software\Classes\ObsidianInWord.NativeEditorControl",
@@ -477,107 +521,107 @@ with ExitStack() as cleanup:
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         process_handle = win32api.OpenProcess(0x00100000,False,pid)  # SYNCHRONIZE
         cleanup.callback(process_handle.Close)
-        if "--conversion-edges" in sys.argv:
+        if options.conversion_edges:
             from conversion_edges import exercise
             exercise(word,doc,fixture)
             raise SystemExit(0)
-        if "--quantum" in sys.argv:
+        if options.quantum:
             from quantum import exercise
-            exercise(word,doc,fixture,"--images" in sys.argv)
+            exercise(word,doc,fixture,options.images)
             raise SystemExit(0)
-        if "--vault" in sys.argv:
+        if options.vault:
             from vault_notes import run_note
             run_note(word, doc, note, fixture)
             raise SystemExit(0)
-        if "--public" in sys.argv:
+        if options.public:
             from public_docs import exercise
             exercise(word, sample)
             raise SystemExit(0)
-        if "--stress" in sys.argv or "--md-stress" in sys.argv:
+        if options.stress or options.md_stress:
             from stress import run_stress
-            run_stress(word,doc,fixture,repo,edit_md="--md-stress" in sys.argv)
+            run_stress(word,doc,fixture,repo,edit_md=options.md_stress)
             raise SystemExit(0)
-        if {"--restore","--restore-sections","--restore-rollback"}.intersection(sys.argv):
+        if options.restore or options.restore_sections or options.restore_rollback:
             from restore import run_restore
-            run_restore(word,doc,fixture,"--restore-sections" in sys.argv,"--restore-rollback" in sys.argv)
+            run_restore(word,doc,fixture,options.restore_sections,options.restore_rollback)
             raise SystemExit(0)
-        if "--complex-scopes" in sys.argv:
+        if options.complex_scopes:
             from scope_checks import run_complex_scopes
             run_complex_scopes(word,doc,fixture)
             raise SystemExit(0)
-        if "--advanced" in sys.argv or "--upgrade" in sys.argv or "--compound" in sys.argv:
+        if options.advanced or options.upgrade or options.compound:
             from advanced import exercise
-            exercise(word,doc,fixture,"--upgrade" in sys.argv,"--compound" in sys.argv)
+            exercise(word,doc,fixture,options.upgrade,options.compound)
             raise SystemExit(0)
-        if "--lists" in sys.argv:
+        if options.lists:
             from scope_checks import run_lists
             run_lists(word,doc,fixture)
             raise SystemExit(0)
-        if "--dense" in sys.argv:
+        if options.dense:
             from scope_checks import run_dense
             run_dense(word,doc,fixture)
             raise SystemExit(0)
-        if "--embeds" in sys.argv:
+        if options.embeds:
             from scope_checks import run_embeds
             run_embeds(word,doc,fixture)
             raise SystemExit(0)
-        if "--boundaries" in sys.argv:
+        if options.boundaries:
             from scope_checks import run_boundaries
             run_boundaries(word,doc,fixture)
             raise SystemExit(0)
-        if "--protected" in sys.argv:
+        if options.protected:
             from scope_checks import run_protected
             run_protected(word,doc,fixture)
             raise SystemExit(0)
-        if "--preflight" in sys.argv:
+        if options.preflight:
             from format_checks import run_preflight
             run_preflight(word,doc,fixture)
             raise SystemExit(0)
-        if "--repeat-style" in sys.argv:
+        if options.repeat_style:
             from format_checks import run_repeat_style
             run_repeat_style(word,doc,fixture)
             raise SystemExit(0)
-        if "--note-formats" in sys.argv:
+        if options.note_formats:
             from format_checks import run_note_formats
             run_note_formats(word,doc,fixture)
             raise SystemExit(0)
-        if "--bullets" in sys.argv:
+        if options.bullets:
             from format_checks import run_bullets
             run_bullets(word,doc,fixture,mode)
             raise SystemExit(0)
-        if "--omml-syntax" in sys.argv:
+        if options.omml_syntax:
             from equation_checks import run_omml_syntax
             run_omml_syntax(word,doc,fixture)
             raise SystemExit(0)
-        if "--hybrid-edit" in sys.argv:
+        if options.hybrid_edit:
             from equation_checks import run_hybrid_edit
             run_hybrid_edit(word,doc,fixture)
             raise SystemExit(0)
-        if "--mixed-math-font" in sys.argv:
+        if options.mixed_math_font:
             from equation_checks import run_mixed_math_font
             run_mixed_math_font(word,doc,fixture)
             raise SystemExit(0)
-        if "--alignment" in sys.argv:
+        if options.alignment:
             from equation_checks import run_alignment
             run_alignment(word,doc,fixture,mode)
             raise SystemExit(0)
-        if "--styles" in sys.argv:
+        if options.styles:
             from style_checks import run_styles
             run_styles(word,doc,fixture)
             raise SystemExit(0)
-        if "--actions" in sys.argv:
+        if options.actions:
             from style_checks import run_actions
             run_actions(word,doc,fixture,pid)
             raise SystemExit(0)
-        if "--notes" in sys.argv:
+        if options.notes:
             from style_checks import run_notes
             run_notes(word,doc,fixture,images)
             raise SystemExit(0)
-        if "--many-math" in sys.argv:
+        if options.many_math:
             from large_checks import run_many_math
             run_many_math(word,doc,fixture,mode,count,interval)
             raise SystemExit(0)
-        if "--long" in sys.argv:
+        if options.long:
             from large_checks import run_long
             run_long(word,doc,fixture)
             raise SystemExit(0)

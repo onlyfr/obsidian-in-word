@@ -367,13 +367,14 @@ function useInlineRuns(source:string) {
       if (!draft.eq(syncedDoc)) {
         if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","바꿔서 불러오기","편집 계속")) return false;
       }
-      const {upgradePictures,blockMarkdown,previewReader,protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,stripEquationLabels,splitNativeObjects,nativeBlockChanges} = await import("../body/native-port");
+      const {parseSidecars,upgradePictures,blockMarkdown,previewReader,protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,stripEquationLabels,splitNativeObjects,nativeBlockChanges} = await import("../body/native-port");
       const fonts=wordFonts();
       const codeFace=fonts.body===fonts.code ? "" : fonts.code;
       const table = data.wholeTable ? readNativeTable(data.xml,codeFace) : undefined;
       const preserved:string[]=[];
       const newBlocks=data.blockData as Parameters<typeof nativeBlockChanges>[0]|undefined;
       const readPreview=previewReader(data.sidecars,codeFace);
+      const sidecars=!newBlocks && !table && data.objects?.length ? parseSidecars(data.sidecars) : undefined;
       const markdown = newBlocks?.map((block,index)=>{
         if (!block.kind) return blockMarkdown(block);
         const label=protectedPreview(block.kind,index,block.text??"");
@@ -387,12 +388,18 @@ function useInlineRuns(source:string) {
           // Unsupported Word objects remain editable in Word at the original location.
           return label;
         }
-      }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects(data,preserved,codeFace) : readNativeSelection(data.xml,data.text,codeFace));
+      }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects({...data,sidecars},preserved,codeFace) : readNativeSelection(data.xml,data.text,codeFace));
       const mapping=data.caretOffset>=0 ? (await import("../body/caret-map")).sourceCaret : undefined;
       if (!view.state.doc.eq(draft)) return false;
+      // Switching selections cancels the debounce timer. Flush before replacing the editor.
+      if (!draft.eq(syncedDoc) && !drafts.save()) {
+        const discard=await askConfirm(document.body,ui("초안을 저장할 수 없습니다. 저장하지 않고 불러올까요?"),
+          ui("바꿔서 불러오기"),ui("편집 계속"));
+        if (!discard || !view.state.doc.eq(draft)) return false;
+      }
       clearReport();
-      const candidates=!data.tracking && !newBlocks && !table && data.objects?.some((o:{alt?:string})=>o.alt?.startsWith("owb:math:"))
-        ? upgradePictures(data.objects,data.sidecars) : [];
+      const candidates=!data.tracking && sidecars
+        ? upgradePictures(data.objects,sidecars) : [];
       const base={readId:data.readId as string,markdown};
       const before=splitNativeObjects(markdown,preserved);
       const onlyMath=!!data.objects?.length && data.objects.every((o:{math?:boolean;alt?:string})=>o.math || o.alt?.startsWith("owb:math:"))

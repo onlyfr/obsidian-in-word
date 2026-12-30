@@ -285,34 +285,27 @@ export function findTableBlocks(src: string): TableBlock[] {
 const cellMd = new MarkdownIt({ html: false, linkify: false });
 const xesc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Runs for one cell's markdown. `base` is the run-property markup to start from (font, size, ...). */
-export function inlineToRuns(md: string, base = "", bold = false, options: {htmlBreaks?: boolean} = {}): string {
-  const text = options.htmlBreaks === false ? md : md.replace(/<br\s*\/?>/gi, "\n");
-  const tokens = cellMd.parseInline(text, {});
-  const kids = tokens[0]?.children ?? [];
+// Paragraph edits and table OOXML share one Markdown token interpreter.
+export function inlineRuns(text:string,bold=false) {
+  const kids = cellMd.parseInline(text, {})[0]?.children ?? [];
   let b = bold ? 1 : 0, i = 0, s = 0;
   let link = "";
-  let out = "";
-  const rpr = (extra = "") => {
-    const inner = `${base}${b ? "<w:b/>" : ""}${i ? "<w:i/>" : ""}${s ? "<w:strike/>" : ""}${extra}`;
-    return inner ? `<w:rPr>${inner}</w:rPr>` : "";
-  };
-  const run = (t: string, extra = "") => `<w:r>${rpr(extra)}<w:t xml:space="preserve">${xesc(t)}</w:t></w:r>`;
-  const push = (x: string) => {
-    out += x;
-  };
+  const runs:{text:string;bold:boolean;italic:boolean;strike:boolean;code:boolean;href:string;breakLine:boolean}[]=[];
+  function push(text:string,code=false,href="",breakLine=false) {
+    runs.push({text,bold:!!b,italic:!!i,strike:!!s,code,href,breakLine});
+  }
   for (const k of kids) {
     switch (k.type) {
       case "text":
       case "image":
-        if (k.content) push(link ? linkRun(link, run(k.content, '<w:color w:val="0563C1"/><w:u w:val="single"/>')) : run(k.content));
+        if (k.content) push(k.content,false,link);
         break;
       case "code_inline":
-        push(run(k.content, '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>'));
+        push(k.content,true);
         break;
       case "softbreak":
       case "hardbreak":
-        push("<w:r><w:br/></w:r>");
+        push("",false,"",true);
         break;
       case "strong_open": b++; break;
       case "strong_close": b = Math.max(bold ? 1 : 0, b - 1); break;
@@ -327,10 +320,23 @@ export function inlineToRuns(md: string, base = "", bold = false, options: {html
       }
       case "link_close": link = ""; break;
       default:
-        if (k.content) push(run(k.content));
+        if (k.content) push(k.content);
     }
   }
-  return out;
+  return runs;
+}
+
+/** Runs for one cell's markdown. `base` is the run-property markup to start from (font, size, ...). */
+export function inlineToRuns(md: string, base = "", bold = false, options: {htmlBreaks?: boolean} = {}): string {
+  const text = options.htmlBreaks === false ? md : md.replace(/<br\s*\/?>/gi, "\n");
+  return inlineRuns(text,bold).map(r=>{
+    if(r.breakLine) return "<w:r><w:br/></w:r>";
+    const extra=r.code ? '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' :
+      r.href ? '<w:color w:val="0563C1"/><w:u w:val="single"/>' : "";
+    const props=base+(r.bold?"<w:b/>":"")+(r.italic?"<w:i/>":"")+(r.strike?"<w:strike/>":"")+extra;
+    const xml='<w:r>'+(props?"<w:rPr>"+props+"</w:rPr>":"")+'<w:t xml:space="preserve">'+xesc(r.text)+'</w:t></w:r>';
+    return r.href ? linkRun(r.href,xml) : xml;
+  }).join("");
 }
 
 const linkRun = (href: string, runs: string) => `<w:fldSimple w:instr=" HYPERLINK &quot;${xesc(href)}&quot; ">${runs}</w:fldSimple>`;

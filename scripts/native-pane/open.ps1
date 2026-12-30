@@ -68,30 +68,40 @@ function Get-EditorRoot($button) {
 $root=Get-EditorRoot $read
 $toolbar = Find-Name '명령'
 if (!$toolbar) {throw 'Web editor toolbar unavailable'}
-$boundsList=@()
-$bottom=0
-foreach ($caption in @('불러오기','적용','새로 삽입','한 문단만 적용')) {
-    $control = Find-Name $caption
-    if ($control -and $control.Current.ClassName -like 'WindowsForms10.BUTTON*') {
+# Word may reposition the pane while UIA reads each screen rectangle.
+# Retry the entire sample, including native controls, until all bounds agree.
+$layoutDeadline=[DateTime]::UtcNow.AddSeconds(3)
+do {
+    $layoutError=$null
+    $boundsList=@()
+    $bottom=0
+    foreach ($caption in @('불러오기','적용','새로 삽입','한 문단만 적용')) {
+        $control=Find-Name $caption
+        if (!$control -or $control.Current.ClassName -notlike 'WindowsForms10.BUTTON*') {
+            if ($caption -ne '한 문단만 적용') { $layoutError="Missing native control: $caption" }
+            continue
+        }
         $bounds=$control.Current.BoundingRectangle
+        if ($bounds.Width -le 0 -or $bounds.Height -le 0) { $layoutError="Empty native control: $caption" }
         foreach ($other in $boundsList) {
             if ($bounds.Left -lt $other.Right -and $bounds.Right -gt $other.Left -and
-                $bounds.Top -lt $other.Bottom -and $bounds.Bottom -gt $other.Top) {throw "Overlapping native control: $caption"}
+                $bounds.Top -lt $other.Bottom -and $bounds.Bottom -gt $other.Top) {
+                $layoutError="Overlapping native control: $caption ($bounds vs $other)"
+            }
         }
         $boundsList+=$bounds
         $bottom=[Math]::Max([double]$bottom,$bounds.Bottom)
     }
-}
-if ($env:OIW_LAYOUT) { $boundsList | ForEach-Object {Write-Output "$($_.Width)x$($_.Height) @ $($_.Top)"} }
-# WebView2 may briefly return an empty rectangle during its initial layout.
-$layoutDeadline = [DateTime]::UtcNow.AddSeconds(3)
-while ($toolbar.Current.BoundingRectangle.Top -lt $bottom -and [DateTime]::UtcNow -lt $layoutDeadline) {
+    $toolbar=Find-Name '명령'
+    if (!$layoutError -and (!$toolbar -or $toolbar.Current.BoundingRectangle.Top -lt $bottom)) {
+        $layoutError="Editor toolbar overlaps native controls: toolbar=$($toolbar.Current.BoundingRectangle.Top), bottom=$bottom"
+    }
+    if (!$layoutError) { break }
+    if ($env:OIW_LAYOUT) { Write-Output $layoutError }
     Start-Sleep -Milliseconds 150
-    $toolbar = Find-Name '명령'
-}
-if (!$toolbar -or $toolbar.Current.BoundingRectangle.Top -lt $bottom) {
-    throw ("Editor toolbar overlaps native controls: toolbar={0}, bottom={1}" -f $toolbar.Current.BoundingRectangle.Top,$bottom)
-}
+} while ([DateTime]::UtcNow -lt $layoutDeadline)
+if ($layoutError) { throw $layoutError }
+if ($env:OIW_LAYOUT) { $boundsList | ForEach-Object {Write-Output "$($_.Width)x$($_.Height) @ $($_.Left),$($_.Top)"} }
 Add-Type -Name ButtonClick -Namespace PaneTest -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr hwnd,int msg,System.IntPtr w,System.IntPtr l);'
 if ($LongInput) {
     $until=[DateTime]::UtcNow.AddSeconds(15)

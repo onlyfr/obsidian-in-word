@@ -9,29 +9,34 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
   let name="";
   let storage:Storage;
   let restoring=false;
+  let blocked=false;
   let timer:number|undefined;
   let saved:string|null=null;
-  function save() {
+  function save():boolean {
     clearTimeout(timer);
-    if (!key || restoring) return;
+    if (blocked) return false;
+    if (!key) return true;
+    if (restoring) return false;
     try {
       const current=storage.getItem(key);
       if (current!==saved) {
         status(ui("다른 창의 초안이 변경돼 저장을 멈췄습니다. 현재 편집 내용을 복사하세요."));
-        return;
+        return false;
       }
       if (view.state.doc.eq(synced())) {
         if (saved!==null) storage.removeItem(key);
         saved=null;
-        return;
+        return true;
       }
       const {anchor,head}=view.state.selection.main;
       const value=JSON.stringify({name,baseline,text:view.state.doc.toString(),anchor,head});
-      if (value===saved) return;
+      if (value===saved) return true;
       storage.setItem(key,value);
       saved=value;
+      return true;
     } catch {
       status(ui("초안을 저장하지 못했습니다."));
+      return false;
     }
   }
   view.dispatch({effects:StateEffect.appendConfig.of(EditorView.updateListener.of(update=>{
@@ -42,6 +47,7 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
   window.addEventListener("pagehide",save);
   document.addEventListener("visibilitychange",()=>{if (document.hidden) save();});
   async function bind(id:string,start:number,source:string,documentName="") {
+    blocked=false;
     name=documentName;
     clearTimeout(timer);
     key="";
@@ -50,29 +56,36 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
     if (!id) return;
     try {
       storage=id.startsWith("session-") ? sessionStorage : localStorage;
+      const original=view.state.doc;
       const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(source));
       key="oiw:draft:"+id+":"+start+":"+Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
       saved=storage.getItem(key);
       if (!saved) return;
       const draft=JSON.parse(saved);
-      if (draft.baseline!==source || typeof draft.text!=="string") {
+      if (original!==view.state.doc || draft.baseline!==source || typeof draft.text!=="string") {
+        blocked=true;
         key="";
         status(ui("원문이 달라 기존 초안을 보존했습니다."));
         return;
       }
-      const original=view.state.doc;
       restoring=true;
       const restore=await askConfirm(document.body,
         ui("이 선택 영역의 저장된 초안을 복원할까요?"),
         ui("복원"),ui("초안 삭제"));
       restoring=false;
-      if (view.state.doc!==original) return;
+      if (view.state.doc!==original || storage.getItem(key)!==saved) {
+        blocked=true;
+        key="";
+        status(ui("다른 창의 초안이 변경돼 저장을 멈췄습니다. 현재 편집 내용을 복사하세요."));
+        return;
+      }
       if (!restore) { save(); return; }
       const clip=(pos:number)=>Number.isInteger(pos)?Math.min(draft.text.length,Math.max(0,pos)):0;
       view.dispatch({changes:{from:0,to:original.length,insert:draft.text},
         selection:{anchor:clip(draft.anchor),head:clip(draft.head)},scrollIntoView:true});
     } catch {
       restoring=false;
+      blocked=true;
       key="";
       status(ui("초안을 읽지 못했습니다."));
     }

@@ -1,17 +1,16 @@
 import {expect,it} from "vitest";
-import {upgradePictures,blockMarkdown,protectedPreview,nativeBlockChanges,nativeCellChange,previewReader,splitNativeObjects,stripEquationLabels,readNativeObjects,readNativeTable,readNativeSelection,nativeParagraph} from "../src/body/native-port";
-import {inlineBodyCodec} from "../src/body/inline-codec";
+import {parseSidecars,upgradePictures,blockMarkdown,protectedPreview,nativeBlockChanges,nativeCellChange,previewReader,splitNativeObjects,stripEquationLabels,readNativeObjects,readNativeTable,readNativeSelection,nativeTextEdit} from "../src/body/native-port";
 import {wrapPackage} from "../src/convert/equations";
 const W="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const escape=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const plain=(s:string)=>wrapPackage(`<w:p><w:r><w:t xml:space="preserve">${escape(s)}</w:t></w:r></w:p>`);
-it.each(['[link](https://example.com)','$x$','a\n\nb','- list','![x](image.png)','a\0b','a\tb','a\vb'])('refuses unsupported native rendering before dispatch: %s',md=>expect(()=>nativeParagraph(md)).toThrow());
+it.each(['[link](https://example.com)','$x$','a\nb','- list','![x](image.png)','a\0b','a\tb','a\vb'])('refuses unsupported native rendering before dispatch: %s',md=>expect(()=>nativeTextEdit(md)).toThrow());
 it('resolves character styles and honors a direct off override',()=>{
- const xml=nativeParagraph('**bold**').replace('<w:b/>','<w:rStyle w:val="strong"/><w:b w:val="0"/>').replace('</pkg:package>',`<pkg:part pkg:name="/word/styles.xml" pkg:contentType="x"><pkg:xmlData><w:styles xmlns:w="${W}"><w:style w:styleId="strong"><w:rPr><w:b/></w:rPr></w:style></w:styles></pkg:xmlData></pkg:part></pkg:package>`);
+ const xml=wrapPackage('<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t></w:r></w:p>').replace('<w:b/>','<w:rStyle w:val="strong"/><w:b w:val="0"/>').replace('</pkg:package>',`<pkg:part pkg:name="/word/styles.xml" pkg:contentType="x"><pkg:xmlData><w:styles xmlns:w="${W}"><w:style w:styleId="strong"><w:rPr><w:b/></w:rPr></w:style></w:styles></pkg:xmlData></pkg:part></pkg:package>`);
  expect(readNativeSelection(xml,'bold')).toBe('bold');
 });
 it.each(['<br>','`<br>`'])('keeps literal HTML-looking text in native paragraph runs: %s',md=>{
- expect(nativeParagraph(md)).toContain('&lt;br&gt;');
+ expect(nativeTextEdit(md)[0].map(r=>r.text).join('')).toContain('<br>');
 });
 it('preserves selected empty paragraphs including the last one',()=>{
  const xml=wrapPackage('<w:p><w:r><w:t>A</w:t></w:r></w:p><w:p/><w:p/>');
@@ -220,8 +219,29 @@ it("keeps nested Word labels and writes only task state and text",()=>{
 
 it("only upgrades identified, complete, supported picture equations in document order",()=>{
  const pictures=["owb:math:deadbeef x^2","owb:math:00000001 \\boxed{x}","ordinary","owb:math:00000002 a…","owb:math:00000003:d _{p}"];
- const edits=upgradePictures(pictures.map((alt,start)=>({start,end:start+1,alt})).reverse(),[]);
+ const edits=upgradePictures(pictures.map((alt,start)=>({start,end:start+1,alt})).reverse(),parseSidecars([]));
  expect(edits.map(e=>e.start)).toEqual([0,4]);
  expect(edits[1].omml).toContain("<m:oMathPara>");
  expect(edits[1].omml).toContain("<m:sSub>");
+});
+
+it("emits native edits directly without table fields or escaped XML",()=>{
+ const runs=nativeTextEdit("**A & B** *기울임* ~~취소~~ `<x>`\n\n<!-- word:blank -->\n\n끝");
+ expect(runs[0].filter(r=>r.text.trim())).toEqual([
+   {text:"A & B",bold:true,italic:false,strike:false,code:false},
+   {text:"기울임",bold:false,italic:true,strike:false,code:false},
+   {text:"취소",bold:false,italic:false,strike:true,code:false},
+   {text:"<x>",bold:false,italic:false,strike:false,code:true}
+ ]);
+ expect(runs[1]).toEqual([]);
+ expect(runs[2][0].text).toBe("끝");
+});
+
+it("keeps each repeated picture range and separates its conversion by selection",()=>{
+ const objects=[5,2].map(start=>({start,end:start+1,alt:"owb:math:abcdef12"}));
+ const convert=(latex:string)=>upgradePictures(objects,parseSidecars(["<sidecar>"+encodeURIComponent(JSON.stringify({abcdef12:{kind:"mathimg",html:"",latex}}))+"</sidecar>"]));
+ const edits=convert("x");
+ expect(edits.map(e=>e.start)).toEqual([2,5]);
+ expect(edits[0].omml).toBe(edits[1].omml);
+ expect(convert("y")[0].omml).not.toBe(edits[0].omml);
 });
