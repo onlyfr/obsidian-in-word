@@ -308,6 +308,7 @@ namespace ObsidianInWord.NativePane
             dynamic doc=window.Document;
             var replacements=change.blocks;
             int previous=-1, boundaryIndex=0;
+            bool resizing=replacements.Any(edit=>edit.first!=edit.last || edit.remove || edit.text.Contains("\r"));
             foreach(var item in replacements)
             {
                 int first=item.first, last=item.last;
@@ -317,17 +318,25 @@ namespace ObsidianInWord.NativePane
                 while(boundaryIndex<boundaries.Count && boundaries[boundaryIndex].Item2<=blocks[first].Item1) boundaryIndex++;
                 if(boundaryIndex<boundaries.Count && boundaries[boundaryIndex].Item1<blocks[last].Item2)
                     throw new InvalidOperationException("Word 원본 범위가 바뀌었습니다. 다시 불러오세요.");
-                if((first!=last || item.remove || item.text.Contains("\r")) &&
+                bool structural=first!=last || item.remove || item.text.Contains("\r");
+                if(structural &&
                     doc.Range(blocks[first].Item1,blocks[last].Item2).Revisions.Count!=0)
                     throw new InvalidOperationException("변경 추적 문단은 문단 수를 유지하고 글만 수정하세요.");
                 for(int j=first;j<=last;j++) {
                     if(listPrefixes[j]==null) continue;
                     if(first!=last || item.remove || string.IsNullOrWhiteSpace(item.text) ||
-                       (item.text).Any(char.IsControl) ||
-                       ListPrefix(doc.Range(blocks[j].Item1,blocks[j].Item2))!=listPrefixes[j])
+                       item.text.Any(char.IsControl) ||
+                       (!resizing && ListPrefix(doc.Range(blocks[j].Item1,blocks[j].Item2))!=listPrefixes[j]))
                         throw new InvalidOperationException("목록 번호와 항목 구성을 유지하세요.");
                 }
                 previous=last;
+            }
+            // Word can renumber items outside the edited range without changing
+            // the paragraph XML. Check displayed labels before changing boundaries.
+            if(resizing) {
+                for(int j=0;j<listPrefixes.Length;j++)
+                    if(listPrefixes[j]!=null && ListPrefix(doc.Range(blocks[j].Item1,blocks[j].Item2))!=listPrefixes[j])
+                        throw new InvalidOperationException("목록 번호가 바뀌었습니다. 다시 불러오세요.");
             }
             dynamic recordBlocks=window.Application.UndoRecord;
             recordBlocks.StartCustomRecord(Ui("Word 원본 보존 편집"));

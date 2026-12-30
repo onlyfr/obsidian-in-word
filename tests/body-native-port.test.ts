@@ -245,3 +245,21 @@ it("keeps each repeated picture range and separates its conversion by selection"
  expect(edits[0].omml).toBe(edits[1].omml);
  expect(convert("y")[0].omml).not.toBe(edits[0].omml);
 });
+
+it("splits prose changes at Word list boundaries even when the total count stays equal",()=>{
+ const blocks=[{kind:null,text:"Intro"},{kind:null,text:"Entry",prefix:"3. "},{kind:null,text:"Old"},{kind:null,text:"End"},{kind:null,text:"☐ Test"}];
+ const source=blocks.map(blockMarkdown).join("\n\n");
+ const next="Intro\n\nMore\n\n3. Revised\n\nEnd\n\n- [x] Test";
+ expect(nativeBlockChanges(blocks,source,next)).toEqual([
+  {first:0,last:0,text:"Intro\rMore"},{first:1,last:1,text:"Revised"},
+  {first:2,last:2,text:"",remove:true},{first:4,last:4,text:"☑ Test"}
+ ]);
+ for(const bad of ["4. Revised","Revised","3. Revised\n\n4. New"])
+   expect(()=>nativeBlockChanges(blocks,source,next.replace("3. Revised",bad))).toThrow();
+});
+it("never uses a list item to insert plain text between adjacent list rows",()=>{
+ const blocks=[{kind:null,text:"One",prefix:"- "},{kind:null,text:"Two",prefix:"- "},{kind:null,text:"Tail"}];
+ const source=blocks.map(blockMarkdown).join("\n\n");
+ expect(()=>nativeBlockChanges(blocks,source,source.replace("- Two","Middle\n\n- Two"))).toThrow();
+ expect(nativeBlockChanges(blocks,source,source.replace("Tail","Extra\n\nTail"))).toEqual([{first:2,last:2,text:"Extra\rTail"}]);
+});

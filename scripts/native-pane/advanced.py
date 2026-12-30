@@ -89,7 +89,8 @@ def exercise(word,doc,fixture,upgrade,compound):
         pane("Level two","-Blocks")
         def verify(d):
             assert labels(d)==before,labels(d)
-            assert d.Content.Text==original.replace("Level two","Edited two").replace("☐ Pending","☑ Pending").replace("☑ Complete","☐ Complete"),ascii(d.Content.Text)
+            assert d.Paragraphs(7).Range.ListFormat.ListType==0
+            assert d.Content.Text==original.replace("Tail","New paragraph\rTail").replace("Level two","Edited two").replace("☐ Pending","☑ Pending").replace("☑ Complete","☐ Complete"),ascii(d.Content.Text)
         def undone():
             assert labels(doc)==before and doc.Content.Text==original
 

@@ -195,3 +195,5 @@ header #open-commands, header #open-settings { padding: 5px 7px; font-size: 12px
 }
 #conversion-report:hover, #upgrade-math:hover { text-decoration:underline; }
 #note-review strong { color:var(--ink); }
+
+#note-review select { width:100%; min-width:0; padding:6px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--ink); }

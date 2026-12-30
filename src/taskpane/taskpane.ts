@@ -432,7 +432,7 @@ function useInlineRuns(source:string) {
       showTableCopies(table?.copies,!!table?.planPlain,table?.nestedCells);
       if(newBlocks) {
         const count=newBlocks.filter(block=>block.kind).length;
-        if(newBlocks.some(block=>block.prefix)) return ["목록의 글만 수정하세요. 번호·글머리표·Word 원본 표식은 유지하세요."];
+        if(newBlocks.some(block=>block.prefix || (!block.kind && /^[☐☑] /.test(block.text)))) return ["일반 문단은 추가·삭제할 수 있습니다. 목록 번호·기호·항목 수와 Word 원본 표식은 유지하세요."];
         return [`Word 원본 ${count}개 보존 · 표식은 그대로 두고 일반 문단의 글만 수정하세요.`];
       }
     });

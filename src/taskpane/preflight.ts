@@ -53,12 +53,14 @@ export function prepareReview(source:string,view:EditorView) {
         return b;
       };
       let jump:typeof issues[number]|undefined;
+      let visible=issues;
       let count=0;
+      const issueLabel=(kind:IssueKind)=>ui(report && kind==="missing" ? "그림 삽입 실패" : labels[kind]);
       const more=button(ui("더 보기"),()=>{
         more.remove();
-        for(const issue of issues.slice(count,count+40)) {
+        for(const issue of visible.slice(count,count+40)) {
           const line=doc.lineAt(issue.from).number;
-          const label=ui(report && issue.kind==="missing" ? "그림 삽입 실패" : labels[issue.kind]);
+          const label=issueLabel(issue.kind);
           const row=button(formatMessage("{0}행",line)+" · "+label,()=>{
             jump=issue;
             dialog.close();
@@ -69,14 +71,32 @@ export function prepareReview(source:string,view:EditorView) {
           list.append(row);
           count++;
         }
-        if(count<issues.length) list.append(more);
+        if(count<visible.length) list.append(more);
       });
       more.click();
       const actions=document.createElement("footer");
       if(report) actions.append(button(ui("닫기"),()=>dialog.close()));
       else actions.append(button(ui("취소"),()=>dialog.close()),button(ui("그대로 적용"),()=>dialog.close("apply")));
       dialog.append(title,summary);
-      if(issues.length) dialog.append(help,list);
+      if(issues.length) dialog.append(help);
+      const countsByKind=new Map<IssueKind,number>();
+      for(const {kind} of issues) countsByKind.set(kind,(countsByKind.get(kind)??0)+1);
+      if(countsByKind.size>1) {
+        const filter=document.createElement("select");
+        filter.setAttribute("aria-label",ui("경고 유형"));
+        filter.add(new Option(ui("모든 경고")+" ("+issues.length+")",""));
+        for(const [kind,total] of countsByKind)
+          filter.add(new Option(issueLabel(kind)+" ("+total+")",kind));
+        filter.onchange=()=>{
+          visible=filter.value ? issues.filter(issue=>issue.kind===filter.value) : issues;
+          list.replaceChildren();
+          count=0;
+          more.click();
+          list.scrollTop=0;
+        };
+        dialog.append(filter);
+      }
+      if(issues.length) dialog.append(list);
       dialog.append(actions);
       document.body.append(dialog);
       try {

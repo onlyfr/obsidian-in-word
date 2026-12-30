@@ -168,53 +168,75 @@ export function nativeBlockChanges(blocks:WordBlock[],original:string,draft:stri
     const position=anchors.get(line);
     if(position!==undefined) anchors.set(line,position===-1 ? i : -2);
   });
+  // Word owns the labels. Split each editable interval at its list items,
+  // even if an insertion and a deletion cancel out in the paragraph count.
+  const listPattern=/^ *(?:[-+*]|(?:\d{1,9}\.){0,8}\d{1,9}[.)]|[a-zA-Z][.)])(?:[ \t]|$)/;
+  const invalidList=()=>new Error("목록 번호와 글머리표를 유지하고 항목 내용만 수정하세요.");
+  function editLine(index:number,line:string) {
+    if(previous[index]===line) return;
+    const block=blocks[index], task=taskPrefix(block);
+    const prefix=task??block.prefix??"";
+    let text=line.slice(prefix.length);
+    if(task) {
+      if(!/^\[[ xX]\] \S/.test(text)) throw new Error("할 일 표시 [ ] 또는 [x]를 유지하세요.");
+      text=(text[1]===" "?"☐":"☑")+text.slice(3);
+    }
+    if(prefix && (!line.startsWith(prefix) || !text.trim() || text.includes("\t"))) throw invalidList();
+    if(/[\x00-\x08\x0a-\x1f]/.test(text)) throw new Error("지원하지 않는 문단 문자입니다.");
+    changes.push({first:index,last:index,text});
+  }
+  function editPlain(first:number,limit:number,from:number,end:number) {
+    if(limit-first===end-from) {
+      for(let j=first;j<limit;j++) editLine(j,next[from+j-first]);
+      return;
+    }
+    if(first===limit) throw new Error("새 문단은 기존 일반 문단 앞뒤에 추가하세요.");
+    const plainStart=first;
+    while(first<limit && from<end && previous[first]===next[from]) { first++; from++; }
+    while(limit>first && end>from && previous[limit-1]===next[end-1]) { limit--; end--; }
+    if(from===end) {
+      changes.push({first,last:limit-1,text:"",remove:true});
+      return;
+    }
+    // Insert through an existing plain paragraph, never through a list item.
+    if(first===limit) {
+      if(first>plainStart) {first--;from--;}
+      else {limit++;end++;}
+    }
+    const paragraphs=next.slice(from,end);
+    if(paragraphs.some(p=>/[\x00-\x08\x0a-\x1f]/.test(p))) throw new Error("지원하지 않는 문단 문자입니다.");
+    changes.push({first,last:limit-1,text:paragraphs.join("\r")});
+  }
   let first=0, from=0;
   for(let i=0;i<=blocks.length;i++) {
     if(i<blocks.length && !blocks[i].kind) continue;
     const end=i===blocks.length ? next.length : anchors.get(previous[i])!;
     if(end<from) throw new Error("Word 원본 표식과 순서를 유지하세요.");
-    const old=previous.slice(first,i), fresh=next.slice(from,end);
-    // Native list labels are presentation only. Never write them into the run.
-    const hasList=blocks.slice(first,i).some(b=>b.prefix || taskPrefix(b));
-    if(hasList && old.length!==fresh.length) throw new Error("목록이 포함된 구간은 항목 수를 유지하세요.");
-    if(old.length===fresh.length) {
-      for(let j=0;j<old.length;j++) {
-        if(old[j]===fresh[j])continue;
-        const block=blocks[first+j], task=taskPrefix(block);
-        const prefix=task??block.prefix??"";
-        let text=fresh[j].slice(prefix.length);
-        if(task) {
-          if(!/^\[[ xX]\] \S/.test(text)) throw new Error("할 일 표시 [ ] 또는 [x]를 유지하세요.");
-          text=(text[1]===" "?"☐":"☑")+text.slice(3);
-        }
-        if(prefix && (!fresh[j].startsWith(prefix) || !text.trim() || text.includes("\t")))
-          throw new Error("목록 번호와 글머리표를 유지하고 항목 내용만 수정하세요.");
-        if(/[\x00-\x08\x0a-\x1f]/.test(text))throw new Error("지원하지 않는 문단 문자입니다.");
-        changes.push({first:first+j,last:first+j,text});
-      }
-      first=i+1;from=end+1;
-      continue;
+    const items:number[]=[];
+    let ambiguous=false;
+    for(let j=first;j<i;j++) {
+      if(blocks[j].prefix || taskPrefix(blocks[j])) items.push(j);
+      else if(listPattern.test(previous[j])) ambiguous=true;
     }
-    let left=0,right=0;
-    while(left<old.length && left<fresh.length && old[left]===fresh[left])left++;
-    while(right<old.length-left && right<fresh.length-left && old[old.length-1-right]===fresh[fresh.length-1-right])right++;
-    if(left+right!==old.length || left+right!==fresh.length) {
-      if(!old.length)throw new Error("두 원본 개체 사이에 문단을 추가하려면 일반 문단이 필요합니다.");
-      // Delete the paragraph marks with their text, leaving both neighboring runs untouched.
-      if(left+right===fresh.length) {
-        changes.push({first:first+left,last:i-right-1,text:"",remove:true});
-        first=i+1;from=end+1;
-        continue;
+    if(items.length && ambiguous) {
+      // Literal list-like prose cannot identify the position of a moved item.
+      if(i-first!==end-from) throw invalidList();
+    } else if(items.length) {
+      let item=0;
+      for(let j=from;j<end;j++) {
+        if(!listPattern.test(next[j])) continue;
+        const index=items[item++];
+        if(index===undefined) throw invalidList();
+        editPlain(first,index,from,j);
+        editLine(index,next[j]);
+        first=index+1;
+        from=j+1;
       }
-      if(left+right===old.length) {
-        if(left)left--; else if(right)right--;
-      }
-      const paragraphs=fresh.slice(left,fresh.length-right);
-      if(paragraphs.some(p=>/[\x00-\x08\x0a-\x1f]/.test(p)))throw new Error("지원하지 않는 문단 문자입니다.");
-      const text=paragraphs.join("\r");
-      changes.push({first:first+left,last:i-right-1,text});
+      if(item!==items.length) throw new Error("목록이 포함된 구간은 항목 수를 유지하세요.");
     }
-    first=i+1;from=end+1;
+    editPlain(first,i,from,end);
+    first=i+1;
+    from=end+1;
   }
   return changes;
 }

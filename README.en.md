@@ -102,6 +102,7 @@ If an equation cannot be rendered, the review dialog points to its source. Conti
 
 A review dialog appears only when the converter detects a potential issue. It checks for missing or unsupported `![[...]]` attachments and options, possibly unmatched `$` or `$$`, undefined footnote references, and Mermaid, Dataview or Excalidraw blocks that will appear as code.
 
+- When several warning types occur, use **All warnings** to see counts and filter the review or report. Filtering does not change what gets applied.
 - Click a warning to cancel the operation and select the source location.
 - Choose **Cancel** or press **Esc** to leave Word unchanged.
 - Choose **Apply anyway** to proceed with supported content. Overwrite prompts and document change checks still apply.
@@ -153,7 +154,7 @@ First citation[^a] and another reference to the same source[^a].
 
 - **••• → Numbered list** and **Bullet list** replace existing markers. Indent child items to nest them. Parent numbering resumes afterward. Choosing the same list type again removes its markers.
 
-**Load a Word list** by selecting complete items and clicking **Load**. Bullets appear as `- Item` and decimal labels as `3. Item` or `3) Item`. Edit the text and click **Apply** to keep Word's numbering and bullet style. Change numbering, nesting and item count in Word. Nested entries keep their numbering and use four spaces per level. Inserting an indented list on its own removes the common indent. Compound numbers remain text. Use a fenced code block to show literal list syntax. Partially selected and object-bearing items remain protected, as do paragraphs containing footnotes or links.
+**Load a Word list** by selecting complete items and clicking **Load**. Bullets appear as `- Item` and decimal labels as `3. Item` or `3) Item`. Edit the text and click **Apply** to keep Word's numbering and bullet style. Add paragraphs next to existing plain paragraphs around a list, or delete plain paragraphs. Change numbering, nesting and item count in Word. Nested entries keep their numbering and use four spaces per level. Inserting an indented list on its own removes the common indent. Compound numbers remain text. Use a fenced code block to show literal list syntax. Partially selected and object-bearing items remain protected, as do paragraphs containing footnotes or links.
 
 ## Highlights and tasks
 

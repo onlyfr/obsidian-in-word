@@ -53,11 +53,13 @@ def run_lists(word,doc,fixture):
     subprocess.run([*pane,"[Word 원본 책갈피"],check=True,timeout=60)
     doc.Content.Select()
     subprocess.run([*pane,"Bullet alpha","-Blocks"],check=True,timeout=60)
-    expected=original.replace("Bullet alpha","Bullet changed").replace("Number second","Number edited")
+    expected=original.replace("First edit","First edit\rAdded before").replace("Between\r","").replace("Bullet alpha","Bullet changed").replace("Number second","Number edited")
     def verify(d,text):
         assert d.Content.Text==text,ascii(d.Content.Text)
-        assert d.Paragraphs(2).Range.Words(1).Font.Bold
-        assert d.Paragraphs(2).Range.ListFormat.ListType==2
+        bullet=2 if text==original else 3
+        assert d.Paragraphs(bullet).Range.Words(1).Font.Bold
+        assert all(d.Paragraphs(i).Range.ListFormat.ListType==2 for i in (bullet,bullet+1))
+        assert d.Paragraphs(2).Range.ListFormat.ListType==(2 if text==original else 0)
         assert [d.Paragraphs(i).Range.ListFormat.ListString for i in (5,6)]==["1.","2."]
         assert d.Bookmarks("_HiddenFixture").Range.Text=="Hidden start\rHidden middle\rHidden end"
     verify(doc,expected)

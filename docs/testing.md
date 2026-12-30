@@ -38,7 +38,7 @@ python -u scripts/native-pane/check.py --restore-sections
 | 다단계 목록·체크 상태, 그림 수식 재변환, 고해상도 그림·메모·여러 표와 변경 추적 | `--advanced`, `--upgrade`, `--compound` | [advanced.py](../scripts/native-pane/advanced.py) |
 | 전체 삭제 후 원본 복원 | `--restore`, `--restore-sections`, `--restore-rollback` | [restore.py](../scripts/native-pane/restore.py) |
 | 목록·책갈피·추적·보호 개체 | `--lists`, `--complex-scopes`, `--dense`, `--embeds`, `--boundaries`, `--protected` | [scope_checks.py](../scripts/native-pane/scope_checks.py) |
-| 적용 전 확인·노트 서식·글머리표 | `--preflight`, `--repeat-style`, `--note-formats`, `--bullets` | [format_checks.py](../scripts/native-pane/format_checks.py) |
+| 경고 유형 필터·원문 이동·노트 서식·글머리표 | `--preflight`, `--repeat-style`, `--note-formats`, `--bullets` | [format_checks.py](../scripts/native-pane/format_checks.py) |
 | 수식 문법·혼합 편집·글꼴·정렬 | `--omml-syntax`, `--hybrid-edit`, `--mixed-math-font`, `--alignment` | [equation_checks.py](../scripts/native-pane/equation_checks.py) |
 | 스타일·적용 동작·첨부 그림 | `--styles`, `--actions`, `--notes` | [style_checks.py](../scripts/native-pane/style_checks.py) |
 | 대량 수식·20만 자 입력 | `--many-math`, `--long` | [large_checks.py](../scripts/native-pane/large_checks.py) |

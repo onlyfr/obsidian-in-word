@@ -49,7 +49,7 @@ def prepare_editor(cleanup, repo, dll, options):
         if(old.includes("Bullet alpha") && (!old.includes("- Bullet alpha") || !old.includes("1. Number first") ||
             !old.includes("2. Number second") || !old.includes("Hidden start Hidden middle Hidden end"))) return;
         if(old.includes("Level two") && (!old.includes("    4.1. Level two") || !old.includes("- [ ] Pending") || !old.includes("- [x] Complete"))) return;
-        const text=old.includes("Level two") ? old.replace("Level two","Edited two").replace("[ ] Pending","[x] Pending").replace("[x] Complete","[ ] Complete") : old.includes("Bullet alpha") ? old.replace("Bullet alpha","Bullet changed").replace("Number second","Number edited") : old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?(old.endsWith(' changed')?old:old+' changed'):
+        const text=old.includes("Level two") ? old.replace("Level two","Edited two").replace("[ ] Pending","[x] Pending").replace("[x] Complete","[ ] Complete").replace("Tail","New paragraph\\n\\nTail") : old.includes("Bullet alpha") ? old.replace("Bullet alpha","Bullet changed").replace("Number second","Number edited").replace("First edit","First edit\\n\\nAdded before").replace("Between\\n\\n","") : old.startsWith("한글") ? old.replace("끝","수정") : old==='Cancel fixture'?String.raw`Before $\\cancel{x}+\\bcancel{y}+\\xcancel{z}$ after`:label==='문단 삭제'?old.replace('Remove me\\n\\n',''):label==='부분 수정'?old.replace('Before','Local'):label==='보존 편집' && old.startsWith('Keep style')?old.replace('Keep style','Keep style\\n\\nNew line'):label==='보존 편집' && old.includes('Last edit')?old.replace('First edit','Changed first').replace('Last edit','Changed last'):label==='보존 편집'?old.replace('Before','Added\\n\\nRevised'):(label==='수식 수정'||label==='그림 출력')?old.replace('$y$','$x^2$'):label==='본문 수정' && old==='Fence fixture'?['~~~~tex','$first$','~~~','$literal$','~~~~','','$x$'].join('\\n'):label==='본문 수정' && old.includes('Roundtrip')?old.replace('Roundtrip','Edited'):label==='본문 수정'?'**revised**':label==='혼합 수정'?(old.endsWith(' changed')?old:old+' changed'):
           old.replace('[1행 3열] Plain','[1행 3열] Revised').replace('[3행 3열] Plain','[3행 3열] Changed').replace('Alpha','**Bold** _Italic_ ~~Strike~~ `Code` [Link](https://example.com)').replace(/(\\| )(_Italic_|\\*Italic\\*|Original)( \\|)/,'$1Updated$3');
         if(old.startsWith("한글") && v.state.selection.main.head!==7) throw Error("caret read");
         v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
@@ -78,7 +78,7 @@ def prepare_editor(cleanup, repo, dll, options):
         document.getElementById("math-output").value="hybrid";
         if(!localStorage.getItem("fixture-syntax-loaded")) {
           localStorage.setItem("fixture-syntax-loaded","1");
-          const source="Test $x\\not\\in A$ and $\\mathcal{L}_i$ and $\\lvert y\\rvert$ and $_nC_r$ and $\\ulcorner P\\urcorner\\vdash Q$ and $A\\models B$ end";
+          const source="Test $x\\not\\in A$ and $\\mathcal{L}_i$ and $\\lvert y\\rvert$ and $_nC_r$ and $\\ulcorner P\\urcorner\\vdash Q$ and $A\\models B$ and $A\\subsetneq B\\sqcup C$ and $x\\not\\to y\\not\\Rightarrow z$ and $a\\stackrel{!}{=}b$ end";
           view.dispatch({changes:{from:0,insert:source}});
           const button=document.createElement("button");
           button.textContent="시험 수식 수정";
@@ -129,10 +129,16 @@ def prepare_editor(cleanup, repo, dll, options):
             dialog.close();clearInterval(timer);return;
           }
           if(step++===0) {
-            rows[0].click();
+            const filter=dialog.querySelector("select");
+            if(!filter || filter.options.length!==5) { dialog.close();clearInterval(timer);return; }
+            filter.value="reference";
+            filter.dispatchEvent(new Event("change"));
+            const row=dialog.querySelector(".review-list button");
+            if(!row.textContent.includes("5행")) { dialog.close();clearInterval(timer);return; }
+            row.click();
             setTimeout(()=>{
               const sel=view.state.selection.main;
-              if(view.state.sliceDoc(sel.from,sel.to)==="![[absent-image-oiw.png]]")
+              if(view.state.sliceDoc(sel.from,sel.to)==="[^lost]")
                 status.textContent="Review jump passed";
             },600);
           } else {

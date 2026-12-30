@@ -60,7 +60,7 @@ describe("corpus: what OMML cannot do but Temml can draw", () => {
     [String.raw`\widehat{xyz}+\widetilde{abc}`, true],
     [String.raw`\overrightarrow{AB}`, false],
     [String.raw`a \not\equiv b`, true],
-    [String.raw`a \stackrel{!}{=} b`, false],
+    [String.raw`a \stackrel{!}{=} b`, true],
     [String.raw`\sum_{\substack{0<i<m \\ 0<j<n}} P(i,j)`, false],
     [String.raw`\cfrac{1}{1+\cfrac{1}{x}}`, false],
     [String.raw`a \equiv b \pmod{n}`, false],

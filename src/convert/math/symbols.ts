@@ -33,11 +33,20 @@ export const SYMBOLS: Record<string, string> = {
   longrightarrow:"⟶", longmapsto:"⟼", hookrightarrow:"↪", rightleftharpoons:"⇌", nearrow:"↗",
   geqslant:"⩾", leqslant:"⩽", lesssim:"≲", gtrsim:"≳", prec:"≺", preceq:"⪯", succeq:"⪰",
   triangleq:"≜", coloneqq:"≔", doteq:"≐", blacksquare:"■", checkmark:"✓",
+  subsetneq:"⊊", supsetneq:"⊋", subsetneqq:"⫋", supsetneqq:"⫌", subseteqq:"⫅", supseteqq:"⫆",
+  sqsubset:"⊏", sqsupset:"⊐", sqsubseteq:"⊑", sqsupseteq:"⊒", sqcup:"⊔", sqcap:"⊓", uplus:"⊎",
+  smallsetminus:"∖", owns:"∋", notni:"∌", ominus:"⊖", oslash:"⊘", multimap:"⊸",
+  gets:"←", longleftarrow:"⟵", longleftrightarrow:"⟷", Longrightarrow:"⟹", Longleftarrow:"⟸",
+  Longleftrightarrow:"⟺", impliedby:"⟸", hookleftarrow:"↩", leftrightharpoons:"⇋",
+  nleftarrow:"↚", nrightarrow:"↛", nleftrightarrow:"↮", nLeftarrow:"⇍", nRightarrow:"⇏", nLeftrightarrow:"⇎",
+  twoheadrightarrow:"↠", twoheadleftarrow:"↞", rightarrowtail:"↣", leftarrowtail:"↢",
+  updownarrow:"↕", Uparrow:"⇑", Downarrow:"⇓", Updownarrow:"⇕", nwarrow:"↖", searrow:"↘", swarrow:"↙",
   Box: "□", square:"□", mid: "∣", sharp: "♯", flat: "♭",
 };
 
 // Only combine relations with a known single-character negation.
 export const NEGATED = new Map(Object.entries({
+  "→":"↛", "←":"↚", "↔":"↮", "⇒":"⇏", "⇐":"⇍", "⇔":"⇎", "∋":"∌",
   "⊢":"⊬", "⊨":"⊭", "⊩":"⊮",
   "∈":"∉", "=":"≠", "≡":"≢", "⊆":"⊈", "⊇":"⊉", "∣":"∤", "∥":"∦",
   "≤":"≰", "≥":"≱", "<":"≮", ">":"≯", "∼":"≁", "≅":"≇", "∃":"∄",

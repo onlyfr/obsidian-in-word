@@ -9,19 +9,19 @@ def run_omml_syntax(word,doc,fixture):
         subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
                         str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=60)
     def verify(changed):
-        assert doc.InlineShapes.Count==0 and doc.OMaths.Count==6,ascii(doc.Content.Text)
+        assert doc.InlineShapes.Count==0 and doc.OMaths.Count==9,ascii(doc.Content.Text)
         from xml.etree.ElementTree import fromstring
         xml=fromstring(doc.Content.WordOpenXML)
         maths=xml.findall(".//{*}body//{*}oMath")
         def value(eq):
             return "".join(t.text or "" for t in eq.findall(".//{*}t"))
-        assert [value(eq) for eq in maths]==(["z∉A","Mi","|w|","nCk"] if changed else ["x∉A","Li","|y|","nCr"])+["⌜P⌝⊢Q","A⊨B"],[ascii(value(eq)) for eq in maths]
+        assert [value(eq) for eq in maths]==(["z∉A","Mi","|w|","nCk"] if changed else ["x∉A","Li","|y|","nCr"])+["⌜P⌝⊢Q","A⊨B","A⊊B⊔C","x↛y⇏z","a=!b"],[ascii(value(eq)) for eq in maths]
         assert "script" in maths[1].find(".//{*}scr").attrib.values()
         assert maths[3].find(".//{*}sPre") is not None
     pane("Long input ready","-Open","-LongInput")
     verify(False)
     doc.Paragraphs(1).Range.Select()
-    pane(r"Test $x\notin A$ and $\mathcal{L}_i$ and $|y|$ and ${}_n^{}{C_r}$ and $\ulcorner P\urcorner\vdash Q$ and $A\vDash B$ end","-Equation")
+    pane(r"Test $x\notin A$ and $\mathcal{L}_i$ and $|y|$ and ${}_n^{}{C_r}$ and $\ulcorner P\urcorner\vdash Q$ and $A\vDash B$ and $A\subsetneq B\sqcup C$ and $x\nrightarrow y\nRightarrow z$ and $a\overset{!}{=}b$ end","-Equation")
     verify(True)
     assert doc.Undo()
     verify(False)
@@ -34,7 +34,7 @@ def run_omml_syntax(word,doc,fixture):
     verify(True)
     pane("-Open","-OpenOnly")
     doc.Paragraphs(1).Range.Select()
-    pane(r"Test $z\notin A$ and $\mathcal{M}_i$ and $|w|$ and ${}_n^{}{C_k}$ and $\ulcorner P\urcorner\vdash Q$ and $A\vDash B$ end")
+    pane(r"Test $z\notin A$ and $\mathcal{M}_i$ and $|w|$ and ${}_n^{}{C_k}$ and $\ulcorner P\urcorner\vdash Q$ and $A\vDash B$ and $A\subsetneq B\sqcup C$ and $x\nrightarrow y\nRightarrow z$ and $a\overset{!}{=}b$ end")
     print("PASS: editable negation, script, bars and prescripts, Undo/Redo, reopen")
 
 

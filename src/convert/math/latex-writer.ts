@@ -324,7 +324,7 @@ class Parser {
       this.i+=cmd ? cmd.length+1 : 1;
       return [{k:"ch", c:negated}];
     }
-    if (name in SPACES) return SPACES[name] ? [{ k: "ch", c: SPACES[name] }] : [];
+    if (Object.hasOwn(SPACES,name)) return SPACES[name] ? [{ k: "ch", c: SPACES[name] }] : [];
     if (/^[{}$%&#_]$/.test(name)) return [{ k: "ch", c: name }];
     if (name === "|") return [{ k: "ch", c: "‖" }];
 
@@ -364,10 +364,9 @@ class Parser {
       return [xnode(this.delimXml("[","]",[[...a,{k:"ch",c:","},...b]]))];
     }
     if (Object.hasOwn(SYMBOLS,name)) return [{ k: "ch", c: SYMBOLS[name] }];
-    if (name in NARY) {
+    if (Object.hasOwn(NARY,name)) {
       const chr = NARY[name];
-      const natural = INT_LIKE.has(chr) ? "subSup" : "undOvr";
-      let loc = natural;
+      let loc = INT_LIKE.has(chr) ? "subSup" : "undOvr";
       for (;;) {
         this.ws();
         const nx = /^\\(limits|nolimits)(?![A-Za-z])/.exec(this.s.slice(this.i));
@@ -376,7 +375,6 @@ class Parser {
         loc = nx[1] === "limits" ? "undOvr" : "subSup";
       }
       // Scripts are applied by term(): placeholders, then the operand follows.
-      const opStart = this.i;
       let lo: MNode[] | undefined;
       let hi: MNode[] | undefined;
       for (let n = 0; n < 2; n++) {
@@ -390,9 +388,8 @@ class Parser {
           hi = this.operand();
         }
       }
-      void opStart;
       const e = this.tail();
-      const locXml = loc !== natural || true ? `<m:limLoc m:val="${loc}"/>` : "";
+      const locXml = `<m:limLoc m:val="${loc}"/>`;
       const pr =
         `<m:naryPr><m:chr m:val="${chr}"/>${locXml}${lo ? "" : '<m:subHide m:val="1"/>'}${hi ? "" : '<m:supHide m:val="1"/>'}${CTRL}</m:naryPr>`;
       return [xnode(`<m:nary>${pr}${wrapE("sub", lo ?? [])}${wrapE("sup", hi ?? [])}${wrapE("e", e)}</m:nary>`)];
@@ -572,11 +569,12 @@ class Parser {
         const pos = name === "overbrace" ? "top" : "bot";
         return [xnode(`<m:groupChr><m:groupChrPr><m:chr m:val="${chr}"/><m:pos m:val="${pos}"/>${CTRL}</m:groupChrPr>${wrapE("e", e)}</m:groupChr>`)];
       }
+      case "stackrel":
       case "overset":
       case "underset": {
         const lim = this.operand();
         const e = this.operand();
-        const tag = name === "overset" ? "limUpp" : "limLow";
+        const tag = name === "underset" ? "limLow" : "limUpp";
         return [xnode(`<m:${tag}><m:${tag}Pr>${CTRL}</m:${tag}Pr>${wrapE("e", e)}${wrapE("lim", lim)}</m:${tag}>`)];
       }
       case "limits":

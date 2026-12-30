@@ -5,6 +5,12 @@ const r = String.raw;
 
 /** [input LaTeX, canonical LaTeX after a round trip through OMML] */
 const CORPUS: [string, string][] = [
+  [r`A\subsetneq B\subseteq C`,r`A\subsetneq B\subseteq C`],
+  [r`a\stackrel{!}{=}b`,r`a\overset{!}{=}b`],
+  [r`x\not\to y\not\Rightarrow z`,r`x\nrightarrow y\nRightarrow z`],
+  [r`A\sqcup B\uplus C\ominus D`,r`A\sqcup B\uplus C\ominus D`],
+  [r`X\Longrightarrow Y\Longleftrightarrow Z`,r`X\implies Y\iff Z`],
+  [r`a\hookleftarrow b\twoheadrightarrow c`,r`a\hookleftarrow b\twoheadrightarrow c`],
   [r`_{p}`,r`_p`],
   [r`\begin{array}{cc|c} 1 & 0 & a \\ 0 & 1 & b \end{array}`,r`\begin{array}{cc|c} 1 & 0 & a \\ 0 & 1 & b \end{array}`],
   [r`a~b`,r`a\ b`],
@@ -109,6 +115,6 @@ it("preserves Word boxes with extra lines or visible edges", () => {
 });
 
 it("keeps unsupported variants on the picture path",()=>{
- for(const value of [r`\not\alpha`, r`\not\inside`, r`\mathcal{a}`, r`\mathcal{X+Y}`, r`^2`,r`\begin{array}{c|c}\frac{a}{b}&y\end{array}`,r`\begin{array}{cc|c}1&2\end{array}`])
+ for(const value of [r`\constructor`,r`\toString`,r`\not\alpha`, r`\not\inside`, r`\mathcal{a}`, r`\mathcal{X+Y}`, r`^2`,r`\begin{array}{c|c}\frac{a}{b}&y\end{array}`,r`\begin{array}{cc|c}1&2\end{array}`])
    expect(latexToOmml(value)).toBeNull();
 });
