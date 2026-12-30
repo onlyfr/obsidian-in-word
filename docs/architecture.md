@@ -3,12 +3,17 @@
 | 변경할 기능 | 시작 파일 |
 | --- | --- |
 | Word 리본과 작업창 | [Addin.cs](../native/word-addin/Addin.cs) |
-| Word 선택 읽기, 보호 범위와 문단 매핑 | [ReadSelection.cs](../native/word-addin/ReadSelection.cs) |
+| Word 선택 읽기와 작업창 전달 | [ReadSelection.cs](../native/word-addin/ReadSelection.cs) |
+| 선택 상태와 원본 비교, 보호 범위와 문단 매핑 | [SelectionState.cs](../native/word-addin/SelectionState.cs) · [SelectionSnapshot.cs](../native/word-addin/SelectionSnapshot.cs) |
+| 본문 삽입과 첨부 그림 | [RichInsertion.cs](../native/word-addin/RichInsertion.cs) · [Attachments.cs](../native/word-addin/Attachments.cs) |
+| 그림 수식의 원문 저장과 병합 | [EquationSidecar.cs](../native/word-addin/EquationSidecar.cs) |
 | 요청과 응답의 종류, 취소, 시간 제한 | [apply-protocol.ts](../src/taskpane/apply-protocol.ts) · [ApplyProtocol.cs](../native/word-addin/ApplyProtocol.cs) |
 | 선택 검증, 적용 경로, 실행 취소 | [ApplySelection.cs](../native/word-addin/ApplySelection.cs) |
 | 편집기 상태와 Word 메시지 처리 | [taskpane.ts](../src/taskpane/taskpane.ts) |
 | 문단·표·개체 읽기와 변경 범위 계산 | [native-port.ts](../src/body/native-port.ts) |
 | 마크다운과 수식을 Word에 넣을 형식으로 변환 | [native-rich.ts](../src/body/native-rich.ts) |
+| Word 수식 변환 API와 공통 기호 | [math.ts](../src/convert/math.ts) · [symbols.ts](../src/convert/math/symbols.ts) |
+| OMML → LaTeX와 LaTeX → OMML | [omml-reader.ts](../src/convert/math/omml-reader.ts) · [latex-writer.ts](../src/convert/math/latex-writer.ts) |
 | 수식 미리보기와 명령 팔레트 | [editor-tools.ts](../src/taskpane/editor-tools.ts) |
 | 한국어·영어 공통 문구 | [messages.json](../src/taskpane/messages.json) |
 | 언어·테마 | [interface.ts](../src/taskpane/interface.ts) · [taskpane.css](../src/taskpane/taskpane.css) |
@@ -25,7 +30,7 @@ Word에서 선택한 범위를 읽으면 작업창은 편집용 초안을 만들
 
 [생성기](../scripts/generate-contract.mjs)의 `records`, `plans`, `signals`를 수정하고 `npm run generate`를 실행합니다. 변경한 정의와 생성 결과 세 파일을 함께 커밋합니다.
 
-- [TypeScript 타입](../src/taskpane/apply.generated.ts)은 작업창이 만드는 일곱 가지 적용 계획과 파일 확인·검토·오류 응답을 정의합니다.
+- [TypeScript 타입](../src/taskpane/apply.generated.ts)은 작업창이 만드는 여덟 가지 적용 계획과 파일 확인·검토·오류 응답을 정의합니다.
 - [JSON Schema](apply-reply.schema.json)는 `apply:` 접두사 뒤의 JSON 본문에 적용합니다. 전송 시 붙는 `id`도 포함합니다.
 - [C# DTO와 읽기 코드](../native/word-addin/Apply.generated.cs)는 수신 경계에서 필수 필드와 타입을 검사합니다. [Wire.cs](../native/word-addin/Wire.cs)에서 개체 표식 중복과 개체별 필수값을 추가로 검사합니다. 선택 범위와 원본 대조는 Word가 담당합니다.
 

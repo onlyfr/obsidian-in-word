@@ -28,11 +28,13 @@ python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --restore-sections
 ```
 
-기본 검사는 문단 서식, 수식과 그림, 병합·중첩 표, 외부 수정 충돌, 실행 취소·다시 실행 및 저장 후 재열기를 확인합니다. 개별 검사는 아래 옵션을 한 번에 하나씩 붙여 실행합니다. `--help`로 목록을 확인할 수 있으며 알 수 없는 옵션은 Word를 열기 전에 거부합니다.
+[실행기](../scripts/native-pane/check.py)가 검사 옵션을 해석합니다. [Word 세션](../scripts/native-pane/word_session.py)은 임시 등록과 직접 시작한 Word의 종료를 담당합니다. [편집기 준비](../scripts/native-pane/editor_fixture.py)와 [플러그인·초안 준비](../scripts/native-pane/plugin_fixture.py)는 임시 사본에만 시험 코드를 넣습니다.
+
+[기본 검사](../scripts/native-pane/default_checks.py)와 [Word 재시작 검사](../scripts/native-pane/reopen_checks.py)는 문단 서식, 수식과 그림, 병합·중첩 표, 외부 수정 충돌, 실행 취소·다시 실행 및 저장 후 재열기를 확인합니다. 개별 검사는 아래 옵션을 한 번에 하나씩 붙여 실행합니다. `--help`로 목록을 확인할 수 있으며 알 수 없는 옵션은 Word를 열기 전에 거부합니다.
 
 | 검사 대상 | 옵션 | 구현 |
 | --- | --- | --- |
-| 초안 저장 직후 전환·다른 창의 수정 충돌과 취소 (오프라인) | `--drafts` | [check.py](../scripts/native-pane/check.py) |
+| 초안 저장 직후 전환·다른 창의 수정 충돌과 취소 (오프라인) | `--drafts` | [plugin_fixture.py](../scripts/native-pane/plugin_fixture.py) |
 | 다단계 목록·체크 상태, 그림 수식 재변환, 고해상도 그림·메모·여러 표와 변경 추적 | `--advanced`, `--upgrade`, `--compound` | [advanced.py](../scripts/native-pane/advanced.py) |
 | 전체 삭제 후 원본 복원 | `--restore`, `--restore-sections`, `--restore-rollback` | [restore.py](../scripts/native-pane/restore.py) |
 | 목록·책갈피·추적·보호 개체 | `--lists`, `--complex-scopes`, `--dense`, `--embeds`, `--boundaries`, `--protected` | [scope_checks.py](../scripts/native-pane/scope_checks.py) |
