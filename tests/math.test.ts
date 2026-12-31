@@ -118,3 +118,11 @@ it("keeps unsupported variants on the picture path",()=>{
  for(const value of [r`\constructor`,r`\toString`,r`\not\alpha`, r`\not\inside`, r`\mathcal{a}`, r`\mathcal{X+Y}`, r`^2`,r`\begin{array}{c|c}\frac{a}{b}&y\end{array}`,r`\begin{array}{cc|c}1&2\end{array}`])
    expect(latexToOmml(value)).toBeNull();
 });
+
+it("removes TeX line comments and retains escaped percents",()=>{
+ expect(latexToOmml("x=1 % note\ny=2")).toBe(latexToOmml("x=1\ny=2"));
+ expect(latexToOmml("50\\% % explanation")).toContain("50%");
+ const aligned="\\begin{aligned}x&=1\\\\% ignore }\ny&=2\\end{aligned}";
+ expect(latexToOmml(aligned,true)).toBeTruthy();
+ expect(latexToOmml(aligned,true)).toBe(latexToOmml(aligned.replace("% ignore }",""),true));
+});

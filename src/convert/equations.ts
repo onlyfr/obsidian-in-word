@@ -138,10 +138,12 @@ export interface MathSpan {
 
 /**
  * Find `$...$` (inline) and `$$...$$` (display) spans, Obsidian style: the opening `$` is not followed by a space,
- * the closing `$` is not preceded by a space and not followed by a digit, inline math stays on one line.
+ * inline math stays on one line. A digit on both sides of a closing dollar
+ * suggests a price unless re-reading known equations from Word.
  * `\$`, fenced code blocks and inline code spans are skipped.
  */
 export interface ScanDiagnostics {
+  wordEquations?:boolean;
   unclosed:number[];
   literal:{start:number;end:number}[];
 }
@@ -253,7 +255,8 @@ export function findMath(src: string, comments?:{start:number;end:number}[], blo
         if (src[j] === "$") break;
         j++;
       }
-      if (j < src.length && src[j] === "$" && j > i + 1 && !/\s/.test(src[i + 1]) && !/\s/.test(src[j - 1]) && !/\d/.test(src[j + 1] ?? "")) {
+      if (j < src.length && src[j] === "$" && j > i + 1 && !/\s/.test(src[i + 1]) && !/\s/.test(src[j - 1]) &&
+          (diagnostics?.wordEquations || !/\d/.test(src[j + 1] ?? "") || !/\d/.test(src[i+1]))) {
         out.push({ latex: src.slice(i + 1, j), display: false, start: i, end: j + 1 });
         i = j + 1;
         continue;

@@ -4,6 +4,8 @@ import {EditorView} from "@codemirror/view";
 import {checkNote,reviewIssues,type Issue,type IssueKind} from "../body/preflight";
 
 const labels:Record<IssueKind,MessageKey>={
+  overflow:"표 머리글보다 셀이 많습니다. 열 수와 구분자를 확인하세요.",
+  lost:"변환 중 개체가 사라집니다. 원문을 확인하세요.",
   missing:"이미지를 찾을 수 없음",
   alt:"그림 설명의 수식은 TeX 원문으로 유지",
   literal:"변환할 수 없어 LaTeX 원문으로 유지할 수식",
@@ -14,8 +16,8 @@ const labels:Record<IssueKind,MessageKey>={
 };
 
 type Report={nativeCount:number;imageCount:number;attachments:number;missing:number;seconds:string};
-export function prepareReview(source:string,view:EditorView,removed:{at:number;length:number}[]=[]) {
-  const note=checkNote(source);
+export function prepareReview(source:string,view:EditorView,removed:{at:number;length:number}[]=[],wordEquations=false) {
+  const note=checkNote(source,wordEquations);
   const doc=view.state.doc;
   // Label positions are in editor coordinates. At a shared boundary the
   // label belongs before the next issue, never after the preceding one.
@@ -61,7 +63,7 @@ export function prepareReview(source:string,view:EditorView,removed:{at:number;l
         if(report.missing) summary.append(document.createElement("br"),formatMessage("첨부 그림 {0}개는 원문으로 유지했습니다.",report.missing));
       }
       const help=document.createElement("p");
-      help.textContent=ui("경고를 누르면 원문으로 이동합니다. 변환하지 못한 항목은 글자로 남을 수 있습니다.");
+      help.textContent=note.scan.blocked ? ui("내용이 누락될 수 있어 적용을 중단했습니다.") : ui("경고를 누르면 원문으로 이동합니다. 변환하지 못한 항목은 글자로 남을 수 있습니다.");
       const list=document.createElement("div");
       list.className="review-list";
       const button=(text:string,run:()=>void)=>{
@@ -93,7 +95,7 @@ export function prepareReview(source:string,view:EditorView,removed:{at:number;l
       });
       more.click();
       const actions=document.createElement("footer");
-      if(report) actions.append(button(ui("닫기"),()=>dialog.close()));
+      if(report || note.scan.blocked) actions.append(button(ui("닫기"),()=>dialog.close()));
       else actions.append(button(ui("취소"),()=>dialog.close()),button(ui("그대로 적용"),()=>dialog.close("apply")));
       dialog.append(title,summary);
       if(issues.length) dialog.append(help);
@@ -125,7 +127,7 @@ export function prepareReview(source:string,view:EditorView,removed:{at:number;l
           view.dispatch({selection:{anchor:jump.from,head:jump.to},effects:EditorView.scrollIntoView(jump.from,{y:"center"})});
           view.focus();
         }
-        return dialog.returnValue==="apply";
+        return !note.scan.blocked && dialog.returnValue==="apply";
       } finally {dialog.remove();}
     }
   };

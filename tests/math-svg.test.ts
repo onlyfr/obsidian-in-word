@@ -27,3 +27,14 @@ it("renders negated membership after Word readback and accepts older notni notes
  expect(back).toBe(source);
  for(const tex of [back,"a\\notni b"]) expect(renderMathSvg(tex,false).querySelector("path")).not.toBeNull();
 });
+
+it("can rasterize all named OMML symbol and large operator round trips",async()=>{
+ const {SYMBOLS,NARY}=await import("../src/convert/math/symbols");
+ const {latexToOmml,ommlToLatex}=await import("../src/convert/math");
+ for(const cmd of Object.keys({...SYMBOLS,...NARY})){
+   const source="a\\"+cmd+" b",xml=latexToOmml(source);
+   expect(xml,source).toBeTruthy();
+   const back=ommlToLatex(xml!)!.latex;
+   expect(renderMathSvg(back,false).querySelector("path,text"),back).not.toBeNull();
+ }
+},15000);

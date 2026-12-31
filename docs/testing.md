@@ -34,6 +34,7 @@ python -u scripts/native-pane/check.py --restore-sections
 
 | 검사 대상 | 옵션 | 구현 |
 | --- | --- | --- |
+| 불러오기 취소·실행 취소 격리·수식 연속 수정·초과 열 차단 | `--edit-session` | [edit_session.py](../scripts/native-pane/edit_session.py) |
 | 초안 저장 직후 전환·다른 창의 수정 충돌과 취소 (오프라인) | `--drafts` | [plugin_fixture.py](../scripts/native-pane/plugin_fixture.py) |
 | 다단계 목록·체크 상태, 그림 수식 재변환, 고해상도 그림·메모·여러 표와 변경 추적 | `--advanced`, `--upgrade`, `--compound` | [advanced.py](../scripts/native-pane/advanced.py) |
 | 전체 삭제 후 원본 복원 | `--restore`, `--restore-sections`, `--restore-rollback` | [restore.py](../scripts/native-pane/restore.py) |

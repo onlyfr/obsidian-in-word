@@ -103,6 +103,7 @@ namespace ObsidianInWord.NativePane
         private bool pickingFolder;
         private bool darkTheme;
         private bool applying;
+        private string pendingRead;
         private readonly FlowLayoutPanel actions=new FlowLayoutPanel {
             Dock=DockStyle.Top, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink,
             WrapContents=true, Padding=new Padding(4,2,4,2)
@@ -137,6 +138,11 @@ namespace ObsidianInWord.NativePane
                     string message;
                     try { message=args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
                     if(message.StartsWith("apply:",StringComparison.Ordinal)) return;
+                    if(pendingRead!=null && (message=="read-ok:"+pendingRead || message=="read-cancel:"+pendingRead)) {
+                        pendingRead=null;
+                        if(message.StartsWith("read-ok:",StringComparison.Ordinal) && !applying) ReadSelection(core);
+                        return;
+                    }
                     if(message=="math:upgrade") {
                         BeginInvoke(new Action(()=>{ if(!IsDisposed && !web.IsDisposed) ApplySelection(core,upgrade:true); }));
                         return;
@@ -188,7 +194,12 @@ namespace ObsidianInWord.NativePane
                 insert.Click += (_,args)=>ApplySelection(core,false,true);
                 apply.Click += (_,args) => ApplySelection(core);
                 core.NavigationCompleted += (_,args) => read.Enabled=apply.Enabled=insert.Enabled=args.IsSuccess;
-                read.Click += (_,args) => ReadSelection(core);
+                // Do not replace Word snapshots until the user accepts the switch.
+                read.Click += (_,args) => {
+                    if(applying || core.Source!=EditorUrl) return;
+                    pendingRead=Guid.NewGuid().ToString("N");
+                    core.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {kind="before-read",id=pendingRead}));
+                };
                 core.SetVirtualHostNameToFolderMapping("editor.oiw.invalid",folder,CoreWebView2HostResourceAccessKind.DenyCors);
                 core.NavigationStarting += (_,args) => { if (!Uri.TryCreate(args.Uri,UriKind.Absolute,out var uri) || uri.GetLeftPart(UriPartial.Authority)!="https://editor.oiw.invalid") args.Cancel=true; };
                 core.NewWindowRequested += (_,args) => args.Handled=true;

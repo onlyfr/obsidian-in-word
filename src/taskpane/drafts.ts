@@ -4,10 +4,12 @@ import {EditorView} from "@codemirror/view";
 import {askConfirm} from "./confirm";
 
 export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:string)=>void) {
-  let key="";
+  // Before the first Word read there is no document range to bind to.
+  let key="oiw:draft:session-new-"+crypto.randomUUID();
+  let binding=0;
   let baseline="";
   let name="";
-  let storage:Storage;
+  let storage:Storage=sessionStorage;
   let restoring=false;
   let blocked=false;
   let timer:number|undefined;
@@ -46,7 +48,14 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
   }))});
   window.addEventListener("pagehide",save);
   document.addEventListener("visibilitychange",()=>{if (document.hidden) save();});
-  async function bind(id:string,start:number,source:string,documentName="") {
+  async function bind(id:string,start:number,source:string,documentName="",afterApply=false) {
+    // Edits made while Word was writing belong to the new baseline only.
+    if(afterApply && key && saved!==null) {
+      try {
+        if(storage.getItem(key)===saved) storage.removeItem(key);
+      } catch { status(ui("초안을 저장하지 못했습니다.")); }
+    }
+    const version=++binding;
     blocked=false;
     name=documentName;
     clearTimeout(timer);
@@ -58,9 +67,21 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
       storage=id.startsWith("session-") ? sessionStorage : localStorage;
       const original=view.state.doc;
       const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(source));
+      if(version!==binding) return;
       key="oiw:draft:"+id+":"+start+":"+Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
       saved=storage.getItem(key);
-      if (!saved) return;
+      if (!saved) {
+        if(afterApply && !view.state.doc.eq(synced())) save();
+        return;
+      }
+      // Applying must never prompt to replace the just-submitted buffer.
+      if(afterApply) {
+        key="oiw:draft:session-new-"+crypto.randomUUID();
+        storage=sessionStorage;
+        saved=null;
+        save();
+        return;
+      }
       const draft=JSON.parse(saved);
       if (original!==view.state.doc || draft.baseline!==source || typeof draft.text!=="string") {
         blocked=true;
@@ -84,6 +105,7 @@ export function trackDrafts(view:EditorView, synced:()=>Text, status:(message:st
       view.dispatch({changes:{from:0,to:original.length,insert:draft.text},
         selection:{anchor:clip(draft.anchor),head:clip(draft.head)},scrollIntoView:true});
     } catch {
+      if(version!==binding) return;
       restoring=false;
       blocked=true;
       key="";

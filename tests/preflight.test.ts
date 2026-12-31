@@ -46,6 +46,7 @@ it("catches inline math adjacent to Korean text and an invalid closing delimiter
 });
 
 it("does not show a clean review, pages warnings, and refuses stale approvals",async()=>{
+ const {stripEquationLabels}=await import("../src/body/native-port");
  const view=new EditorView({doc:"ordinary",parent:document.body});
  const proto=HTMLDialogElement.prototype;
  const show=Object.getOwnPropertyDescriptor(proto,"showModal");
@@ -87,7 +88,13 @@ it("does not show a clean review, pages warnings, and refuses stale approvals",a
    view.dispatch({changes:{from:0,insert:"changed"}});
    document.querySelector<HTMLButtonElement>("#note-review footer button:last-child")!.click();
    expect(await second).toBe(false);
-   const {stripEquationLabels}=await import("../src/body/native-port");
+   const table="A|B\n---|---\na|b|lost";
+   view.dispatch({changes:{from:0,to:view.state.doc.length,insert:table}});
+   const blocked=prepareReview(table,view).show([]);
+   expect(document.querySelectorAll("#note-review footer button")).toHaveLength(1);
+   document.querySelector<HTMLButtonElement>("#note-review .review-list button")!.click();
+   expect(await blocked).toBe(false);
+   expect(view.state.sliceDoc(view.state.selection.main.from,view.state.selection.main.to)).toBe("a|b|lost");
    const objects=[1,2].map(n=>"$x$<!-- Word 개체 "+n+" -->");
    const draft=objects.join(" ").replace("x","y")+"\n[^lost]";
    view.dispatch({changes:{from:0,to:view.state.doc.length,insert:draft}});
@@ -188,4 +195,53 @@ it("keeps file checks and original ranges stable across comments and escaped tab
  expect(result.objects[0]).toMatchObject({file:"pic.png",source:cell,width:80});
  expect(result.stats.nativeCount).toBe(1);
  expect(result.html).toContain("![[joined.png]]");
+});
+
+it.each(["|[[Topic|Alias]]|Final|","|[[Topic\\|Alias]]|Final|","[[Topic|Alias]] | Final"])("keeps both table cells for %s",async row=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const src="|A|B|\n|---|---|\n"+row;
+ const {html}=await renderNativeRich(src,"hybrid",{sizePt:11,color:"#000000"});
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ expect([...doc.querySelectorAll("td")].map(cell=>cell.textContent)).toEqual(["Alias","Final"]);
+ expect(doc.querySelector("a")?.getAttribute("href")).toBe("obsidian://open?file=Topic");
+});
+it.each(["extra","$x$","![[last.png]]"])("blocks silent truncation of %s and points to its source line",async extra=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const row="|one|two|"+extra+"|";
+ const src="---\ntitle: Note\n---\n%%omit%%\n$$\nx=2\n$$\n\n|A|B|\n|---|---|\n"+row;
+ const note=checkNote(src);
+ expect(note.scan.blocked).toBe(true);
+ const issue=note.issues.find(i=>i.kind==="overflow")!;
+ expect(src.slice(issue.from,issue.to)).toBe(row);
+ await expect(renderNativeRich(src,"hybrid",{sizePt:11,color:"#000000"})).rejects.toThrow("누락");
+});
+it("keeps escaped pipes, aliases and fenced examples distinct",()=>{
+ const source="[[A|B]] and [[C|D]]\n\n~~~\n|a|b|\n|---|---|\n|[[A|B]]|c|d|\n~~~\n\n|A|B|\n|---|---|\n|a\\|b|c|";
+ const {scan}=checkNote(source);
+ expect(scan.blocked).toBe(false);
+ expect(scan.html).toContain("[[A|B]]|c|d");
+ expect(scan.html).toContain('file=A">B</a>');
+});
+it("keeps dollar pairs in URLs, titles and image sources out of Word Find",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const src='[link](https://example.org/$v$/ "note $a$") and ![pic](https://example.org/$b$.png) $y$';
+ const note=checkNote(src);
+ expect(note.scan.equations.map(e=>e.latex)).toEqual(["y"]);
+ const {html,objects}=await renderNativeRich(src,"hybrid",{sizePt:11,color:"#000000"},undefined,note.scan);
+ expect(objects).toHaveLength(1);
+ expect(html).toContain('href="https://example.org/$v$/" title="note $a$"');
+ expect(html).toContain('src="https://example.org/$b$.png"');
+ expect(html.split(objects[0].marker)).toHaveLength(2);
+});
+it("requires a unique visible body marker before dispatch",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ for(const html of ['<p title="OWBNATIVEMATH0END">x</p>',"<p>OWBNATIVEMATH0END OWBNATIVEMATH0END</p>"]){
+   const {scan}=checkNote("$x$");
+   await expect(renderNativeRich("$x$","hybrid",{sizePt:11,color:"#000000"},undefined,{...scan,html})).rejects.toThrow("위치");
+ }
+});
+it("preserves digits between equations without consuming prices",()=>{
+ expect(checkNote("$y$2$z$").scan.equations.map(e=>e.latex)).toEqual(["y","z"]);
+ expect(checkNote("$2$3$4$",true).scan.equations.map(e=>e.latex)).toEqual(["2","4"]);
+ expect(checkNote("$2$3").scan.equations).toHaveLength(0);
 });

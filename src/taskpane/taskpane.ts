@@ -52,11 +52,12 @@ const appearance=(options:EditorPreferences)=>[
   ...(options.wrap?[EditorView.lineWrapping]:[]),
   EditorView.theme({"&":{fontSize:`${options.fontSize}px`}}),
 ];
+const undoHistory=new Compartment();
 const extensions = [
   EditorState.allowMultipleSelections.of(true),
   wordObjectLabels,
   editorOptions.of(appearance(preferences)),
-  history(),
+  undoHistory.of(history()),
   keymap.of([...defaultKeymap, ...historyKeymap]),
   markdownLanguage.of([]),
   pluginExtensions.of([]),
@@ -82,8 +83,12 @@ numbers.onchange=wrap.onchange=fontSize.onchange=updateEditorOptions;
 let syncedDoc = view.state.doc;
 const setDoc = (text: string) => {
   const next = view.state.toText(text);
-  if (!view.state.doc.eq(next))
-    view.dispatch({changes:{from:0,to:view.state.doc.length,insert:next}});
+  // Clear both undo and redo, even for different ranges with identical text.
+  // Keep appended plugin extensions and editor preferences intact.
+  view.dispatch({effects:undoHistory.reconfigure([])});
+  try {
+    view.dispatch({changes:{from:0,to:view.state.doc.length,insert:next},selection:{anchor:0}});
+  } finally { view.dispatch({effects:undoHistory.reconfigure(history())}); }
   syncedDoc = view.state.doc;
 };
 
@@ -208,6 +213,24 @@ function useInlineRuns(source:string) {
     }
   }))});
   let upgrading=false;
+  let regenerated=false;
+  let approved:typeof syncedDoc|undefined;
+  async function approveRead() {
+    const draft=view.state.doc;
+    if(!draft.eq(syncedDoc)) {
+      if(!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","바꿔서 불러오기","편집 계속")) return false;
+      if(view.state.doc!==draft) return false;
+      if(!drafts.save() && !await askConfirm(document.body,ui("초안을 저장할 수 없습니다. 저장하지 않고 불러올까요?"),
+        ui("바꿔서 불러오기"),ui("편집 계속"))) return false;
+    }
+    return view.state.doc===draft;
+  }
+  async function appliedDraft(data:{draftKey?:string;start?:number;documentName?:string}) {
+    syncedDoc=submitted;
+    if(data.draftKey && data.start!==undefined)
+      await drafts.bind(data.draftKey,data.start,submitted.toString(),data.documentName,true);
+    else drafts.save();
+  }
   bindApply(bridge,request=>withPaneLock(()=>planChange(request)));
   async function planChange({direct,upgrade,partial,restoreId,wordFont,signal,checkFiles,review}:ApplyContext):Promise<ApplyPlan> {
     const current=selection;
@@ -233,7 +256,7 @@ function useInlineRuns(source:string) {
     }
     if(draft.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
     let source=draft.toString();
-    if(direct && !source || !direct && current.mode!=="direct" && current.mode!=="text" && source===markdown)
+    if(direct && !source || !direct && current.mode!=="direct" && current.mode!=="text" && source===markdown && !regenerated)
       throw new Error("변경한 내용이 없습니다.");
     setStatus("Word에 적용 중…");
     if(partial && (direct || current.mode!=="blocks"))
@@ -250,6 +273,8 @@ function useInlineRuns(source:string) {
         return {kind:"partial",partial:edits[0],readId};
       }
       case "objects": {
+        // After a rich rewrite only the latest full selection is valid.
+        if(regenerated) break;
         const pieces=current.pieces(source);
         if(pieces) return {kind:"mixed",pieces,readId};
         break;
@@ -286,7 +311,12 @@ function useInlineRuns(source:string) {
     }
     const [renderer,checker]=await Promise.all([import("../body/native-rich"),import("./preflight")]);
     validate();
-    const note=checker.prepareReview(source,view,removed);
+    const note=checker.prepareReview(source,view,removed,current.mode==="objects");
+    if(note.scan.blocked) {
+      review(true);
+      try { await note.show([]); } finally { review(false); }
+      throw new Error("내용이 누락될 수 있어 적용을 중단했습니다.");
+    }
     const missing=note.files.length ? await checkFiles(note.files) : [];
     validate();
     const count=note.scan.equations.length;
@@ -312,6 +342,17 @@ function useInlineRuns(source:string) {
   }
   bridge.addEventListener("message", async event => {
     const data = (event as MessageEvent).data;
+    if(data?.kind==="before-read") {
+      let accept=false;
+      try {
+        if(!busy) accept=await withPaneLock(approveRead);
+        approved=accept ? view.state.doc : undefined;
+      } finally {
+        bridge.postMessage((accept?"read-ok:":"read-cancel:")+data.id);
+        if(!accept) setStatus("불러오기 취소 · 작업창 편집을 유지했습니다.");
+      }
+      return;
+    }
     if (data?.kind==="fonts") {
       populateFonts(data.names);
       return;
@@ -350,24 +391,25 @@ function useInlineRuns(source:string) {
         setStatus(ui("수식을 재변환했습니다. 추가 편집은 다시 불러오세요."));
         return;
       }
+      if(data.regenerated && selection.mode==="objects") regenerated=true;
       if (data.direct) {
+        regenerated=false;
         selection={mode:"direct",readId:data.readId,markdown:submitted.toString()};
         showTableCopies();
       }
-      syncedDoc=submitted;
-      drafts.save();
+      await appliedDraft(data);
       setStatus(data.missing ? "적용 완료 · 이미지 "+data.missing+"개는 원문으로 유지했습니다." : "선택한 본문을 적용했습니다.");
       return;
     }
-    if (data?.kind === "cell-applied") { syncedDoc = submitted; drafts.save(); setStatus("수정한 셀을 적용했습니다."); return; }
+    if (data?.kind === "cell-applied") { await appliedDraft(data); setStatus("수정한 셀을 적용했습니다."); return; }
     if (data?.kind === "read-error") { showReport=undefined; upgrading=false; setStatus(data.message); return; }
     if (data?.kind !== "selection" || busy) return;
     offerUpgrade();
     await run("불러오기", async () => {
       const draft = view.state.doc;
-      if (!draft.eq(syncedDoc)) {
-        if (!await askConfirm(document.body,"편집한 내용을 선택한 문단으로 바꿀까요?","바꿔서 불러오기","편집 계속")) return false;
-      }
+      const expected=approved;
+      approved=undefined;
+      if(expected ? draft!==expected : !await approveRead()) return false;
       const {parseSidecars,upgradePictures,blockMarkdown,previewReader,protectedPreview,readNativeSelection,readNativeTable,readNativeObjects,nativeCellChange,nativeTextEdit,stripEquationLabels,splitNativeObjects,nativeBlockChanges} = await import("../body/native-port");
       const fonts=wordFonts();
       const codeFace=fonts.body===fonts.code ? "" : fonts.code;
@@ -392,12 +434,7 @@ function useInlineRuns(source:string) {
       }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects({...data,sidecars},preserved,codeFace) : readNativeSelection(data.xml,data.text,codeFace));
       const mapping=data.caretOffset>=0 ? (await import("../body/caret-map")).sourceCaret : undefined;
       if (!view.state.doc.eq(draft)) return false;
-      // Switching selections cancels the debounce timer. Flush before replacing the editor.
-      if (!draft.eq(syncedDoc) && !drafts.save()) {
-        const discard=await askConfirm(document.body,ui("초안을 저장할 수 없습니다. 저장하지 않고 불러올까요?"),
-          ui("바꿔서 불러오기"),ui("편집 계속"));
-        if (!discard || !view.state.doc.eq(draft)) return false;
-      }
+      regenerated=false;
       clearReport();
       const candidates=!data.tracking && sidecars
         ? upgradePictures(data.objects,sidecars) : [];

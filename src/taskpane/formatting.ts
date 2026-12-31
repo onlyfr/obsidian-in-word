@@ -1,5 +1,5 @@
 import {ui,type MessageKey} from "./interface";
-import {EditorSelection,EditorState,StateEffect} from "@codemirror/state";
+import {Prec,EditorSelection,EditorState,StateEffect} from "@codemirror/state";
 import {EditorView,keymap} from "@codemirror/view";
 import {isolateHistory} from "@codemirror/commands";
 
@@ -169,6 +169,6 @@ export function initFormatting(view:EditorView) {
   };
   render();
   document.getElementById("ui-language")!.addEventListener("change",render);
-  view.dispatch({effects:StateEffect.appendConfig.of(keymap.of(["Mod-b","Mod-i","Mod-u"].map((key,i)=>({key,run:()=>actions()[i].run()}))))});
+  view.dispatch({effects:StateEffect.appendConfig.of(Prec.high(keymap.of(["Mod-b","Mod-i","Mod-u"].map((key,i)=>({key,run:()=>actions()[i].run()})))))});
   return actions;
 }

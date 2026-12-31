@@ -10,6 +10,7 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
   source=source.replace(/\r\n?/g,"\n");
   if (scan?.source!==source) scan=checkNote(source).scan;
+  if(scan.blocked) throw new Error("내용이 누락될 수 있어 적용을 중단했습니다.");
   const {offset,prefix,equations:marked}=scan;
   source=source.slice(offset);
   if (scan.empty) throw new Error("출력할 본문이 없습니다. 주석과 문서 속성은 Word에 표시되지 않습니다.");
@@ -104,10 +105,16 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     if(literals.size) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
     html=doc.body.innerHTML;
   }
-  // Footnotes and attachments are collected before math. Restore document order.
-  if (objects.some(item=>"footnote" in item || "file" in item || "fold" in item)) {
-    const indices=new Map(Array.from(html.matchAll(new RegExp(prefix+"(?:IMG|NOTE|FOLD)?[0-9]+END","g")),m=>[m[0],m.index!]));
-    if (objects.some(item=>!indices.has(item.marker))) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
+  html=html.replaceAll(prefix+"LTEND","&lt;");
+  // Word Find can only locate visible, unique markers. Validate before InsertFile.
+  if(objects.length) {
+    const text=html.replace(/<[^>]*>/g,"\n");
+    const indices=new Map<string,number>();
+    for(const match of text.matchAll(new RegExp(prefix+"(?:IMG|NOTE|FOLD)?[0-9]+END","g"))) {
+      if(indices.has(match[0])) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
+      indices.set(match[0],match.index!);
+    }
+    if(objects.some(item=>!indices.has(item.marker))) throw new Error("변환할 개체 위치를 찾지 못했습니다.");
     objects.sort((a,b)=>indices.get(a.marker)!-indices.get(b.marker)!);
   }
   // Word embeds the PNG in the media part. Reopening needs the source and

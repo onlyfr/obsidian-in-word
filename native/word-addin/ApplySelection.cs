@@ -14,6 +14,7 @@ namespace ObsidianInWord.NativePane
         private async void ApplySelection(CoreWebView2 core,bool partialOnly=false,bool insertOnly=false,bool upgrade=false)
         {
             if (applying || core.Source != EditorUrl) return;
+            pendingRead=null;
             applying = true;
             // Keep the active button focusable. Disabling it transfers focus into WebView2.
             read.Enabled = false;
@@ -200,7 +201,7 @@ namespace ObsidianInWord.NativePane
             appliedXml=SelectionMarkup((string)doc.Range(appliedStart,appliedEnd).WordOpenXML);
             window.Selection.SetRange(appliedStart,appliedEnd);
             CollapseNotes(window,folds);
-            return new {kind="text-applied",missing,failedFiles,direct=true,readId};
+            return new {kind="text-applied",missing,failedFiles,direct=true,readId,draftKey=DraftKey(doc),start=directStart,documentName=(string)doc.Name};
         }
 
         private object ApplyLoaded(dynamic window,PlanReply change)
@@ -242,7 +243,8 @@ namespace ObsidianInWord.NativePane
             }
             KeepSelection(window,change,plain,selectedStart,selectedEnd,documentEnd);
             if(folds.Count>0) CollapseNotes(window,folds);
-            return new {kind=change is CellsReply ? "cell-applied" : "text-applied",missing,failedFiles};
+            return new {kind=change is CellsReply ? "cell-applied" : "text-applied",missing,failedFiles,
+                regenerated=change is RichReply,draftKey=DraftKey(doc),start=selectedStart,documentName=(string)doc.Name};
         }
 
         private void KeepSelection(dynamic window,PlanReply change,bool plain,int selectedStart,int selectedEnd,int documentEnd)
@@ -270,6 +272,8 @@ namespace ObsidianInWord.NativePane
             int start=range.Start,end=range.End;
             bool matchesOriginal=start==originalStart && end==originalEnd && current==originalXml;
             bool matchesApplied=start==appliedStart && end==appliedEnd && current==appliedXml;
+            if(!matchesOriginal && (change is MixedReply || change is UpgradeReply))
+                throw new InvalidOperationException("선택 영역이나 원문이 바뀌었습니다. 다시 읽으세요.");
             if (!matchesOriginal && !matchesApplied) {
                 if (!plain || start==end || range.Tables.Count>0 || range.InlineShapes.Count>0 ||
                     range.Fields.Count>0 || range.OMaths.Count>0 || range.ShapeRange.Count>0 || ProtectedKind(XElement.Parse(current))!=null)

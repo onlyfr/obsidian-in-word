@@ -51,7 +51,8 @@ export function renderMathSvg(latex:string,display:boolean):SVGSVGElement{
   // Per-expression state: user macro definitions and equation labels cannot leak into the next image.
   // All extensions are bundled explicitly; require/autoload/HTML are not enabled.
   const input=new TeX({packages,tags:'none',maxBuffer:10000,maxMacros:1000,
-    macros:{notni:"\\not\\ni",comm:["\\left[#1,#2\\right]",2],tr:"\\operatorname{tr}",Tr:"\\operatorname{Tr}",
+    macros:{degree:"{}^{\\circ}",nequiv:"\\not\\equiv",oiint:"\\mathop{∯}\\nolimits",
+      notni:"\\not\\ni",comm:["\\left[#1,#2\\right]",2],tr:"\\operatorname{tr}",Tr:"\\operatorname{Tr}",
       lang:"\\langle",rang:"\\rangle"},
     formatError:(_jax:unknown,error:Error)=>{throw error;}});
   const renderer=mathjax.document('',{InputJax:input,OutputJax:new SVG({fontCache:'none',font})});

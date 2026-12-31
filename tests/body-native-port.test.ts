@@ -272,3 +272,12 @@ it("allows list-like prose when actual Word list rows stay in place",()=>{
    expect(()=>nativeBlockChanges(blocks,old,text+"\n\n2. Item")).toThrow();
  }
 });
+
+it.each(["Keep %% important %% text","Info ==lot== end","<u>literal</u>","![[file.png]]","[[Topic|Alias]]","Keep <br> text"])("preserves Word literals through a rich edit: %s",async original=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const source=readNativeSelection(plain(original),original)+" edited";
+ const {html,objects}=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
+ const doc=new DOMParser().parseFromString(html,"text/html");
+ expect(doc.querySelector("p")?.textContent).toBe(original+" edited");
+ expect(objects).toHaveLength(0);
+});

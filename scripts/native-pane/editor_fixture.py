@@ -55,6 +55,9 @@ def prepare_editor(cleanup, repo, dll, options):
         v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:old.startsWith("한글")?{anchor:8}:undefined,userEvent:'input.type'});
       };
     }""",encoding="utf-8")
+    if options.edit_session:
+        from edit_session import prepare
+        prepare(editor)
     if options.conversion_edges:
         from conversion_edges import prepare
         prepare(editor)

@@ -88,6 +88,8 @@ The original is held in memory until another read, a successful edit or the end 
 
 ## Drafts and selections
 
+Before the first load, drafts last only for the current pane session. Canceling a load keeps your previous editing target and text. Loading a range clears the editor’s undo history.
+
 After you load text from Word, changes and the editor selection are saved locally. To restore a draft, open the saved document at the same path and load **the same source text at the same starting position**. Applying successfully or discarding the draft clears it. Drafts for unsaved documents last only for the current pane session.
 
 Use **Settings → Options → Saved drafts** to compare, copy or delete drafts. If you renamed a file or moved a paragraph, load the new range and copy the changes from the old draft. Autosave stops if another window updates the same draft first.
@@ -97,6 +99,8 @@ For a plain paragraph, you can place the cursor in Word and click **Load**. The 
 Word normally adjusts the selection to the new text length. You can keep editing ordinary text and apply again, including after undoing the previous change in Word. Reload tables and protected objects before further edits.
 
 ## Before applying
+
+The pane stops if a table row has more cells than the header or an object cannot be located after conversion. Select the warning to review the source. A wiki link such as `[[Note|Alias]]` stays in one table cell.
 
 If an equation cannot be rendered, the review dialog points to its source. Continuing keeps that equation as highlighted LaTeX text. MathJax renders an explicit `\tag{1}` together with its equation in one image.
 

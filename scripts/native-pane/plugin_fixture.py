@@ -52,7 +52,12 @@ def prepare_plugins(repo,editor,drafts_only):
     selectOption("ui-theme","light");
     must(document.getElementById("open-settings").textContent==="설정" && getComputedStyle(document.querySelector(".cm-editor")).backgroundColor==="rgb(255, 255, 255)","light theme");
     view.dispatch({changes:{from:0,to:view.state.doc.length,insert:""}});
-    view.dispatch({changes:{from:0,insert:"cat cat"}});
+    for(const [key,expected] of [["i","*hello* world"],["u","<u>hello</u> world"],["b","**hello** world"]]){
+      view.dispatch({changes:{from:0,to:view.state.doc.length,insert:"hello world"},selection:{anchor:0,head:5}});
+      view.contentDOM.dispatchEvent(new KeyboardEvent("keydown",{key,ctrlKey:true,bubbles:true,cancelable:true}));
+      must(view.state.doc.toString()===expected,"shortcut "+key);
+    }
+    view.dispatch({changes:{from:0,to:view.state.doc.length,insert:"cat cat"},selection:{anchor:0}});
     view.contentDOM.dispatchEvent(new KeyboardEvent("keydown",{key:"h",ctrlKey:true,bubbles:true,cancelable:true}));
     const search=document.querySelector(".cm-search");
     must(search && document.activeElement.name==="replace","Ctrl+H focus");

@@ -40,6 +40,7 @@ export function preprocessCallouts(src: string): string {
 
 interface StyleEnv extends Record<string,unknown> {
   nativeNotes?: boolean;
+  overflow?:(line:number)=>void;
   notes?: Map<string,string>;
   addFootnote?:(text:string,id?:string)=>string;
   styles?: Map<string, string>;
@@ -72,6 +73,24 @@ md.inline.ruler.before("emphasis","note_tag",(state,silent)=>{
 md.renderer.rules.note_tag=(tokens,i)=>'<span style="color:#315FA8;background-color:#EAF2FF">'+md.utils.escapeHtml(tokens[i].content)+'</span>';
 md.core.ruler.after("block","native_spacing",state=>{
   if (!state.env.nativeNotes) return;
+  const overflow=(state.env as StyleEnv).overflow;
+  if(overflow && state.src.includes("|")) {
+    // markdown-it silently truncates excess cells. Use its actual row maps so
+    // fences and ordinary lines with vertical bars cannot trigger a warning.
+    const lines=state.src.split("\n");
+    let columns=0;
+    for(const token of state.tokens) {
+      if(token.type==="table_open") columns=0;
+      if(token.type==="th_open") columns++;
+      if(token.type!=="tr_open" || !token.map || !columns) continue;
+      const line=token.map[0];
+      const row=lines[line].replace(/^\s*(?:>\s*)+/,"").trim();
+      const cells=row.split(/(?<!\\)\|/);
+      if(cells[0]==="") cells.shift();
+      if(cells.at(-1)==="") cells.pop();
+      if(cells.length>columns) overflow(line);
+    }
+  }
   const tokens=[];
   let end=0;
   for(const token of state.tokens) {
@@ -324,8 +343,8 @@ export function noteCodeRanges(source:string) {
 }
 
 /** Obsidian-flavored markdown -> HTML suitable for Word's insertHtml. */
-export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeNotes=false,addFootnote?:StyleEnv["addFootnote"]): string {
-  const env: Record<PropertyKey,unknown> = {images,nativeNotes,addFootnote};
+export function markdownToHtml(src: string,images?:StyleEnv['images'],nativeNotes=false,addFootnote?:StyleEnv["addFootnote"],overflow?:StyleEnv["overflow"]): string {
+  const env: Record<PropertyKey,unknown> = {images,nativeNotes,addFootnote,overflow};
   const body = md.render(nativeNotes ? standaloneList(src) : preprocessCallouts(src), env);
   const used = (env as StyleEnv).styles;
   if (!used?.size) return body;

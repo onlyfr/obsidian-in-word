@@ -250,7 +250,21 @@ export function readNativeSelection(xml:string|Document, expected:string,codeFon
   const {paragraphs} = parseNativeParagraphs(xml,codeFont);
   const visible = paragraphs.map(p => p.visible).join("\r");
   if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
-  return paragraphs.map(p => p.visible ? inlineBodyCodec.markdown("<p>"+p.html+"</p>") : "<!-- word:blank -->").join("\n\n");
+  return paragraphs.map(p=>{
+    if(!p.visible) return "<!-- word:blank -->";
+    // Protect actual Word text before Turndown adds semantic markup. Code is
+    // already literal. Preserve significant runs of spaces through HTML parsing.
+    let prefix="OIWRAW";
+    while(p.html.includes(prefix)) prefix+="X";
+    const raw:string[]=[];
+    const html=p.html.replace(/<code>[\s\S]*?<\/code>|&lt;(?=\/?(?:u|br|font|mark)\b)|%{2,}|={2,}|\[\[| {2,}/gi,value=>{
+      if(value.startsWith("<code>")) return value;
+      const escaped=value==="&lt;" ? "\\<" : value.startsWith(" ") ? value : value.replace(/./g,"\\$&");
+      return prefix+(raw.push(escaped)-1)+"END";
+    });
+    const md=inlineBodyCodec.markdown("<p>"+html+"</p>");
+    return md.replace(new RegExp(prefix+"(\\d+)END","g"),(_,i)=>raw[Number(i)]);
+  }).join("\n\n");
 }
 
 type PlainCell = {row:number; column:number; gridColumn:number; text:string};

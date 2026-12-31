@@ -12,7 +12,7 @@ from word_session import check_unregistered, owned_word, register_fixture
 # A splatted PowerShell string becomes individual characters. Never silently
 # run the default suite when a scenario name was split or misspelled.
 scenarios = {
-    "--actions", "--advanced", "--alignment", "--boundaries", "--bullets",
+    "--edit-session", "--actions", "--advanced", "--alignment", "--boundaries", "--bullets",
     "--complex-scopes", "--compound", "--conversion-edges", "--dense", "--drafts",
     "--embeds", "--hybrid-edit", "--lists", "--long", "--many-math", "--md-stress",
     "--mixed-math-font", "--note-formats", "--notes", "--omml-syntax", "--plugins",
@@ -40,6 +40,10 @@ def parse_options(argv=None):
 
 def run_scenario(word,doc,pid,data,options):
     fixture=data.folder
+    if options.edit_session:
+        from edit_session import exercise
+        exercise(word,doc,fixture)
+        return
     if options.conversion_edges:
         from conversion_edges import exercise
         exercise(word,doc,fixture)

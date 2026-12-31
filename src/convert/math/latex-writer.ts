@@ -593,6 +593,8 @@ class Parser {
 /** LaTeX -> OMML (`<m:oMath>` / `<m:oMathPara>` markup without namespace declarations), or null if unsupported. */
 export function latexToOmml(latex: string, display = false): string | null {
   try {
+    // Consume escaped pairs first: \\% starts a comment, \% is a percent sign.
+    if(latex.includes("%")) latex=latex.replace(/\\[^\r\n]|%[^\r\n]*/g,token=>token[0]==="%"?"":token);
     const p = new Parser(latex);
     const nodes = p.seq();
     p.i < latex.length && /\S/.test(latex.slice(p.i)) && fail("trailing input");
