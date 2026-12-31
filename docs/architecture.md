@@ -11,6 +11,7 @@
 | 선택 검증, 적용 경로, 실행 취소 | [ApplySelection.cs](../native/word-addin/ApplySelection.cs) |
 | 편집기 상태와 Word 메시지 처리 | [taskpane.ts](../src/taskpane/taskpane.ts) |
 | 문단·표·개체 읽기와 변경 범위 계산 | [native-port.ts](../src/body/native-port.ts) |
+| 첨부 경로와 수식 위치 분석, 경고 이동 | [원문 분석](../src/body/preflight.ts) · [경고창](../src/taskpane/preflight.ts) |
 | 마크다운과 수식을 Word에 넣을 형식으로 변환 | [native-rich.ts](../src/body/native-rich.ts) |
 | Word 수식 변환 API와 공통 기호 | [math.ts](../src/convert/math.ts) · [symbols.ts](../src/convert/math/symbols.ts) |
 | OMML → LaTeX와 LaTeX → OMML | [omml-reader.ts](../src/convert/math/omml-reader.ts) · [latex-writer.ts](../src/convert/math/latex-writer.ts) |
@@ -24,6 +25,7 @@ Word에서 선택한 범위를 읽으면 작업창은 편집용 초안을 만들
 
 - `readId`는 불러온 Word 범위를, `id`는 한 번의 적용 요청을 식별합니다. 같은 범위에 다시 적용해도 요청 ID는 바뀝니다.
 - 작업창은 `kind`에 따라 본문 전체 복원(`restore`), 선택한 그림 수식 재변환(`upgrade`), 전체 삽입·변환(`rich`), 일반 문단 서식(`runs`), 보호 개체 사이의 글(`mixed`), 문단 묶음(`blocks`), 한 문단(`partial`), 표 셀(`cells`) 중 하나를 보냅니다.
+- 첨부 경로와 별칭 안의 수식·주석 기호는 문자로 보존합니다. 원문 분석에서 만든 HTML과 이미지 목록을 파일 검사와 Word 삽입에서 공유합니다. 중복 수식을 구별하는 표식을 지운 경우 경고창에서 편집기 원래 위치로 좌표를 되돌립니다.
 - 첨부파일 확인과 사용자 검토는 같은 요청의 중간 메시지입니다. 사용자 검토 중에는 90초 제한을 멈추고 검토가 끝나면 다시 시작합니다. 응답 시점에 초안이나 Word 원본이 달라졌다면 다시 확인합니다.
 
 ## 적용 응답 계약

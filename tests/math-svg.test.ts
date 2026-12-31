@@ -19,3 +19,11 @@ it('keeps literal markup text and drops active content and external resources',(
  expect(svg.querySelector('path')!.getAttribute('d')).toBe('M0 0L1 1');
  expect(svg.querySelector('text')!.textContent).toBe('<img src=x>');
 });
+
+it("renders negated membership after Word readback and accepts older notni notes",async()=>{
+ const {latexToOmml,ommlToLatex}=await import("../src/convert/math");
+ const source="a\\not\\ni b";
+ const back=ommlToLatex(latexToOmml(source)!)!.latex;
+ expect(back).toBe(source);
+ for(const tex of [back,"a\\notni b"]) expect(renderMathSvg(tex,false).querySelector("path")).not.toBeNull();
+});

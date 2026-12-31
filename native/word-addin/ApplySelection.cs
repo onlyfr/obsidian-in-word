@@ -348,7 +348,13 @@ namespace ObsidianInWord.NativePane
                     dynamic target=doc.Range(blocks[item.first].Item1,blocks[item.last].Item2);
                     if(item.remove)
                     {
-                        target.Delete();
+                        // A selection can start halfway through a paragraph. Deleting
+                        // its mark would merge unselected text into the next list.
+                        if(item.first==0 && target.Start>target.Paragraphs[1].Range.Start &&
+                           ((string)target.Text ?? "").EndsWith("\r"))
+                            target.MoveEnd(1,-1);
+                        // Delete on a collapsed range removes the next character.
+                        if(target.Start<target.End) target.Delete();
                         continue;
                     }
                     if(((string)target.Text ?? "").EndsWith("\r")) target.MoveEnd(1,-1);

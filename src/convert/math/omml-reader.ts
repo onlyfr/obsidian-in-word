@@ -53,6 +53,7 @@ function escapeChar(c: string): string {
     case "#": case "%": case "&": case "_": case "$": return rawAmp && c === "&" ? "&" : "\\" + c;
     case "^": return "\\hat{}";
     case "~": return "\\sim ";
+    case "∌": return "\\not\\ni";
     case "\u2212": return "-";
     case "\u2016": return "\\|";
     case " ":

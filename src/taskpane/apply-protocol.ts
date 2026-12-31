@@ -10,7 +10,7 @@ export type SelectionState={readId:string;markdown:string} & (
   | {mode:"blocks";blocks:Parameters<typeof nativeBlockChanges>[0];plan:typeof nativeBlockChanges}
   | {mode:"table";plain?:PlainCells;plan:typeof nativeCellChange}
   | {mode:"text";plan:typeof nativeTextEdit;map?:typeof import("../body/caret-map").sourceCaret}
-  | {mode:"objects";pieces:(source:string)=>(string|null)[]|undefined;clean:(source:string)=>string}
+  | {mode:"objects";pieces:(source:string)=>(string|null)[]|undefined;clean:(source:string,removed:{at:number;length:number}[])=>string}
 );
 export type Bridge=EventTarget & {postMessage:(message:string)=>void};
 type Request={kind:"apply";id:string;partial:boolean;direct:boolean;upgrade?:boolean;restoreId?:string|null;wordFont:WordMathFont|null};

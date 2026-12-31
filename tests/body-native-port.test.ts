@@ -263,3 +263,12 @@ it("never uses a list item to insert plain text between adjacent list rows",()=>
  expect(()=>nativeBlockChanges(blocks,source,source.replace("- Two","Middle\n\n- Two"))).toThrow();
  expect(nativeBlockChanges(blocks,source,source.replace("Tail","Extra\n\nTail"))).toEqual([{first:2,last:2,text:"Extra\rTail"}]);
 });
+
+it("allows list-like prose when actual Word list rows stay in place",()=>{
+ const blocks=[{kind:null,text:"Intro"},{kind:null,text:"Item",prefix:"1. "}];
+ const old=blocks.map(blockMarkdown).join("\n\n");
+ for(const text of ["A. Introduction","+ more"]) {
+   expect(nativeBlockChanges(blocks,old,text+"\n\n1. Item")).toEqual([{first:0,last:0,text}]);
+   expect(()=>nativeBlockChanges(blocks,old,text+"\n\n2. Item")).toThrow();
+ }
+});

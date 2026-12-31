@@ -1,8 +1,6 @@
 import type {RenderItem} from "../taskpane/apply.generated";
-import type {checkNote,Issue} from "./preflight";
-import {frontMatterLength,parseAttachment} from "./note-syntax";
-import {markdownToHtml,noteCodeRanges} from "../convert/obsidian";
-import {findMath,wrapPackage} from "../convert/equations";
+import {checkNote,type Issue} from "./preflight";
+import {wrapPackage} from "../convert/equations";
 import {latexToOmml} from "../convert/math";
 import {MemorySidecar,sidecarToXml} from "../convert/sidecar";
 import {resolveMathImages,mathRasterizerFor,mathImagePackageParts,type MathOutputMode} from "../convert/mathimg";
@@ -11,44 +9,24 @@ import {mathAppearanceKey,normalizeMathAppearance,type MathAppearance} from "../
 export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance,fonts=defaultFonts,scan?:ReturnType<typeof checkNote>["scan"]) {
   if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
   source=source.replace(/\r\n?/g,"\n");
-  if (scan?.source!==source) scan=undefined;
-  const offset=scan?.offset??frontMatterLength(source);
+  if (scan?.source!==source) scan=checkNote(source).scan;
+  const {offset,prefix,equations:marked}=scan;
   source=source.slice(offset);
-  const omitted:{at:number;length:number}[]=[];
-  if (source.includes("%%") || source.includes("<!-- word:style ")) {
-    const comments:{start:number;end:number}[]=scan?.comments??[];
-    if(!scan) findMath(source,comments,noteCodeRanges(source));
-    if(comments.length) scan=undefined; // Omitting a comment changes subsequent offsets.
-    let pos=0,visible="";
-    for (const {start,end} of comments) {
-      const ownLine=(start===0 || source[start-1]==="\n") && (end===source.length || source[end]==="\n");
-      visible+=source.slice(pos,start);
-      pos=end+(ownLine?1:0);
-      omitted.push({at:visible.length,length:pos-start});
-    }
-    source=visible+source.slice(pos);
-  }
-  if (!source.trim()) throw new Error("출력할 본문이 없습니다. 주석과 문서 속성은 Word에 표시되지 않습니다.");
+  if (scan.empty) throw new Error("출력할 본문이 없습니다. 주석과 문서 속성은 Word에 표시되지 않습니다.");
   const sidecar=new MemorySidecar();
-  const objects:RenderItem[]=[];
-  let prefix="OWBNATIVEMATH";
-  while(source.includes(prefix)) prefix+="X";
-  let start=0,markdown="";
+  const objects:RenderItem[]=[...scan.footnotes];
+  const aligned=new Map<string,string>();
+  for(const {marker,file,align,size,source:raw} of scan.images) {
+    if(align) aligned.set(marker,align);
+    objects.push({marker,xml:"",file,align,width:size?.[0]??0,height:size?.[1]??0,source:raw});
+  }
   const style=normalizeMathAppearance(mode==="images" ? appearance : undefined);
-  const spans=scan?.equations??(source.includes("$") ? findMath(source,undefined,noteCodeRanges(source)) : []);
-  const marked=spans.map((span,i)=>{
-    const marker=prefix+i+"END";
-    markdown+=source.slice(start,span.start)+marker;
-    start=span.end;
-    return {...span,marker};
-  });
-  markdown+=source.slice(start);
   // Image alt text is an attribute, never an editable Word range. Identify
   // these markers before deduplicating so a later body equation stays independent.
   const alt=new Set<string>();
   const display=new Set(marked.filter(eq=>eq.display).map(eq=>eq.marker));
-  let html=renderNoteHtml(markdown,objects,prefix,fonts,display,alt);
-  const compact=spans.length>=24;
+  let html=renderNoteHtml(scan.html,objects,prefix,fonts,display,alt,aligned);
+  const compact=marked.length>=24;
   const first=new Map<string,{omml:string;marker:string}>();
   const equations=marked.map(span=>{
     const {marker}=span;
@@ -64,12 +42,11 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     ()=>mathRasterizerFor(style),Date.now,mathAppearanceKey(style));
   const literals=new Map<string,string>();
   const warnings:Issue[]=[];
-  let imageIndex=0,skip=0,removed=offset;
+  let imageIndex=0;
   function keepSource(span:typeof equations[number]){
     // Insert text after Markdown parsing so pipes and markup cannot change the document.
     literals.set(span.marker,source.slice(span.start,span.end));
-    while(skip<omitted.length && omitted[skip].at<=span.start) removed+=omitted[skip++].length;
-    warnings.push({kind:alt.has(span.marker)?"alt":"literal",from:removed+span.start,to:removed+span.end});
+    warnings.push({kind:alt.has(span.marker)?"alt":"literal",from:offset+span.start,to:offset+span.end});
   }
   for(const span of equations) {
     const {marker,omml,equationRef}=span;
@@ -214,21 +191,12 @@ function isolateDisplayObjects(doc:Document,prefix:string,display:Set<string>,al
 }
 
 // Parse only escaped text from Markdown. Never pass arbitrary note HTML to Word.
-export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,fonts=defaultFonts,display=new Set<string>(),alt=new Set<string>()) {
-  const named=new Map<string,string>();
-  const html=markdownToHtml(source,undefined,true,(text,id)=>{
-    if (text.includes(prefix)) throw new Error("각주 안의 수식은 본문으로 옮겨 주세요.");
-    const marker=prefix+"NOTE"+objects.length+"END";
-    const first=id && named.get(id);
-    if(id && !first) named.set(id,marker);
-    const note=first ? {marker,xml:"",noteRef:first} : {marker,xml:"",footnote:text};
-    objects.push(note);
-    return marker;
-  });
+function renderNoteHtml(html:string,objects:RenderItem[],prefix:string,fonts:typeof defaultFonts,
+  display:Set<string>,alt:Set<string>,aligned:Map<string,string>) {
   const dedicated=fonts.style==="dedicated", useDocument=fonts.style==="document";
   const pt=fonts.sizePt ?? 11;
   const size=pt>=6 && pt<=36 && Number.isInteger(pt*2) ? pt : 11;
-  if (!display.size && !fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("![[") && !html.includes("&lt;")) {
+  if (!display.size && !aligned.size && !fonts.body && !html.includes("<code") && !html.includes("<blockquote") && !html.includes("&lt;")) {
     // Avoid a DOM round trip for long notes containing only normal paragraphs.
     if(!/<(?!p class="MsoNormal">|\/p>|br>)/.test(html))
       return useDocument ? html : dedicated ? html.replaceAll('<p class="MsoNormal">','<p class="OiwBody">') :
@@ -290,7 +258,6 @@ export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,
       paragraph.setAttribute("style",`border-left:3pt solid ${color};background:${background};padding:6pt 10pt;margin:0 0 4pt`);
     }
   }
-  const aligned=new Map<string,string>();
   const finish=()=>{
     if(aligned.size) doc.body.normalize();
     if(display.size || aligned.size) isolateDisplayObjects(doc,prefix,display,aligned);
@@ -337,14 +304,14 @@ export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,
     return doc.body.innerHTML;
   };
   // Most notes only need fonts and callouts. Skip token processing and object sorting in that case.
-  if (!html.includes("![[") && !html.includes("&lt;")) return finish();
+  if (!html.includes("&lt;")) return finish();
   const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);
   const nodes:Text[]=[];
   while (walker.nextNode()) {
     const node=walker.currentNode as Text;
-    if (node.data.includes("<") || node.data.includes("![[")) nodes.push(node);
+    if (node.data.includes("<")) nodes.push(node);
   }
-  const token=/!\[\[([^\]\r\n]+)\]\]|<br\s*\/?>|<u>|<font\s+color=["'](#[\da-f]{6})["']>|<mark\s+style=["']background(?:-color)?\s*:\s*(#[\da-f]{6})\s*;?["']>|<\/(u|font|mark)>/gi;
+  const token=/<br\s*\/?>|<u>|<font\s+color=["'](#[\da-f]{6})["']>|<mark\s+style=["']background(?:-color)?\s*:\s*(#[\da-f]{6})\s*;?["']>|<\/(u|font|mark)>/gi;
   for (const node of nodes) {
     if (node.parentElement?.closest("pre,code,style,a")) continue;
     const fragment=doc.createDocumentFragment();
@@ -352,22 +319,13 @@ export function renderNoteHtml(source:string,objects:RenderItem[],prefix:string,
     for (const m of node.data.matchAll(token)) {
       fragment.append(node.data.slice(pos,m.index));
       pos=m.index!+m[0].length;
-      if (m[1]) {
-        const attachment=parseAttachment(m[1]);
-        if(!attachment) { fragment.append(m[0]); continue; }
-        const {file,align,size}=attachment;
-        const marker=prefix+"IMG"+objects.length+"END";
-        const image={marker,xml:"",file,align,width:size?.[0]??0,height:size?.[1]??0,source:m[0]};
-        if(align) aligned.set(marker,align);
-        objects.push(image);
-        fragment.append(marker);
-      } else if (/^<br/i.test(m[0])) fragment.append(doc.createElement("br"));
+      if (/^<br/i.test(m[0])) fragment.append(doc.createElement("br"));
       else {
-        const tag=m[4]?.toLowerCase() ?? (m[2]?"font":m[3]?"mark":"u");
+        const tag=m[3]?.toLowerCase() ?? (m[1]?"font":m[2]?"mark":"u");
         const element=doc.createElement("span");
         element.dataset.noteTag=tag;
-        if (m[4]) element.dataset.close="1";
-        else if (m[2] || m[3]) element.dataset.color=m[2] || m[3];
+        if (m[3]) element.dataset.close="1";
+        else if (m[1] || m[2]) element.dataset.color=m[1] || m[2];
         element.textContent=m[0];
         fragment.append(element);
       }

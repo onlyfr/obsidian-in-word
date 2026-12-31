@@ -148,6 +148,7 @@ def run_notes(word,doc,fixture,images):
     reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
     try:
         assert reopened.InlineShapes.Count==2 and reopened.Tables(1).Cell(2,1).Range.InlineShapes.Count==1
+        assert "1번 그림 $x$" in reopened.InlineShapes(2).AlternativeText
         assert reopened.InlineShapes(1).AlternativeText.endswith("![[sample.png|2024 회로도|center|80]]")
     finally: reopened.Close(0)
     print("PASS: embedded table and centered images, dimensions, native math, note styles, Undo/Redo")

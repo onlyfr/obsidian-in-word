@@ -87,6 +87,21 @@ it("does not show a clean review, pages warnings, and refuses stale approvals",a
    view.dispatch({changes:{from:0,insert:"changed"}});
    document.querySelector<HTMLButtonElement>("#note-review footer button:last-child")!.click();
    expect(await second).toBe(false);
+   const {stripEquationLabels}=await import("../src/body/native-port");
+   const objects=[1,2].map(n=>"$x$<!-- Word 개체 "+n+" -->");
+   const draft=objects.join(" ").replace("x","y")+"\n[^lost]";
+   view.dispatch({changes:{from:0,to:view.state.doc.length,insert:draft}});
+   const removed:{at:number;length:number}[]=[];
+   const cleaned=stripEquationLabels(draft,objects,removed);
+   const mapped=prepareReview(cleaned,view,removed);
+   for(const report of [undefined,{nativeCount:2,imageCount:0,attachments:0,missing:0,seconds:"1"}]){
+     const pending=mapped.show([],[],report);
+     const row=document.querySelector<HTMLButtonElement>(".review-list button")!;
+     expect(row.querySelector("small")!.textContent).toBe("[^lost]");
+     row.click();
+     expect(await pending).toBe(false);
+     expect(view.state.sliceDoc(view.state.selection.main.from,view.state.selection.main.to)).toBe("[^lost]");
+   }
    expect(document.getElementById("note-review")).toBeNull();
  } finally {
    if(show) Object.defineProperty(proto,"showModal",show);else Reflect.deleteProperty(proto,"showModal");
@@ -136,4 +151,41 @@ it("distinguishes numbered aliases from malformed image dimensions",()=>{
  expect(parseAttachment("fig.png|2번|right|300x200")).toEqual({file:"fig.png",align:"right",size:[300,200]});
  for(const bad of ["200x","x300","300x2x1","123456","alias|200x","alias|bad"])
    expect(parseAttachment("fig.png|"+bad)).toBeNull();
+});
+
+it("treats TeX and comment delimiters inside attachment names and aliases as data",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const source="%%hide%% ![[a%%test%%.png|$x$|300]] $x$ ![[b.png|$x$]]";
+ const note=checkNote(source);
+ expect(note.equations).toBe(1);
+ const result=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"},undefined,note.scan);
+ expect(result.objects.map(o=>o.file)).toEqual(["a%%test%%.png",undefined,"b.png"]);
+ expect(result.objects[0]).toMatchObject({source:"![[a%%test%%.png|$x$|300]]",width:300});
+ expect(result.objects[2].source).toBe("![[b.png|$x$]]");
+ expect(result.warnings).toEqual([]);
+});
+it("checks exactly the files inserted outside escapes, links and footnotes",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const source="\\![[a.png]] [![[b.png]]](https://example.com) ![[c.png]] A[^n]\n\n[^n]: ![[d.png]]";
+ const note=checkNote(source);
+ const result=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"},undefined,note.scan);
+ expect(note.files).toEqual(["c.png"]);
+ expect(result.objects.filter(o=>o.file).map(o=>o.file)).toEqual(note.files);
+ expect(result.html).toContain("![[a.png]]");
+ expect(result.objects.find(o=>o.footnote)?.footnote).toBe("![[d.png]]");
+});
+
+it("keeps file checks and original ranges stable across comments and escaped table pipes",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const cell="![[pic.png\\|$z$\\|80]]";
+ const source="---\ntitle: test\n---\n%%hidden%%\n| Image | Formula |\n|---|---|\n| "+cell+" | $x$ |\n\n!%%skip%%[[joined.png]]";
+ const note=checkNote(source);
+ expect(note.files).toEqual(["pic.png"]);
+ const [issue]=reviewIssues(note,note.files);
+ expect(source.slice(issue.from,issue.to)).toBe(cell);
+ const result=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"},undefined,note.scan);
+ expect(result.objects).toHaveLength(2);
+ expect(result.objects[0]).toMatchObject({file:"pic.png",source:cell,width:80});
+ expect(result.stats.nativeCount).toBe(1);
+ expect(result.html).toContain("![[joined.png]]");
 });

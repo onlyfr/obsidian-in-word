@@ -49,6 +49,14 @@ def run_lists(word,doc,fixture):
     doc.Bookmarks.Add("_HiddenFixture",span(7,9))
     doc.Bookmarks.ShowHidden=False
     original=doc.Content.Text
+    # Drop only the selected suffix, keeping the paragraph mark before the bullet.
+    span(1,1).Text="KeepRemove me"
+    doc.Range(4,span(3,3).End).Select()
+    subprocess.run([*pane,"Remove me","-DeleteBlock"],check=True,timeout=60)
+    assert doc.Content.Text==original.replace("First edit","Keep"),ascii(doc.Content.Text)
+    assert doc.Paragraphs(2).Range.ListFormat.ListType==2
+    assert doc.Undo() and doc.Content.Text==original.replace("First edit","KeepRemove me")
+    span(1,1).Text="First edit"
     span(8,8).Select()
     subprocess.run([*pane,"[Word 원본 책갈피"],check=True,timeout=60)
     doc.Content.Select()

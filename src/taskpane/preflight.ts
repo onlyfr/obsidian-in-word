@@ -14,9 +14,26 @@ const labels:Record<IssueKind,MessageKey>={
 };
 
 type Report={nativeCount:number;imageCount:number;attachments:number;missing:number;seconds:string};
-export function prepareReview(source:string,view:EditorView) {
+export function prepareReview(source:string,view:EditorView,removed:{at:number;length:number}[]=[]) {
   const note=checkNote(source);
   const doc=view.state.doc;
+  // Label positions are in editor coordinates. At a shared boundary the
+  // label belongs before the next issue, never after the preceding one.
+  let delta=0;
+  const gaps=removed.map(({at,length})=>{
+    const pos=at-delta;
+    delta+=length;
+    return {pos,delta};
+  });
+  function editorOffset(pos:number,start:boolean) {
+    let lo=0,hi=gaps.length;
+    while(lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if(gaps[mid].pos<pos || (start && gaps[mid].pos===pos)) lo=mid+1;
+      else hi=mid;
+    }
+    return pos+(lo ? gaps[lo-1].delta : 0);
+  }
   let counts:ReturnType<typeof noteBlockCounts>|undefined;
   return {
     files:note.files,
@@ -59,14 +76,15 @@ export function prepareReview(source:string,view:EditorView) {
       const more=button(ui("더 보기"),()=>{
         more.remove();
         for(const issue of visible.slice(count,count+40)) {
-          const line=doc.lineAt(issue.from).number;
+          const from=editorOffset(issue.from,true),to=editorOffset(issue.to,false);
+          const line=doc.lineAt(from).number;
           const label=issueLabel(issue.kind);
           const row=button(formatMessage("{0}행",line)+" · "+label,()=>{
-            jump=issue;
+            jump={...issue,from,to};
             dialog.close();
           });
           const excerpt=document.createElement("small");
-          excerpt.textContent=source.slice(issue.from,Math.min(doc.line(line).to,issue.from+64));
+          excerpt.textContent=doc.sliceString(from,Math.min(doc.line(line).to,from+64));
           row.append(excerpt);
           list.append(row);
           count++;

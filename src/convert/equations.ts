@@ -219,6 +219,11 @@ export function findMath(src: string, comments?:{start:number;end:number}[], blo
       }
       continue;
     }
+    // A vault path or alias is opaque, including dollar signs and %%.
+    if (blocks && c==="!" && src.startsWith("![[",i)) {
+      const embed=/^!\[\[[^\[\]\r\n]+\]\]/.exec(src.slice(i));
+      if(embed) { i+=embed[0].length; continue; }
+    }
     if (comments && c==="%" && src[i+1]==="%") {
       const close=src.indexOf("%%",i+2);
       if (close<0) throw new Error("닫히지 않은 %% 주석이 있습니다. 끝에 %%를 추가하세요.");

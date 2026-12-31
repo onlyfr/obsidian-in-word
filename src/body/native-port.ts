@@ -133,9 +133,12 @@ export function splitNativeObjects(markdown:string, objects:string[]) {
 }
 
 // Disambiguators are for in-place edits only. Never print them in regenerated math.
-export function stripEquationLabels(source:string,originals:string[]) {
-  return source.replace(/<!-- Word 개체 ([1-9]\d*) -->/g,(label,n)=>
-    originals[Number(n)-1]?.endsWith(label) ? "" : label);
+export function stripEquationLabels(source:string,originals:string[],removed?:{at:number;length:number}[]) {
+  return source.replace(/<!-- Word 개체 ([1-9]\d*) -->/g,(label,n,at)=>{
+    if(!originals[Number(n)-1]?.endsWith(label)) return label;
+    removed?.push({at,length:label.length});
+    return "";
+  });
 }
 
 /** Keep each protected paragraph on one line, even when Word returns cell or break codes. */
@@ -218,10 +221,12 @@ export function nativeBlockChanges(blocks:WordBlock[],original:string,draft:stri
       if(blocks[j].prefix || taskPrefix(blocks[j])) items.push(j);
       else if(listPattern.test(previous[j])) ambiguous=true;
     }
-    if(items.length && ambiguous) {
-      // Literal list-like prose cannot identify the position of a moved item.
-      if(i-first!==end-from) throw invalidList();
-    } else if(items.length) {
+    // When the real labels stay put, prose such as "A. Introduction"
+    // is ordinary text, even if it happens to resemble a new list item.
+    const inPlace=i-first===end-from && items.every(index=>
+      next[from+index-first].startsWith(taskPrefix(blocks[index])??blocks[index].prefix!));
+    if(items.length && !inPlace) {
+      if(ambiguous) throw invalidList();
       let item=0;
       for(let j=from;j<end;j++) {
         if(!listPattern.test(next[j])) continue;

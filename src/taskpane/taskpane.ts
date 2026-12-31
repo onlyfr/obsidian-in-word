@@ -274,7 +274,8 @@ function useInlineRuns(source:string) {
       case "direct": break;
       default: throw new Error("다시 불러오세요.");
     }
-    if(current.mode==="objects") source=current.clean(source);
+    const removed:{at:number;length:number}[]=[];
+    if(current.mode==="objects") source=current.clean(source,removed);
     const mode=mathOutput.value==="images" ? "images" : "hybrid";
     const fonts=renderFonts();
     const appearance=mode==="images" ? nativeMathAppearance(appearanceSource(mathSource.value),mathAppearance,wordFont,fonts) : mathAppearance;
@@ -285,7 +286,7 @@ function useInlineRuns(source:string) {
     }
     const [renderer,checker]=await Promise.all([import("../body/native-rich"),import("./preflight")]);
     validate();
-    const note=checker.prepareReview(source,view);
+    const note=checker.prepareReview(source,view,removed);
     const missing=note.files.length ? await checkFiles(note.files) : [];
     validate();
     const count=note.scan.equations.length;
@@ -299,7 +300,7 @@ function useInlineRuns(source:string) {
     } finally { review(false); }
     validate();
     const wait=performance.now()-reviewStart;
-    if(source===draft.toString()) showReport=(missingCount,failedFiles)=>{
+    showReport=(missingCount,failedFiles)=>{
       if(view.state.doc!==draft) return;
       const seconds=((performance.now()-started-wait)/1000).toFixed(1);
       reportButton.hidden=false;
@@ -409,7 +410,7 @@ function useInlineRuns(source:string) {
         ? {...base,mode:"table",plan:nativeCellChange,plain:table.planPlain} : {...base,mode:"locked"};
       else if(!data.objects?.length) selection={...base,mode:"text",map:mapping,plan:nativeTextEdit};
       else if(preserved.length && before) selection={
-        ...base,mode:"objects",clean:text=>onlyMath ? stripEquationLabels(text,preserved) : text,
+        ...base,mode:"objects",clean:(text,removed)=>onlyMath ? stripEquationLabels(text,preserved,removed) : text,
         pieces:md=>{
           const parts=splitNativeObjects(md,preserved);
           if(!parts && !onlyMath) throw new Error("원본 개체를 고유하게 식별할 수 없습니다. 개체 표기와 순서를 유지하세요.");
