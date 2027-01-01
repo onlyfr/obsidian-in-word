@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 INPUTS = {
+    "ee27455db631c9ca65c90da83fa2fece6655fc71224b0e742d519e27dc763752": "london",
     "a3fd7e662cf6ffff0f3d9a6ff8d1c160a5b6c7ab403e5ab64d0d75fbd6a4e711": "survey",
     "e6e71ef68d8f5aa53962273f3eb03324b51d563f37f00f544117254fffcbfb36": "taylor",
     "45bf5402297be7ffe399e1323c3d42521c7ff2c9289e18bf7a2692a6a8f2b85a": "guess",
@@ -21,9 +22,11 @@ INPUTS = {
 }
 
 
-def prepare(path, fixture, editor):
+def prepare(path, fixture, editor, expected=None):
     data = path.read_bytes()
     name = INPUTS[sha256(data).hexdigest()]
+    if expected and name != expected:
+        raise ValueError("Expected "+expected)
     target = fixture / (name + ".docx")
     with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
         for part in source.namelist():
@@ -43,6 +46,8 @@ def prepare(path, fixture, editor):
         body = ET.fromstring(source.read("word/document.xml")).find("{*}body")
         texts = Counter("".join(t.text or "" for t in p.findall(".//{*}t")) for p in body.findall("{*}p"))
         candidates = [s for s, n in texts.items() if n == 1 and len(s) >= 15 and s.strip()]
+    if expected:
+        return candidates
     script = Path(__file__).with_name("public-edit.mjs").read_text("utf8")
     setup = "const tracked = " + json.dumps(name == "survey") + ";\n"
     setup += "const candidates = " + json.dumps(candidates) + ";\n"
@@ -76,21 +81,7 @@ def snapshot(doc):
 def exercise(word, path):
     doc = word.Documents.Open(str(path), AddToRecentFiles=False, ReadOnly=False, ConfirmConversions=False)
     doc.Activate()
-    pane = ["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
-            str(doc.ActiveWindow.Hwnd)]
-
-    def click(*args):
-        start = time.monotonic()
-        result = subprocess.run([*pane, *args], timeout=120, capture_output=True,
-                                env={**os.environ, "OIW_TIME_ACTIONS": "1"})
-        if result.returncode:
-            error = result.stderr.decode("utf8", "replace")
-            print("UI", error.split(" / ")[0][:140])
-            result.check_returncode()
-        timer = re.search(rb"Action ms: (\d+)", result.stdout)
-        print(args[0], round(time.monotonic()-start, 2), "s including UIA",
-              int(timer[1]) if timer else "-", "ms after click")
-
+    click = pane_actions(doc)
     tracking = bool(doc.TrackRevisions)
     initial_revisions = doc.Revisions.Count
     assert tracking == (path.stem == "survey")
@@ -132,7 +123,7 @@ def exercise(word, path):
 
 
     click("시험 public ready")
-    if path.stem == "zurich":
+    if path.stem in ("zurich", "london"):
         assert doc.ProtectionType == 3
         click("이 선택 영역은 보호되어 있으므로 편집할 수 없습니다.", "-ApplyOnly")
         verify(doc, original, "protected refusal")
@@ -159,3 +150,22 @@ def exercise(word, path):
     doc.Close(0)
     reopened = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
     verify(reopened, edited, "reopen")
+
+
+def pane_actions(doc):
+    pane = ["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
+            str(doc.ActiveWindow.Hwnd)]
+
+    def click(*args):
+        start = time.monotonic()
+        result = subprocess.run([*pane, *args], timeout=120, capture_output=True,
+                                env={**os.environ, "OIW_TIME_ACTIONS": "1", "OIW_PUBLIC_DOC": "1"})
+        if result.returncode:
+            error = result.stderr.decode("utf8", "replace")
+            print("UI", error[:480])
+            result.check_returncode()
+        timer = re.search(rb"Action ms: (\d+)", result.stdout)
+        print(args[0], round(time.monotonic()-start, 2), "s including UIA",
+              int(timer[1]) if timer else "-", "ms after click")
+
+    return click

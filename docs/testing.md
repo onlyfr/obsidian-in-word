@@ -98,13 +98,26 @@ python scripts/bench/pandoc.py "sample.md"
 - Sadjadi 외, [Retailer Stackelberg game](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0195109)의 [부록 DOCX](https://journals.plos.org/plosone/article/file?type=supplementary&id=10.1371/journal.pone.0195109.s001)
 - 영국 [EIF/GIF 평가 설문지](https://www.gov.uk/government/publications/employer-investment-fund-and-growth-and-innovation-fund-programme-level-evaluation)의 [DOCX](https://assets.publishing.service.gov.uk/media/5a81761640f0b623026976ed/EIF_GIFQuestionnaire_FINAL_for_web.docx)
 - 영국 [Taylor Review Pilot 중간 평가 보고서](https://www.gov.uk/government/publications/evaluation-of-the-taylor-review-pilot-emerging-monitoring-and-evaluation-evidence-september-2018-to-march-2019)의 [DOCX](https://assets.publishing.service.gov.uk/media/5e18828eed915d3b07ed038d/Interim_Evalution_of_the_Taylor_Review_Pilot__Word_.docx)
+- 영국 [런던 2012 올림픽·패럴림픽 평가 요약 보고서](https://www.gov.uk/government/publications/report-1-scope-research-questions-and-strategy-meta-evaluation-of-the-impacts-and-legacy-of-the-london-2012-olympic-games-and-paralympic-games)의 [DOCX](https://assets.publishing.service.gov.uk/media/5a7c25de40f0b645ba3c6fe5/Meta-evaluation_Summary_Report_12_FINAL.docx)
 - 영국 Government Equalities Office, [Zurich 채용 현장실험 보고서](https://www.gov.uk/government/publications/a-field-trial-with-zurich-insurance-to-advertise-all-jobs-as-part-time)의 [DOCX](https://assets.publishing.service.gov.uk/media/60a7a35fe90e071b54214bd9/Zurich_trial.docx)
 
 ```powershell
 python -u scripts/native-pane/check.py --public .\Zurich_trial.docx
 ```
 
-원본 SHA-256이 등록된 버전과 일치할 때만 임시 복사본을 만듭니다. 복사본에서 하이퍼링크를 제외한 외부 연결(서식 파일, 외부 OLE 등)을 제거합니다. 편집 보호된 Zurich 문서는 적용 거부와 원문 보존까지만 확인합니다. Taylor 보고서는 12만 자 이상의 숨은 책갈피 안에서 일반 문단을 수정하고 책갈피별 본문과 차트 캐시를 대조합니다. 나머지 문서는 작업창에서 고유한 일반 문단 끝에 시험 문자열을 붙이고 본문과 셀 내용, 수식, 그림 데이터, 각주, 필드 코드, 구역별 단 수를 비교합니다. 실행 취소와 다시 실행, Markdown 재읽기, 저장 후 재열기를 포함합니다. EIF/GIF 설문지는 변경 내용 추적을 켠 상태로 검사합니다. 189개 이상 문단을 수정하고 재읽기 후 같은 문단을 한 번 더 편집합니다. 변경 기록과 본문을 대조하며, 버튼 클릭 이후 경과 시간과 UI 자동화를 포함한 전체 시간을 따로 표시합니다. 페이지별 시각 비교는 포함하지 않습니다.
+원본 SHA-256이 등록된 버전과 일치할 때만 임시 복사본을 만듭니다. 복사본에서 하이퍼링크를 제외한 외부 연결(서식 파일, 외부 OLE 등)을 제거합니다. 편집 보호된 Zurich 문서와 런던 요약 보고서는 적용 거부와 원문 보존까지만 확인합니다. Taylor 보고서는 12만 자 이상의 숨은 책갈피 안에서 일반 문단을 수정하고 책갈피별 본문과 차트 캐시를 대조합니다. 나머지 문서는 작업창에서 고유한 일반 문단 끝에 시험 문자열을 붙이고 본문과 셀 내용, 수식, 그림 데이터, 각주, 필드 코드, 구역별 단 수를 비교합니다. 실행 취소와 다시 실행, Markdown 재읽기, 저장 후 재열기를 포함합니다. EIF/GIF 설문지는 변경 내용 추적을 켠 상태로 검사합니다. 189개 이상 문단을 수정하고 재읽기 후 같은 문단을 한 번 더 편집합니다. 변경 기록과 본문을 대조하며, 버튼 클릭 이후 경과 시간과 UI 자동화를 포함한 전체 시간을 따로 표시합니다. 페이지별 시각 비교는 포함하지 않습니다.
+
+### 공개 보고서와 논문 부록을 합쳐 양방향 편집
+
+Taylor 보고서, Guess Who 부록, Stackelberg 부록을 순서대로 지정합니다. 아래 예시는 내려받은 파일 이름을 짧게 바꾼 경우입니다.
+
+```powershell
+python -u scripts/native-pane/check.py --deep-public .\taylor.docx .\guess.docx .\game.docx
+```
+
+[Word 시험](../scripts/native-pane/deep_public.py)이 임시 사본을 합치고 병합 셀과 중첩 표, 그림, 수식, 비교용 문단을 추가합니다. [작업창 시험](../scripts/native-pane/deep-public.mjs)은 고유한 일반 문단에 표시를 붙여 적용합니다. 본문, 수식 구조와 속성, 문단별 그림과 크기, 표, 차트 값, 각주, 필드, 구역을 적용 직후와 실행 취소·다시 실행 후에 대조합니다.
+
+이어서 Word에서 문장, 수식, 바깥 표와 안쪽 표의 셀, 그림 크기를 바꿉니다. 표는 원본 표식으로 유지하고 작업창 전체가 예상한 Markdown과 일치하는지 두 번 읽어 확인합니다. 저장한 문서를 다시 열어 Word 본문과 개체를 비교합니다. 이 시험은 페이지별 시각 비교를 포함하지 않습니다. 공개 문서 시험의 버튼 응답 대기는 최대 95초입니다.
 
 ## 공개 Obsidian 노트로 실제 Word 검사
 

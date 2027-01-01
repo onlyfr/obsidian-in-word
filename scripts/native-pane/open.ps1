@@ -116,7 +116,7 @@ if ($InsertOnly) { $read=Find-Name "새로 삽입" }
 if ($ApplyOnly) { $read = Find-Name "적용" }
 $readTimer=[Diagnostics.Stopwatch]::StartNew()
 [void][PaneTest.ButtonClick]::SendMessage([IntPtr]$read.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
-$deadline=[DateTime]::UtcNow.AddSeconds($(if ($LongInput) {95} else {8}))
+$deadline=[DateTime]::UtcNow.AddSeconds($(if ($LongInput -or $env:OIW_PUBLIC_DOC) {95} else {8}))
 do {
     try { $nodes=$root.FindAll(4,[System.Windows.Automation.Condition]::TrueCondition) }
     catch [System.Windows.Automation.ElementNotAvailableException] {

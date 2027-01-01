@@ -332,6 +332,9 @@ def prepare_editor(cleanup, repo, dll, options):
     if options.restore_rollback:
         from restore import build_rollback_fixture
         build_rollback_fixture(repo,fixture,dll)
+    if options.deep_public:
+        from deep_public import prepare
+        prepare(options.deep_public,fixture,editor)
     if options.public:
         from public_docs import prepare
         data.sample = prepare(Path(options.public), fixture, editor)

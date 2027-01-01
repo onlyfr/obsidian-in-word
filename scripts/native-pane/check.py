@@ -12,7 +12,7 @@ from word_session import check_unregistered, owned_word, register_fixture
 # A splatted PowerShell string becomes individual characters. Never silently
 # run the default suite when a scenario name was split or misspelled.
 scenarios = {
-    "--edit-session", "--actions", "--advanced", "--alignment", "--boundaries", "--bullets",
+    "--deep-public", "--edit-session", "--actions", "--advanced", "--alignment", "--boundaries", "--bullets",
     "--complex-scopes", "--compound", "--conversion-edges", "--dense", "--drafts",
     "--embeds", "--hybrid-edit", "--lists", "--long", "--many-math", "--md-stress",
     "--mixed-math-font", "--note-formats", "--notes", "--omml-syntax", "--plugins",
@@ -27,7 +27,9 @@ def parse_options(argv=None):
     parser=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     group=parser.add_mutually_exclusive_group()
     for scenario in sorted(scenarios):
-        if scenario in ("--vault","--public"):
+        if scenario=="--deep-public":
+            group.add_argument(scenario,nargs=3,metavar=("REPORT","GUESS","GAME"))
+        elif scenario in ("--vault","--public"):
             group.add_argument(scenario,metavar="PATH")
         else:
             group.add_argument(scenario,action="store_true")
@@ -55,6 +57,10 @@ def run_scenario(word,doc,pid,data,options):
     if options.vault:
         from vault_notes import run_note
         run_note(word, doc, data.note, fixture)
+        return
+    if options.deep_public:
+        from deep_public import exercise
+        exercise(word,fixture)
         return
     if options.public:
         from public_docs import exercise
