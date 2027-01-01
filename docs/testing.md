@@ -21,11 +21,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/native-pane/chec
 
 ## 실제 Word 검사
 
-64비트 데스크톱 Word, WebView2, Python과 pywin32가 필요합니다. Word를 닫고 네이티브 추가 기능이 등록되지 않은 시험 계정에서 실행합니다. [검사기](../scripts/native-pane/check.py)는 임시 사본을 등록하며 기존 등록이 있으면 중단합니다. 검사 중에는 Word 창의 선택이나 포커스를 바꾸지 마세요.
+64비트 데스크톱 Word, WebView2, Python과 pywin32가 필요합니다. Word를 닫고 네이티브 추가 기능이 등록되지 않은 시험 계정에서 실행합니다. [검사기](../scripts/native-pane/check.py)는 임시 사본을 등록하며 기존 등록이 있으면 중단합니다. 기본 실행은 백그라운드입니다. 다른 앱은 계속 사용할 수 있지만 시험용 등록이 해제될 때까지 다른 Word 창을 열지 마세요. 숨김 모드에서는 현재 소스와 .NET SDK가 필요합니다.
+
+리본, 작업창 배치, 실제 포커스 이동을 확인하려면 `--visible`을 붙이고 Word 창의 선택이나 포커스를 바꾸지 마세요. 덮어쓰기 확인창(`--actions`), 배포 ZIP(`OIW_NATIVE_PACKAGE`), 이전 버전에서의 업데이트(`OIW_PREVIOUS_NATIVE_PACKAGE`) 검사는 `--visible`이 필수입니다. 화면이 필요한 검사는 자동으로 창을 띄우지 않고 실행 전에 중단합니다.
 
 ```powershell
+python -m unittest discover -s scripts/native-pane -p test_driver.py
 python -u scripts/native-pane/check.py
 python -u scripts/native-pane/check.py --restore-sections
+python -u scripts/native-pane/check.py --md-stress
+python -u scripts/native-pane/check.py --visible --actions
 ```
 
 [실행기](../scripts/native-pane/check.py)가 검사 옵션을 해석합니다. [Word 세션](../scripts/native-pane/word_session.py)은 임시 등록과 직접 시작한 Word의 종료를 담당합니다. [편집기 준비](../scripts/native-pane/editor_fixture.py)와 [플러그인·초안 준비](../scripts/native-pane/plugin_fixture.py)는 임시 사본에만 시험 코드를 넣습니다.
@@ -41,7 +46,7 @@ python -u scripts/native-pane/check.py --restore-sections
 | 목록·책갈피·추적·보호 개체 | `--lists`, `--complex-scopes`, `--dense`, `--embeds`, `--boundaries`, `--protected` | [scope_checks.py](../scripts/native-pane/scope_checks.py) |
 | 경고 유형 필터·원문 이동·노트 서식·글머리표 | `--preflight`, `--repeat-style`, `--note-formats`, `--bullets` | [format_checks.py](../scripts/native-pane/format_checks.py) |
 | 수식 문법·혼합 편집·글꼴·정렬 | `--omml-syntax`, `--hybrid-edit`, `--mixed-math-font`, `--alignment` | [equation_checks.py](../scripts/native-pane/equation_checks.py) |
-| 스타일·적용 동작·첨부 그림 | `--styles`, `--actions`, `--notes` | [style_checks.py](../scripts/native-pane/style_checks.py) |
+| 스타일·적용 동작·첨부 그림 | `--styles`, `--reapply`(Undo 후 재적용·새로 삽입), `--visible --actions`(덮어쓰기 확인창 포함), `--notes` | [style_checks.py](../scripts/native-pane/style_checks.py) |
 | 대량 수식·20만 자 입력 | `--many-math`, `--long` | [large_checks.py](../scripts/native-pane/large_checks.py) |
 | 다단 문서 복원·대량 편집 | `--stress`, `--md-stress` | [stress.py](../scripts/native-pane/stress.py) |
 
@@ -115,7 +120,7 @@ Taylor 보고서, Guess Who 부록, Stackelberg 부록을 순서대로 지정합
 python -u scripts/native-pane/check.py --hidden --deep-public .\taylor.docx .\guess.docx .\game.docx
 ```
 
-`--hidden`은 이 합본 시험에만 사용할 수 있습니다. [숨김 실행기](../scripts/native-pane/hidden_pane.py)는 임시 빌드에만 `TEST_HIDDEN`을 정의합니다. Word와 문서 창을 숨기고 Word UI 스레드에서 실제 편집기와 WebView2를 초기화합니다. 리본 조작이나 키 입력 없이 읽기·적용 버튼의 이벤트를 호출합니다. 실행 전 Word를 닫고, 시험용 등록을 해제할 때까지 다른 Word 창을 열지 마세요. 다른 앱은 계속 사용할 수 있습니다. 리본이나 포커스 동작을 볼 때는 `--hidden`을 생략하세요.
+`--hidden`은 기본 동작을 명시합니다. [숨김 실행기](../scripts/native-pane/hidden_pane.py)는 임시 빌드에만 `TEST_HIDDEN`을 정의합니다. Word와 문서 창을 숨기고 Word UI 스레드에서 실제 편집기와 WebView2를 초기화합니다. 리본 조작이나 키 입력 없이 읽기·적용 버튼의 이벤트를 호출합니다. 실행 전 Word를 닫고, 시험용 등록을 해제할 때까지 다른 Word 창을 열지 마세요. 다른 앱은 계속 사용할 수 있습니다. 숨겨진 WebView2에서 경고창과 설정창을 닫을 때는 실제 편집기의 닫힘 처리까지 검사합니다.
 
 숨김 실행은 합본에 앞서 별도 문서에서 공백, 문자 참조처럼 생긴 문자열, 꺾쇠 URL을 확인합니다. 이어서 행렬 옆 수식을 고치고 행렬 열 정렬과 색을 실행 취소·다시 실행·저장 후 재열기까지 대조합니다.
 

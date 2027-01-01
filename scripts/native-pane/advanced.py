@@ -1,14 +1,13 @@
 """Real Word checks for selection-local edits, equations and list templates."""
-from pathlib import Path
 import shutil
-import subprocess
 from time import monotonic
+
+from pane_driver import open_document, pane_actions
 
 
 def exercise(word,doc,fixture,upgrade,compound):
     def pane(*args):
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=105)
+        pane_actions(doc)(*args, timeout=105)
 
     if upgrade:
         pane("Long input ready","-Open","-LongInput")
@@ -60,7 +59,7 @@ def exercise(word,doc,fixture,upgrade,compound):
                         data,count=re.subn(rb'<w:r\b[^>]*><w:t>'+text.encode()+rb'</w:t></w:r>',markup.encode(),data)
                         assert count==1
                 out.writestr(name,data)
-        doc=word.Documents.Open(str(source),AddToRecentFiles=False)
+        doc=open_document(word,str(source),AddToRecentFiles=False)
         print("Initial revisions",[(r.Type,ascii(r.Range.Text)) for r in doc.Revisions])
         pane("-Open","-OpenOnly")
         verify,undone=complex_edit(doc,fixture,pane)
@@ -106,7 +105,7 @@ def exercise(word,doc,fixture,upgrade,compound):
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     copy=fixture/"verify.docx"
     shutil.copyfile(saved,copy)
-    reopened=word.Documents.Open(str(copy),ReadOnly=True,AddToRecentFiles=False)
+    reopened=open_document(word,str(copy),ReadOnly=True,AddToRecentFiles=False)
     print("Checking reopen")
     try: verify(reopened)
     finally: reopened.Close(0)
@@ -114,10 +113,11 @@ def exercise(word,doc,fixture,upgrade,compound):
 
 
 def complex_edit(doc,fixture,pane):
-    from PIL import Image
-    from hashlib import sha256
     import base64
+    from hashlib import sha256
     from xml.etree import ElementTree as ET
+
+    from PIL import Image
     def find(text):
         r=doc.Content
         assert r.Find.Execute(text,MatchCase=True,MatchWholeWord=True,Wrap=0)

@@ -1,13 +1,13 @@
-from pathlib import Path
-import subprocess
-import os
 import json
+import os
+
+from pane_driver import open_document, pane_actions
+from word_session import hidden_session
 
 
 def run_omml_syntax(word,doc,fixture):
     def pane(*args):
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=60)
+        pane_actions(doc)(*args, timeout=60)
     def verify(changed):
         assert doc.InlineShapes.Count==0 and doc.OMaths.Count==9,ascii(doc.Content.Text)
         from xml.etree.ElementTree import fromstring
@@ -30,7 +30,7 @@ def run_omml_syntax(word,doc,fixture):
     saved=fixture/"syntax.docx"
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     doc.Close(0)
-    doc=word.Documents.Open(str(saved),AddToRecentFiles=False)
+    doc=open_document(word,str(saved),AddToRecentFiles=False)
     verify(True)
     pane("-Open","-OpenOnly")
     doc.Paragraphs(1).Range.Select()
@@ -40,12 +40,12 @@ def run_omml_syntax(word,doc,fixture):
 
 def run_hybrid_edit(word,doc,fixture):
     def pane(*args):
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=60)
+        pane_actions(doc)(*args, timeout=60)
     long=r"\boxed{"+r"\,x"*41+"+a}"
     # Retry only reads rejected while Word finishes processing a pane click.
     def verify(*args):
         import time
+
         import pywintypes
         deadline=time.monotonic()+3
         while True:
@@ -124,12 +124,11 @@ def run_hybrid_edit(word,doc,fixture):
         state=after
     # A second window must not discard the first pane or receive its changes.
     first=doc.ActiveWindow
-    other=word.Documents.Add()
+    other=word.Documents.Add(Visible=not hidden_session.get())
     try:
         other.Content.Text="Another document"
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(other.ActiveWindow.Hwnd),"-Open","-OpenOnly"],check=True,timeout=45)
-        first.Activate()
+        pane_actions(other)('-Open', '-OpenOnly', timeout=45)
+        if not hidden_session.get(): first.Activate()
         pane(markdown(*state),"-Existing")
         verify(*state)
         assert other.Content.Text=="Another document\r"
@@ -138,7 +137,7 @@ def run_hybrid_edit(word,doc,fixture):
     saved=fixture/"hybrid-edit.docx"
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     doc.Close(0)
-    doc=word.Documents.Open(str(saved),AddToRecentFiles=False)
+    doc=open_document(word,str(saved),AddToRecentFiles=False)
     verify(*state)
     pane("-Open","-OpenOnly")
     select()
@@ -154,8 +153,8 @@ def run_hybrid_edit(word,doc,fixture):
 def run_mixed_math_font(word,doc,fixture):
     from urllib.parse import unquote
     from xml.etree.ElementTree import fromstring
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=45)
     doc.Content.Text="Before y after"
     doc.OMaths.Add(doc.Range(7,8))
     doc.Content.Font.Name="Cambria Math"
@@ -165,7 +164,7 @@ def run_mixed_math_font(word,doc,fixture):
     doc.Content.Select()
     assert doc.Content.Font.Size==9999999 and doc.Content.Font.Color==9999999
     before=doc.Content.Text
-    subprocess.run([*pane,"$y$","-Raster"],check=True,timeout=60)
+    pane('$y$', '-Raster', timeout=60)
     assert doc.InlineShapes.Count==1 and doc.OMaths.Count==0
     parts=doc.CustomXMLParts.SelectByNamespace("urn:obsidian-in-word:sidecar:v1")
     entries=json.loads(unquote(fromstring(parts.Item(1).XML).text))
@@ -176,8 +175,8 @@ def run_mixed_math_font(word,doc,fixture):
 
 
 def run_alignment(word,doc,fixture,mode):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)
+    pane=pane_actions(doc)
+    pane('Long input ready', '-Open', '-LongInput', timeout=90)
     def check_alignment():
         rows=[(p.Range.Text.rstrip("\r"),p.Alignment) for p in doc.Paragraphs if p.Range.Text!="\r"]
         print(mode,ascii(rows))

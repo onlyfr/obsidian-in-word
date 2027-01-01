@@ -1,20 +1,19 @@
-from pathlib import Path
-import subprocess
+from pane_driver import pane_actions
 
 
 def run_preflight(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"Review jump passed","-Open","-ApplyOnly"],check=True,timeout=45)
+    pane=pane_actions(doc)
+    pane('Review jump passed', '-Open', '-ApplyOnly', timeout=45)
     assert doc.Content.Text=="\r"
-    subprocess.run([*pane,"이미지 1개","-ApplyOnly"],check=True,timeout=45)
+    pane('이미지 1개', '-ApplyOnly', timeout=45)
     assert "absent-image-oiw.png" in doc.Content.Text and "$broken" in doc.Content.Text
     assert doc.Undo() and doc.Content.Text=="\r"
     print("PASS: preflight warnings, jump, unchanged Word, apply anyway and Undo")
 
 
 def run_repeat_style(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=45)
     doc.Content.Text="Cycle0 Format end"
     r=doc.Range(7,13)
     r.Font.Bold=True
@@ -24,7 +23,7 @@ def run_repeat_style(word,doc,fixture):
         doc.Range(0,17).Select()
         selected=doc.ActiveWindow.Selection.Range
         assert (selected.Start,selected.End,selected.StoryType)==(0,17,1)
-        subprocess.run([*pane,"Cycle"+str(trial),"-EditText"],check=True,timeout=55)
+        pane('Cycle' + str(trial), '-EditText', timeout=55)
         r=doc.Range(7,13)
         print(trial,ascii(doc.Content.Text),r.Font.Bold,r.Font.Italic,r.Shading.BackgroundPatternColor)
         assert doc.Content.Text=="Cycle"+str(trial+1)+" Format end\r"
@@ -34,8 +33,8 @@ def run_repeat_style(word,doc,fixture):
 
 
 def run_note_formats(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)
+    pane=pane_actions(doc)
+    pane('Long input ready', '-Open', '-LongInput', timeout=90)
     def locate(text):
         r=doc.Content.Duplicate
         assert r.Find.Execute(text,MatchWildcards=False)
@@ -68,8 +67,8 @@ def run_note_formats(word,doc,fixture):
 
 
 def run_bullets(word,doc,fixture,mode):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=90)
+    pane=pane_actions(doc)
+    pane('Long input ready', '-Open', '-LongInput', timeout=90)
     def verify_bullets():
         rows=[(p.Range.Text.rstrip("\r"),p.Range.ListFormat.ListString,p.Range.ListFormat.ListLevelNumber) for p in doc.Paragraphs if p.Range.Text!="\r"]
         print(mode,ascii(rows))
@@ -85,7 +84,7 @@ def run_bullets(word,doc,fixture,mode):
     verify_bullets()
     old=doc.Content.Text
     doc.Content.Select()
-    subprocess.run([*pane,"Nested","-Blocks"],check=True,timeout=60)
+    pane('Nested', '-Blocks', timeout=60)
     expected=old.replace("☐ Nested","☑ Edited").replace("☐ Task","☑ Task")
     assert "☑ Edited" in expected and doc.Content.Text==expected,ascii(doc.Content.Text)
     assert doc.Undo() and doc.Content.Text==old and doc.Redo() and doc.Content.Text==expected

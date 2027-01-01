@@ -1,10 +1,10 @@
 """Desktop Word stress case. Run via check.py --stress on a disposable registration."""
-from hashlib import sha256
-from pathlib import Path
 import re
-import subprocess
+from hashlib import sha256
 from time import perf_counter
 from xml.etree import ElementTree as ET
+
+from pane_driver import open_document, pane_actions
 
 
 def snapshot(doc):
@@ -36,12 +36,11 @@ def compare(doc, expected, step):
 
 
 def run_stress(word, doc, fixture, repo, edit_md=False):
-    pane = ["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
-            str(doc.ActiveWindow.Hwnd)]
+    pane=pane_actions(doc)
 
     def click(*args):
         start = perf_counter()
-        subprocess.run([*pane, *args], check=True, timeout=60)
+        pane(*args, timeout=60)
         print(args[0], round(perf_counter() - start, 2), "s including UI automation")
 
     def at(token):
@@ -129,7 +128,7 @@ def run_stress(word, doc, fixture, repo, edit_md=False):
         click(f"시험 {cycle * 2} PASS")
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
     doc.Close(0)
-    reopened = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
+    reopened = open_document(word,str(saved), ReadOnly=True, AddToRecentFiles=False)
     compare(reopened, before, "reopen")
     print("PASS: composite body, Word edits, repeated Markdown, restore, Undo/Redo and reopen")
 
@@ -184,7 +183,7 @@ def check_markdown(word, doc, fixture, click):
     saved = fixture / "md-stress.docx"
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
     doc.Close(0)
-    reopened = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
+    reopened = open_document(word,str(saved), ReadOnly=True, AddToRecentFiles=False)
     verify(reopened, expected, "reopen")
 
 

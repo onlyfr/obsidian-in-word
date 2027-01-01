@@ -1,6 +1,7 @@
-from pathlib import Path
-import subprocess
 import os
+import subprocess
+
+from pane_driver import open_document, pane_actions
 
 
 def run_many_math(word,doc,fixture,mode,count,interval):
@@ -16,8 +17,7 @@ def run_many_math(word,doc,fixture,mode,count,interval):
     assert doc.Content.End==1 and not doc.Shapes.Count and not doc.Tables.Count
     started=time.monotonic()
     try:
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),"Long input ready","-Open","-LongInput"],check=True,timeout=260)
+        pane_actions(doc)('Long input ready', '-Open', '-LongInput', timeout=260)
     except subprocess.CalledProcessError:
         print("Word body end, shapes, tables after interruption:",doc.Content.End,doc.Shapes.Count,doc.Tables.Count)
         raise
@@ -66,12 +66,11 @@ def run_many_math(word,doc,fixture,mode,count,interval):
     saved=fixture/"many.docx"
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     doc.Close(0)
-    doc=word.Documents.Open(str(saved),AddToRecentFiles=False)
+    doc=open_document(word,str(saved),AddToRecentFiles=False)
     verify(doc)
     if mode=="images":
         doc.InlineShapes(1).Range.Select()
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),"$x_{0}^2$","-Open"],check=True,timeout=60)
+        pane_actions(doc)('$x_{0}^2$', '-Open', timeout=60)
     r=doc.Content
     assert r.Find.Execute("한글 문장 123 text")
     widths=[]
@@ -87,11 +86,11 @@ def run_many_math(word,doc,fixture,mode,count,interval):
 
 
 def run_long(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+    pane=pane_actions(doc)
     assert doc.Content.End==1 and not doc.Shapes.Count and not doc.Tables.Count
-    subprocess.run([*pane,"Limit input ready","-Open","-LongInput"],check=True,timeout=60)
+    pane('Limit input ready', '-Open', '-LongInput', timeout=60)
     assert doc.Content.Text=="\r"
-    subprocess.run([*pane,"Long input ready","-LongInput"],check=True,timeout=130)
+    pane('Long input ready', '-LongInput', timeout=130)
     text=doc.Content.Text
     assert "Start" in text and "EndMarker" in text and "# literal $z$" in text
     start="# Start\n\n$x^2$\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n~~~txt\n# literal $z$\n~~~\n\n"
@@ -118,6 +117,6 @@ def run_long(word,doc,fixture):
     saved=fixture/"long.docx"
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
     doc.Close(0)
-    doc=word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
+    doc=open_document(word,str(saved), ReadOnly=True, AddToRecentFiles=False)
     verify_long(doc)
     print("PASS: 200001 refused, 200000 Markdown to blank Word, headings, code, table, math, Undo/Redo and reopen")

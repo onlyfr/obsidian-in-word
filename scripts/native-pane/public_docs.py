@@ -1,7 +1,4 @@
 """Opt-in local DOCX fixtures. See docs/testing.md for sources."""
-from collections import Counter
-from hashlib import sha256
-from pathlib import Path
 import base64
 import io
 import json
@@ -11,6 +8,12 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
+from hashlib import sha256
+from pathlib import Path
+
+from pane_driver import open_document
+from word_session import hidden_session
 
 INPUTS = {
     "ee27455db631c9ca65c90da83fa2fece6655fc71224b0e742d519e27dc763752": "london",
@@ -79,8 +82,8 @@ def snapshot(doc):
 
 
 def exercise(word, path):
-    doc = word.Documents.Open(str(path), AddToRecentFiles=False, ReadOnly=False, ConfirmConversions=False)
-    doc.Activate()
+    doc = open_document(word, str(path), AddToRecentFiles=False, ReadOnly=False, ConfirmConversions=False)
+    if not hidden_session.get(): doc.Activate()
     click = pane_actions(doc)
     tracking = bool(doc.TrackRevisions)
     initial_revisions = doc.Revisions.Count
@@ -148,11 +151,14 @@ def exercise(word, path):
     saved = path.with_name("result.docx")
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
     doc.Close(0)
-    reopened = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
+    reopened = open_document(word, str(saved), ReadOnly=True, AddToRecentFiles=False)
     verify(reopened, edited, "reopen")
 
 
 def pane_actions(doc):
+    if hidden_session.get():
+        from hidden_pane import actions
+        return actions(doc.Application,doc)
     pane = ["powershell.exe", "-NoProfile", "-File", str(Path(__file__).with_name("open.ps1")),
             str(doc.ActiveWindow.Hwnd)]
 

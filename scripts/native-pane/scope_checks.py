@@ -1,11 +1,12 @@
-from pathlib import Path
-import subprocess
 import shutil
+
+from pane_driver import open_document, pane_actions
+from word_session import hidden_session
 
 
 def run_complex_scopes(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=40)
     doc.Content.Text="First edit\rOuter begin\rInner text\rOuter end\rTable before\rTable after\rTracked start\rTracked end\rLast edit"
     def span(a,b):
         return doc.Range(doc.Paragraphs(a).Range.Start,doc.Paragraphs(b).Range.End-1)
@@ -20,9 +21,9 @@ def run_complex_scopes(word,doc,fixture):
     doc.Bookmarks.Add("AcrossTable",doc.Range(span(5,5).Start,table.Range.End+11))
     original=doc.Content.Text
     table.Range.Select()
-    subprocess.run([*pane,"[Word 원본 책갈피"],check=True,timeout=60)
+    pane('[Word 원본 책갈피', timeout=60)
     doc.Content.Select()
-    subprocess.run([*pane,"[Word 원본 변경 추적","-Blocks"],check=True,timeout=75)
+    pane('[Word 원본 변경 추적', '-Blocks', timeout=75)
     def verify(text):
         assert doc.Content.Text==text,ascii(doc.Content.Text)
         assert sorted(x.Title for x in doc.ContentControls)==["Inner","Outer"]
@@ -38,8 +39,8 @@ def run_complex_scopes(word,doc,fixture):
 
 
 def run_lists(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=40)
     doc.Content.Text="First edit\rBullet alpha\rBullet beta\rBetween\rNumber first\rNumber second\rHidden start\rHidden middle\rHidden end\rLast edit"
     def span(a,b):
         return doc.Range(doc.Paragraphs(a).Range.Start,doc.Paragraphs(b).Range.End-1)
@@ -52,15 +53,15 @@ def run_lists(word,doc,fixture):
     # Drop only the selected suffix, keeping the paragraph mark before the bullet.
     span(1,1).Text="KeepRemove me"
     doc.Range(4,span(3,3).End).Select()
-    subprocess.run([*pane,"Remove me","-DeleteBlock"],check=True,timeout=60)
+    pane('Remove me', '-DeleteBlock', timeout=60)
     assert doc.Content.Text==original.replace("First edit","Keep"),ascii(doc.Content.Text)
     assert doc.Paragraphs(2).Range.ListFormat.ListType==2
     assert doc.Undo() and doc.Content.Text==original.replace("First edit","KeepRemove me")
     span(1,1).Text="First edit"
     span(8,8).Select()
-    subprocess.run([*pane,"[Word 원본 책갈피"],check=True,timeout=60)
+    pane('[Word 원본 책갈피', timeout=60)
     doc.Content.Select()
-    subprocess.run([*pane,"Bullet alpha","-Blocks"],check=True,timeout=60)
+    pane('Bullet alpha', '-Blocks', timeout=60)
     expected=original.replace("First edit","First edit\rAdded before").replace("Between\r","").replace("Bullet alpha","Bullet changed").replace("Number second","Number edited")
     def verify(d,text):
         assert d.Content.Text==text,ascii(d.Content.Text)
@@ -80,15 +81,15 @@ def run_lists(word,doc,fixture):
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     snapshot=fixture/"check-lists.docx"
     shutil.copyfile(saved,snapshot)
-    reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+    reopened=open_document(word,str(snapshot),ReadOnly=True,AddToRecentFiles=False)
     try: verify(reopened,expected)
     finally: reopened.Close(0)
     print("PASS: native bullet and numbered text, hidden bookmark, bold, undo, redo and reopen")
 
 
 def run_dense(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=40)
     prefix="outside text\r"*1100
     body="Before fixture\rRemove me\r"+"".join(f"Row {i:04} unchanged\r" for i in range(300))+"Tail fixture\r"
     doc.Content.Text=prefix+body+"other text\r"*16000
@@ -99,26 +100,26 @@ def run_dense(word,doc,fixture):
     original=doc.Content.Text
     for _ in range(3):
         doc.Range(start,start+len(body)).Select()
-        subprocess.run([*pane,"Before fixture","-DeleteBlock"],check=True,timeout=90)
+        pane('Before fixture', '-DeleteBlock', timeout=90)
         assert doc.Content.Text==original.replace("Remove me\r","")
         assert doc.Bookmarks("Inside").Range.Text=="Row 00"
         assert doc.Undo() and doc.Content.Text==original
     doc.Range(start,start+len(body)).Select()
-    subprocess.run([*pane,"Before fixture","-PartialDraft"],check=True,timeout=60)
-    subprocess.run([*pane,"선택한 본문을 적용했습니다.","-PartialApply"],check=True,timeout=60)
+    pane('Before fixture', '-PartialDraft', timeout=60)
+    pane('선택한 본문을 적용했습니다.', '-PartialApply', timeout=60)
     assert doc.Content.Text==original.replace("Before fixture","Local fixture")
     assert doc.Undo() and doc.Content.Text==original
     print("PASS: dense document",len(original),"characters",doc.Bookmarks.Count,"bookmarks")
 
 
 def run_embeds(word,doc,fixture):
-    from zipfile import ZipFile
     from xml.etree import ElementTree as ET
+    from zipfile import ZipFile
     payload=fixture/"payload.docx"
     doc.Content.Text="Embedded content"
     doc.SaveAs2(str(payload),FileFormat=16,AddToRecentFiles=False)
     doc.Close(0)
-    doc=word.Documents.Add()
+    doc=word.Documents.Add(Visible=not hidden_session.get())
     doc.Content.Text="First edit\rChart here\rEmbedded here\rLast edit"
     base=fixture/"base.docx"
     doc.SaveAs2(str(base),FileFormat=16,AddToRecentFiles=False)
@@ -153,12 +154,12 @@ def run_embeds(word,doc,fixture):
             <c:pieChart><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numLit><c:ptCount val="2"/>
             <c:pt idx="0"><c:v>17</c:v></c:pt><c:pt idx="1"><c:v>42</c:v></c:pt>
             </c:numLit></c:val></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>""")
-    doc=word.Documents.Open(str(source),AddToRecentFiles=False)
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+    doc=open_document(word,str(source),AddToRecentFiles=False)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=40)
     old=doc.Content.Text
     doc.Content.Select()
-    subprocess.run([*pane,"[Word 원본 차트","-Blocks"],check=True,timeout=75)
+    pane('[Word 원본 차트', '-Blocks', timeout=75)
     expected=old.replace("First edit","Changed first").replace("Last edit","Changed last")
     assert doc.Content.Text==expected and doc.InlineShapes.Count==2
     assert doc.Undo() and doc.Content.Text==old
@@ -172,14 +173,14 @@ def run_embeds(word,doc,fixture):
         assert embedded(src)==embedded(dst)
         chart=ET.fromstring(dst.read("word/charts/chart1.xml"))
         assert [v.text for v in chart.findall(".//{*}pt/{*}v")]==["17","42"]
-    doc=word.Documents.Open(str(saved),ReadOnly=True,AddToRecentFiles=False)
+    doc=open_document(word,str(saved),ReadOnly=True,AddToRecentFiles=False)
     assert doc.Content.Text==expected and doc.InlineShapes.Count==2
     print("PASS: chart values and embedded Word payload survived edits, Undo/Redo and reopen")
 
 
 def run_boundaries(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=40)
     doc.Content.Text="First edit\rBook start\rBook middle\rBook end\rNote start\rNote middle\rNote end\rBox start\rBox middle\rBox end\rDiagram\rLast edit"
     def span(first,last):
         return doc.Range(doc.Paragraphs(first).Range.Start,doc.Paragraphs(last).Range.End-1)
@@ -189,14 +190,14 @@ def run_boundaries(word,doc,fixture):
     span(3,3).Font.Italic=True
     for i,label in [(3,"책갈피"),(6,"메모"),(9,"콘텐츠 컨트롤")]:
         span(i,i).Select()
-        subprocess.run([*pane,"[Word 원본 "+label],check=True,timeout=75)
+        pane('[Word 원본 ' + label, timeout=75)
         print("PASS: middle paragraph",i)
     pos=doc.Paragraphs(11).Range.Start
     art=doc.InlineShapes.AddSmartArt(word.SmartArtLayouts(1),doc.Range(pos,pos))
     art.SmartArt.AllNodes(1).TextFrame2.TextRange.Text="Keep diagram"
     old=doc.Content.Text
     doc.Content.Select()
-    subprocess.run([*pane,"[Word 원본 SmartArt","-Blocks"],check=True,timeout=60)
+    pane('[Word 원본 SmartArt', '-Blocks', timeout=60)
     def verify(d,text):
         assert d.Content.Text==text,ascii(d.Content.Text)
         assert d.Bookmarks("Across").Range.Text=="Book start\rBook middle\rBook end"
@@ -216,15 +217,15 @@ def run_boundaries(word,doc,fixture):
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     snapshot=fixture/"reopen.docx"
     shutil.copyfile(saved,snapshot)
-    reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+    reopened=open_document(word,str(snapshot),ReadOnly=True,AddToRecentFiles=False)
     try: verify(reopened,expected)
     finally: reopened.Close(0)
     print("PASS: enclosing ranges, SmartArt, edits, Undo/Redo and reopen")
 
 
 def run_protected(word,doc,fixture):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=40)
+    pane=pane_actions(doc)
+    pane('-Open', '-OpenOnly', timeout=40)
     doc.Content.Text="First edit\rFootnote text\rLink label\rBookmark text\rComment text\rField text\rEndnote text\rControl text\rList text\rLast edit"
     def target(text):
         r=doc.Content.Duplicate
@@ -247,7 +248,7 @@ def run_protected(word,doc,fixture):
     doc.Fields.Add(r,33)
     old=doc.Content.Text
     doc.Content.Select()
-    subprocess.run([*pane,"[Word 원본 각주","-Blocks"],check=True,timeout=60)
+    pane('[Word 원본 각주', '-Blocks', timeout=60)
     def verify(d,expected):
         assert d.Content.Text==expected,ascii(d.Content.Text)
         assert d.Bookmarks("FixtureKey").Range.Text=="Bookmark text"
@@ -267,7 +268,7 @@ def run_protected(word,doc,fixture):
     doc.SaveAs2(str(saved),FileFormat=16)
     snapshot=fixture/"check-protected.docx"
     shutil.copyfile(saved,snapshot)
-    reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+    reopened=open_document(word,str(snapshot),ReadOnly=True,AddToRecentFiles=False)
     try: verify(reopened,expected)
     finally: reopened.Close(0)
     print("PASS: notes, hyperlink, bookmark, comment, field, content control and list survived edits, Undo/Redo and reopen")

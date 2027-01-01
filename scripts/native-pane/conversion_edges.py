@@ -1,9 +1,10 @@
 """Desktop Word regression tests for Markdown and TeX that previously lost structure."""
-from pathlib import Path
 import base64
 import json
-import subprocess
+from pathlib import Path
 from xml.etree import ElementTree as ET
+
+from pane_driver import open_document, pane_actions
 
 
 def prepare(editor):
@@ -38,8 +39,7 @@ def prepare(editor):
 
 def exercise(word,doc,fixture):
     def pane(*args):
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=110)
+        pane_actions(doc)(*args, timeout=110)
 
     def verify(d):
         text=d.Content.Text
@@ -70,7 +70,7 @@ def exercise(word,doc,fixture):
     saved=fixture/"edges.docx"
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     doc.Close(0)
-    reopened=word.Documents.Open(str(saved),ReadOnly=True,AddToRecentFiles=False)
+    reopened=open_document(word,str(saved),ReadOnly=True,AddToRecentFiles=False)
     verify(reopened)
     lists(reopened)
     print("PASS: nested OMML, unmatched image, alt TeX, style omission, subtree insert, undo/redo and reopen")

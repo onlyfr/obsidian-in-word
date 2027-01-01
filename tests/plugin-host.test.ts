@@ -258,3 +258,69 @@ it.each([true,false])("ignores a superseded asynchronous plugin load (reject=%s)
  expect(document.querySelector('style[data-plugin="toy"]')).toBeNull();
  host.unload("toy");
 });
+
+describe("editor plugin interoperability", () => {
+  it("replaces reversed and multi-line selections atomically and preserves the main cursor", async () => {
+    const {history,undo}=await import("@codemirror/commands");
+    const view=new EditorView({doc:"abc def",extensions:[history(),EditorState.allowMultipleSelections.of(true)]});
+    const editor=new ObsidianEditor(view);
+    const p=(ch:number)=>({line:0,ch});
+    try {
+      editor.setSelections([{anchor:p(3),head:p(0)},{anchor:p(4),head:p(7)}],1);
+      expect(editor.getRange(p(3),p(0))).toBe("abc");
+      expect(()=>editor.replaceSelections(["one"])).toThrow(RangeError);
+      editor.replaceSelections(["가\r\n나","xyz"]);
+      expect(editor.getValue()).toBe("가\n나 xyz");
+      expect(editor.getCursor()).toEqual({line:1,ch:5});
+      expect(undo(view)).toBe(true);
+      expect(editor.getValue()).toBe("abc def");
+      editor.replaceRange("A",p(3),p(0));
+      expect(editor.getValue()).toBe("A def");
+    } finally { view.destroy(); }
+  });
+
+  it("dispatches editor changes after CM updates and detaches listeners on reload and unload",async()=>{
+    const host=new PluginHost();
+    const src=`const {Plugin,Events}=require("obsidian");
+      module.exports=class extends Plugin {
+        onload(){
+          const w=this.app.workspace, events=new Events();
+          const fail=()=>this.count+=100;
+          this.count=0;
+          events.on("run",fail); events.off("run",fail);
+          w.offref(w.on("editor-change",fail));
+          events.on("run",function(){this.count++},this);
+          this.registerEvent(w.on("editor-change",(editor,view)=>{
+            if(view.editor===editor) events.trigger("run");
+            if(editor.getValue()==="first") editor.setValue("changed");
+          }));
+          w.on("editor-change",()=>this.count++);
+          this.addCommand({id:"count",name:"Count",callback:()=>{document.title=String(this.count)}});
+        }
+      }`;
+    const title=document.title;
+    const view=new EditorView({doc:"initial"});
+    const editor=new ObsidianEditor(view);
+    host.activeView=new MarkdownView(editor);
+    try {
+      expect((await host.load(manifest,src)).loaded).toBe(true);
+      const {StateEffect}=await import("@codemirror/state");
+      view.dispatch({effects:StateEffect.appendConfig.of(host.stateFields())});
+      editor.setCursor({line:0,ch:1});
+      editor.setValue("first");
+      await Promise.resolve(); await Promise.resolve();
+      expect(editor.getValue()).toBe("changed");
+      host.runCommand("toy:count");
+      expect(document.title).toBe("4");
+      editor.setValue("first");
+      host.unload("toy");
+      await Promise.resolve();
+      expect(editor.getValue()).toBe("first");
+      expect((await host.load(manifest,src)).loaded).toBe(true);
+      editor.setValue("second");
+      await Promise.resolve();
+      host.runCommand("toy:count");
+      expect(document.title).toBe("2");
+    } finally {host.unload("toy");view.destroy();document.title=title;}
+  });
+});

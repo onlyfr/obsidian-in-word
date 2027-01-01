@@ -28,3 +28,17 @@ it('allows plugin commands to open the plugin tab and closes through the button'
  document.getElementById('close-settings')!.click();
  expect((document.getElementById('settings-dialog') as HTMLDialogElement).open).toBe(false);
 });
+
+it("completes a settings command once even when WebView defers the close event",async()=>{
+ const controller=initSettingsDialog();
+ const dialog=document.getElementById("settings-dialog") as HTMLDialogElement;
+ const run=vi.fn();
+ controller.open("plugins");
+ dialog.addEventListener("settings-closed",run);
+ dialog.removeAttribute("open");
+ await Promise.resolve();
+ expect(run).toHaveBeenCalledTimes(1);
+ expect(document.activeElement).toBe(document.getElementById("open-settings"));
+ dialog.dispatchEvent(new Event("close"));
+ expect(run).toHaveBeenCalledTimes(1);
+});

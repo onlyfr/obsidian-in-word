@@ -144,7 +144,7 @@ Folding applies to top-level callouts with a separate title and body. Applying a
 
 ## Links, footnotes and lists
 
-- `[[Lecture notes|Review]]` opens the note in Obsidian. Use **••• → Internal link** to wrap a selection. Opening the link requires Obsidian and a matching note in the current vault.
+- `[[Lecture notes|Review]]` opens the note in Obsidian. Use **••• → Internal link** to wrap a selection. Opening the link requires Obsidian and a matching note in the current vault. Dollar signs and `%%` in note paths and aliases stay literal.
 - Choose **••• → Insert numbered footnote** to add a reference at the cursor or after selected text. The editor skips numbers already in use and moves the cursor to the new definition at the end of the document.
 - Reuse the same label to insert Word cross-references to the first footnote. If you reorder notes in Word, select the references and press **F9** to update their numbers. Inline notes such as `^[Details]` each create a separate footnote.
 - Footnotes use plain text. Indent continuation lines with four spaces or a tab. Leave a blank line before a new indented paragraph. Equations inside footnotes stop conversion.

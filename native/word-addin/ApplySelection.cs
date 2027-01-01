@@ -161,9 +161,13 @@ namespace ObsidianInWord.NativePane
 
         private bool ConfirmReplacement(dynamic range)
         {
+#if TEST_HIDDEN
+            throw new InvalidOperationException("Hidden test cannot confirm a replacement");
+#else
             string message=Ui("현재 Word 선택 영역을 작업창 내용으로 덮어쓸까요?");
             return MessageBox.Show(this,message+" ("+(range.End-range.Start)+")","Obsidian in Word",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+#endif
         }
 
         private object ApplyDirect(dynamic window,dynamic range,RichReply change,bool insertOnly,bool empty,

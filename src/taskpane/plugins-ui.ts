@@ -114,7 +114,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     }
     back.focus();
   };
-  dialog.addEventListener("close",()=>closeSettings());
+  dialog.addEventListener("settings-closed",()=>closeSettings());
   dialog.addEventListener("settings-section-change",()=>closeSettings());
   choice.onchange = () => {
     const id = choice.value;
@@ -157,7 +157,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     warning.hidden = !active || settings?.snippetsEnabled !== false;
   };
   warning.onclick = () => host.onOpenSettings?.(suiteId);
-  dialog.addEventListener("close",refreshSnippetWarning);
+  dialog.addEventListener("settings-closed",refreshSnippetWarning);
   const renderPicker = () => {
     const active = plugins.filter(p => p.enabled).sort((a,b) => a.manifest.name.localeCompare(b.manifest.name));
     picker.hidden = !active.length;
@@ -314,7 +314,7 @@ export async function initPlugins(view: EditorView, compartment: Compartment, se
     };
     const dialog = $<HTMLDialogElement>("settings-dialog");
     if (dialog.open && (command?.editorCallback || command?.editorCheckCallback)) {
-      dialog.addEventListener("close", () => { view.focus(); run(); }, {once:true});
+      dialog.addEventListener("settings-closed", () => { view.focus(); run(); }, {once:true});
       dialog.close();
     } else run();
   };

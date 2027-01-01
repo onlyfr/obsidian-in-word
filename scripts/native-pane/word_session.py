@@ -1,27 +1,35 @@
 """Registration and lifetime of Word instances owned exclusively by the test."""
-from contextlib import contextmanager
-from pathlib import Path
 import os
 import shutil
 import subprocess
 import winreg
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
 
 import win32api
 import win32com.client
 import win32event
 import win32process
 
+hidden_session = ContextVar("hidden_session",default=False)
+
 
 @contextmanager
 def owned_word(hidden=False):
     word = win32com.client.DispatchEx("Word.Application")
+    token = hidden_session.set(hidden)
     handle = None
     try:
         if hidden:
             word.DisplayAlerts = 0
+            if word.Visible:
+                raise RuntimeError("Word started with a visible window")
         else:
             word.Visible = True
         doc = word.Documents.Add(Visible=not hidden)
+        if hidden and doc.ActiveWindow.Visible:
+            raise RuntimeError("Word created a visible document")
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         handle = win32api.OpenProcess(0x00100000,False,pid)
         yield word,doc,pid
@@ -31,6 +39,7 @@ def owned_word(hidden=False):
             if handle and win32event.WaitForSingleObject(handle,45000) != win32event.WAIT_OBJECT_0:
                 raise RuntimeError("Owned Word process did not finish closing")
         finally:
+            hidden_session.reset(token)
             if handle:
                 handle.Close()
 

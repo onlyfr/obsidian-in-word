@@ -1,3 +1,4 @@
+import {whenClosed} from "./settings-dialog";
 import {ui,formatMessage,type MessageKey} from "./interface";
 import {noteBlockCounts} from "../convert/obsidian";
 import {EditorView} from "@codemirror/view";
@@ -121,7 +122,7 @@ export function prepareReview(source:string,view:EditorView,removed:{at:number;l
       document.body.append(dialog);
       try {
         dialog.showModal();
-        await new Promise<void>(resolve=>dialog.addEventListener("close",()=>resolve(),{once:true}));
+        await new Promise<void>(resolve=>whenClosed(dialog,resolve));
         if(view.state.doc!==doc) return false;
         if(jump) {
           view.dispatch({selection:{anchor:jump.from,head:jump.to},effects:EditorView.scrollIntoView(jump.from,{y:"center"})});

@@ -1,5 +1,6 @@
-from pathlib import Path
 import subprocess
+
+from pane_driver import open_document, pane_actions
 
 
 def build_rollback_fixture(repo, fixture, dll):
@@ -27,16 +28,10 @@ def run_restore(word, doc, fixture, sections, rollback):
     sections = sections or rollback
     from xml.etree import ElementTree as ET
 
-    pane = [
-        "powershell.exe",
-        "-NoProfile",
-        "-File",
-        str(Path(__file__).with_name("open.ps1")),
-        str(doc.ActiveWindow.Hwnd),
-    ]
+    pane=pane_actions(doc)
 
     def click(*args):
-        subprocess.run([*pane, *args], check=True, timeout=50)
+        pane(*args, timeout=50)
 
     doc.Content.Text = "One\rTwo\rThree\rFour\rFive\rSix\r"
     doc.Range(0, 3).Font.Bold = -1
@@ -108,6 +103,6 @@ def run_restore(word, doc, fixture, sections, rollback):
     saved = fixture / "restored.docx"
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
     doc.Close(0)
-    doc = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
+    doc = open_document(word,str(saved), ReadOnly=True, AddToRecentFiles=False)
     assert fingerprint() == before
     print("PASS: restore full body after deletion, Undo, Redo and reopen")

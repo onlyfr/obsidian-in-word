@@ -1,13 +1,14 @@
 """Pinned Obsidian lecture notes, supplied locally. No vault code or plugins are loaded."""
 
-from pathlib import Path
-from hashlib import sha256
-from urllib.parse import unquote
 import json
 import re
-import subprocess
 import unicodedata
 import xml.etree.ElementTree as ET
+from hashlib import sha256
+from pathlib import Path
+from urllib.parse import unquote
+
+from pane_driver import open_document, pane_actions
 
 # Markdown SHA-256, native math count, table count, source image occurrences.
 NOTES = {
@@ -39,23 +40,10 @@ def prepare_note(directory, editor):
 
 
 def run_note(word, doc, note, fixture):
-    pane = [
-        "powershell.exe",
-        "-NoProfile",
-        "-File",
-        str(Path(__file__).with_name("open.ps1")),
-        str(doc.ActiveWindow.Hwnd),
-    ]
+    pane=pane_actions(doc)
     assert doc.Content.End == 1
     missing = 6 if note["name"] == "project" else 0
-    cmd = subprocess.run(
-        [*pane, "Long input ready", "-Open", "-LongInput", "-MissingImages", str(missing)],
-        timeout=280,
-        capture_output=True,
-    )
-    if cmd.returncode:
-        print(cmd.stderr.decode("utf8", "replace").split(" / ")[0][:200], doc.Content.End)
-        cmd.check_returncode()
+    pane("Long input ready","-Open","-LongInput","-MissingImages",str(missing),timeout=280)
 
     def snapshot(document):
         xml = ET.fromstring(document.Content.WordOpenXML)
@@ -125,7 +113,7 @@ def run_note(word, doc, note, fixture):
     saved = fixture / "converted.docx"
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
     doc.Close(0)
-    reopened = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
+    reopened = open_document(word,str(saved), ReadOnly=True, AddToRecentFiles=False)
     after = snapshot(reopened)
     assert after[-1] == note["math"], after[-1]
     for key, a, b in zip(("text", "xml", "math", "pics", "cells"), original, after):

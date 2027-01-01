@@ -1,3 +1,17 @@
+/** A hidden WebView may not paint another frame to deliver the native close event.
+ * Observe the actual open attribute as well, and complete each close exactly once. */
+export function whenClosed(dialog:HTMLDialogElement, callback:()=>void) {
+  const observer=new MutationObserver(finish);
+  function finish(){
+    if(dialog.open) return;
+    observer.disconnect();
+    dialog.removeEventListener("close",finish);
+    callback();
+  }
+  observer.observe(dialog,{attributes:true,attributeFilter:["open"]});
+  dialog.addEventListener("close",finish);
+}
+
 export type SettingsTab="options"|"plugins";
 
 /** Native dialog provides modal focus containment; tabs use roving keyboard focus. */
@@ -19,13 +33,19 @@ export function initSettingsDialog(){
   };
   const open=(tab:SettingsTab=selected)=>{
     select(tab);
-    if(!dialog.open)dialog.showModal();
+    if(!dialog.open){
+      dialog.showModal();
+      whenClosed(dialog,()=>{
+        opener.setAttribute("aria-expanded","false");
+        opener.focus();
+        dialog.dispatchEvent(new Event("settings-closed"));
+      });
+    }
     opener.setAttribute("aria-expanded","true");button(tab).focus();
   };
   opener.onclick=()=>open();
   document.getElementById("close-settings")!.onclick=()=>dialog.close();
   dialog.addEventListener("cancel",event=>{event.preventDefault();dialog.close();});
-  dialog.addEventListener("close",()=>{opener.setAttribute("aria-expanded","false");opener.focus();});
   for(const tab of tabs){
     button(tab).onclick=()=>select(tab);
     button(tab).onkeydown=event=>{

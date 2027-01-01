@@ -245,3 +245,16 @@ it("preserves digits between equations without consuming prices",()=>{
  expect(checkNote("$2$3$4$",true).scan.equations.map(e=>e.latex)).toEqual(["2","4"]);
  expect(checkNote("$2$3").scan.equations).toHaveLength(0);
 });
+
+it("keeps dollar signs and comment delimiters literal in wikilink paths and aliases",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const src="[[Budget $x$#50%%|$10%% off]] %%private%% $y$";
+ const note=checkNote(src);
+ expect(note.scan.equations.map(eq=>eq.latex)).toEqual(["y"]);
+ const {html,objects}=await renderNativeRich(src,"hybrid",{sizePt:11,color:"#000000"},undefined,note.scan);
+ const a=new DOMParser().parseFromString(html,"text/html").querySelector("a");
+ expect(a?.textContent).toBe("$10%% off");
+ expect(a?.getAttribute("href")).toBe("obsidian://open?file="+encodeURIComponent("Budget $x$#50%%"));
+ expect(html).not.toContain("private");
+ expect(objects).toHaveLength(1);
+});

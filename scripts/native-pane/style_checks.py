@@ -1,8 +1,10 @@
-from pathlib import Path
-import subprocess
-import shutil
 import os
+import shutil
+import subprocess
+from pathlib import Path
+
 import win32process
+from pane_driver import open_document, pane_actions
 
 
 def run_styles(word,doc,fixture):
@@ -11,8 +13,8 @@ def run_styles(word,doc,fixture):
         doc.Styles(-1).Font.Size=15
         doc.Styles(-1).Font.Name="Verdana"
         doc.Styles(-2).Font.Size=26
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=60)
+    pane=pane_actions(doc)
+    pane('Long input ready', '-Open', '-LongInput', timeout=60)
     def locate_style(text):
         target=doc.Content.Duplicate
         assert target.Find.Execute(text,MatchWildcards=False)
@@ -60,9 +62,9 @@ def run_styles(word,doc,fixture):
     assert locate_style("Bright").Shading.BackgroundPatternColor==0x8ff8ff
     assert locate_style("Bold").Font.Bold==-1
     doc.Paragraphs(1).Range.Select()
-    subprocess.run([*pane,"`InlineCode`"],check=True,timeout=30)
+    pane('`InlineCode`', timeout=30)
     locate_style("FirstLine").Paragraphs(1).Range.Select()
-    subprocess.run([*pane,"SecondLine"],check=True,timeout=30)
+    pane('SecondLine', timeout=30)
     assert locate_style("Check").Font.Color!=locate_style("Warning").Font.Color
     assert "Confirmed" in doc.Content.Text and "Careful" in doc.Content.Text and "[!" not in doc.Content.Text
     assert doc.Undo() and doc.Content.Text=="\r"
@@ -72,7 +74,7 @@ def run_styles(word,doc,fixture):
     doc.SaveAs2(str(saved),FileFormat=16,AddToRecentFiles=False)
     snapshot=fixture/"check-notes.docx"
     shutil.copyfile(saved,snapshot)
-    reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+    reopened=open_document(word,str(snapshot),ReadOnly=True,AddToRecentFiles=False)
     try:
         reopened.Fields.Update()
         verify_notes(reopened)
@@ -86,14 +88,14 @@ def run_styles(word,doc,fixture):
     print("PASS: line breaks, native footnotes, links, nested numbering, fonts and callouts")
 
 
-def run_actions(word,doc,fixture,pid):
+def run_actions(word,doc,fixture,pid,overwrite):
     import time
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=45)
+    click=pane_actions(doc)
+    click("Long input ready","-Open","-LongInput",timeout=45)
     assert "ActionCheck" in doc.Content.Text and doc.Undo() and doc.Content.Text=="\r"
     for flag,count in [("-ApplyOnly",1),("-Revise",1),("-InsertOnly",2)]:
         expected="ActionCheck" if flag=="-ApplyOnly" else "RevisedCheck"
-        subprocess.run([*pane,"선택한 본문을 적용했습니다.",flag,*(["-ApplyOnly"] if flag=="-Revise" else [])],check=True,timeout=30)
+        click("선택한 본문을 적용했습니다.",flag,*(["-ApplyOnly"] if flag=="-Revise" else []),timeout=30)
         for attempt in range(40):
             if doc.Content.Text.count(expected)==count: break
             time.sleep(.1)
@@ -105,7 +107,12 @@ def run_actions(word,doc,fixture,pid):
             second=doc.Content.Text.rindex(expected)
             assert doc.Range(second,second+1).Font.Size==17
     assert doc.Undo() and doc.Content.Text.count(expected)==1
-    import win32gui,win32con
+    if not overwrite:
+        print("PASS: Undo, reapply, edit again and insert")
+        return
+    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
+    import win32con
+    import win32gui
     doc.Content.Text="External change"
     doc.Range(0,15).Select()
     for choice in (win32con.IDNO,win32con.IDYES):
@@ -122,8 +129,8 @@ def run_actions(word,doc,fixture,pid):
 
 
 def run_notes(word,doc,fixture,images):
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),str(doc.ActiveWindow.Hwnd)]
-    subprocess.run([*pane,"Long input ready","-Open","-LongInput"],check=True,timeout=125)
+    pane=pane_actions(doc)
+    pane('Long input ready', '-Open', '-LongInput', timeout=125)
     assert "OWBNATIVE" not in doc.Content.Text,ascii(doc.Content.Text)
     assert doc.InlineShapes.Count==2 and doc.Tables(1).Cell(2,1).Range.InlineShapes.Count==1
     assert doc.OMaths.Count==1 and doc.Range(0,5).Font.Underline
@@ -135,9 +142,9 @@ def run_notes(word,doc,fixture,images):
     assert doc.Paragraphs(3).Alignment==0 and "AfterPicture" in doc.Paragraphs(3).Range.Text
     doc.Paragraphs(1).Range.Select()
     for expected in ["<u>Under</u>",'color="#245BDB"', "background:#B1FFFF","Tail"]:
-        subprocess.run([*pane,expected],check=True,timeout=30)
+        pane(expected, timeout=30)
     doc.InlineShapes(1).Range.Select()
-    subprocess.run([*pane,"![[sample.png|2024 회로도|center|80]]"],check=True,timeout=30)
+    pane('![[sample.png|2024 회로도|center|80]]', timeout=30)
     assert doc.Undo() and doc.Content.Text=="\r"
     assert doc.Redo() and doc.InlineShapes.Count==2
     saved=fixture/"embedded.docx"
@@ -145,7 +152,7 @@ def run_notes(word,doc,fixture,images):
     (images/"sample.png").unlink()
     snapshot=fixture/"check-embedded.docx"
     shutil.copyfile(saved,snapshot)
-    reopened=word.Documents.Open(str(snapshot),ReadOnly=True,AddToRecentFiles=False)
+    reopened=open_document(word,str(snapshot),ReadOnly=True,AddToRecentFiles=False)
     try:
         assert reopened.InlineShapes.Count==2 and reopened.Tables(1).Cell(2,1).Range.InlineShapes.Count==1
         assert "1번 그림 $x$" in reopened.InlineShapes(2).AlternativeText

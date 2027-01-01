@@ -43,11 +43,16 @@ export class ObsidianEditor {
     const line = this.cm.state.doc.line(n + 1);
     this.cm.dispatch({ changes: { from: line.from, to: line.to, insert: text } });
   }
+  private bounds(start: EditorPosition, end: EditorPosition) {
+    const a = this.posToOffset(start), b = this.posToOffset(end);
+    return { from: Math.min(a,b), to: Math.max(a,b) };
+  }
   getRange(from: EditorPosition, to: EditorPosition) {
-    return this.cm.state.doc.sliceString(this.posToOffset(from), this.posToOffset(to));
+    const range = this.bounds(from,to);
+    return this.cm.state.doc.sliceString(range.from,range.to);
   }
   replaceRange(text: string, from: EditorPosition, to: EditorPosition = from) {
-    this.cm.dispatch({ changes: { from: this.posToOffset(from), to: this.posToOffset(to), insert: text } });
+    this.cm.dispatch({ changes: { ...this.bounds(from,to), insert: text } });
   }
   transaction(spec: {
     changes?: {from:EditorPosition; to?:EditorPosition; text:string}[];
@@ -55,7 +60,7 @@ export class ObsidianEditor {
     selection?: {anchor:EditorPosition; head?:EditorPosition};
   }, origin?:string) {
     const changes=this.cm.state.changes((spec.changes ?? []).map(({from,to=from,text})=>({
-      from:this.posToOffset(from),to:this.posToOffset(to),insert:text
+      ...this.bounds(from,to),insert:text
     })));
     const ranges=spec.selections ?? (spec.selection ? [spec.selection] : []);
     // Plugins specify selections in the resulting document, including newly inserted lines.
@@ -80,6 +85,15 @@ export class ObsidianEditor {
   }
   replaceSelection(text: string) {
     this.cm.dispatch(this.cm.state.replaceSelection(text));
+  }
+  replaceSelections(texts: readonly string[]) {
+    const state = this.cm.state;
+    if (texts.length !== state.selection.ranges.length) throw new RangeError("Expected one replacement per selection");
+    let index = 0;
+    this.cm.dispatch(state.changeByRange(({from,to}) => {
+      const insert = state.toText(texts[index++]);
+      return { changes: {from,to,insert}, range: EditorSelection.cursor(from + insert.length) };
+    }));
   }
   getCursor(which: "from" | "to" | "head" | "anchor" = "head"): EditorPosition {
     const r = this.cm.state.selection.main;

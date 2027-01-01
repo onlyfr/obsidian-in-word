@@ -1,3 +1,4 @@
+import { Events, EventRef } from "./events";
 import { mathRenderer } from "./math";
 import { createSettingsApi, iconGlyph, sanitizeHTMLToDom } from "./settings";
 import { installObsidianDom } from "./dom";
@@ -147,6 +148,13 @@ const EXTERNALS: Record<string, unknown> = {
 };
 
 export class PluginHost {
+  private readonly workspace = new Events();
+  private readonly subscriptions = new Map<string, Set<EventRef>>();
+  // CM disallows dispatch during an update. Hand off after the update so plugins can edit.
+  private readonly changes = view.EditorView.updateListener.of(update => {
+    if (update.docChanged && this.activeView)
+      this.workspace.defer("editor-change", this.activeView.editor, this.activeView);
+  });
   readonly reports = new Map<string, CompatReport>();
   private readonly extensionsById = new Map<string, Extension[]>();
   private readonly commandsById = new Map<string, PluginCommand[]>();
@@ -176,7 +184,7 @@ export class PluginHost {
 
   /** The two Obsidian state fields; must be part of the same editor state as the plugins' extensions. */
   stateFields(): Extension[] {
-    return this.extensionsById.size ? [this.livePreviewField, this.infoField] : [];
+    return this.extensionsById.size ? [this.livePreviewField, this.infoField, this.changes] : [];
   }
 
   extensions(): Extension[] {
@@ -289,7 +297,9 @@ export class PluginHost {
         if(current()) this.cleanups.push(cb);
         else cb();
       }
-      registerEvent(_ref: unknown) {}
+      registerEvent(ref: unknown) {
+        if (ref instanceof EventRef) this.register(() => ref.owner.offref(ref));
+      }
       registerDomEvent(el: EventTarget, type: string, cb: any, opts?: any) {
         el.addEventListener(type, cb, opts);
         this.register(() => el.removeEventListener(type, cb, opts));
@@ -386,8 +396,10 @@ export class PluginHost {
       {
         workspace: new Proxy(
           {
-            on: () => ({}),
-            off: () => {},
+            on: (name: string, callback: EventRef["callback"], context?: unknown) =>
+              current() ? host.workspace.on(name, callback, context, host.subscriptions.get(manifest.id)) : undefined,
+            off: host.workspace.off.bind(host.workspace),
+            offref: host.workspace.offref.bind(host.workspace),
             onLayoutReady: (cb: () => void) => cb(),
             getActiveViewOfType: (type: unknown) =>
               host.activeView && typeof type === "function" && host.activeView instanceof (type as any) ? host.activeView : null,
@@ -395,7 +407,7 @@ export class PluginHost {
               return host.activeView ? { editor: host.activeView.editor, file: null } : null;
             },
             getActiveFile: () => null,
-            trigger: () => {},
+            trigger: (...args: Parameters<Events["trigger"]>) => current() && host.workspace.trigger(...args),
             // Plugins call this after changing their editor extensions; re-read them from the host.
             updateOptions: () => host.onChange(),
           } as Record<string, unknown>,
@@ -419,6 +431,7 @@ export class PluginHost {
     const mod: Record<string, unknown> = {
       __esModule: true,
       Component,
+      Events,
       Plugin,
       Notice,
       MarkdownView,
@@ -485,6 +498,7 @@ export class PluginHost {
     this.unload(manifest.id);
     this.reports.set(manifest.id, report);
     this.extensionsById.set(manifest.id, []);
+    this.subscriptions.set(manifest.id, new Set());
     this.commandsById.set(manifest.id, []);
     this.settingTabsById.set(manifest.id, []);
     try {
@@ -536,6 +550,8 @@ export class PluginHost {
     try { this.instances.get(id)?.unload(); }
     catch (error) { console.warn("Plugin cleanup failed",id,error); }
     this.instances.delete(id);
+    for (const ref of this.subscriptions.get(id) ?? []) this.workspace.offref(ref);
+    this.subscriptions.delete(id);
     this.extensionsById.delete(id);
     this.commandsById.delete(id);
     this.settingTabsById.delete(id);

@@ -1,7 +1,7 @@
 """Exercise selection switching and repeated writes through real Word pane messages."""
-from pathlib import Path
-import subprocess
 from unicodedata import normalize
+
+from pane_driver import pane_actions
 
 
 def prepare(editor):
@@ -41,8 +41,7 @@ def prepare(editor):
 
 def exercise(word,doc,fixture):
     def pane(*args):
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),*args],check=True,timeout=65)
+        pane_actions(doc)(*args, timeout=65)
     doc.Content.Text="Alpha\rBeta"
     doc.Range(6,10).Select()
     pane("Beta","-Open")

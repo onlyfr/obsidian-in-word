@@ -1,19 +1,20 @@
 """Validate picture identity and mixed edits across two Word restarts."""
-from pathlib import Path
 import subprocess
-from word_session import owned_word
+from pathlib import Path
+
+from pane_driver import open_document, pane_actions
+from word_session import hidden_session, owned_word
 
 
-def exercise(repo,fixture):
+def exercise(repo,fixture,hidden=False):
     # One saved fixture covers repeated formula identity, the linked image bytes and an opaque table.
-    from hashlib import sha256
-    from zipfile import ZipFile
-    from xml.etree import ElementTree as ET
     import posixpath
-    pane=["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),""]
-    with owned_word() as (word,_,_pid):
-        doc=word.Documents.Add()
-        pane=[*pane[:-1],str(doc.ActiveWindow.Hwnd)]
+    from hashlib import sha256
+    from xml.etree import ElementTree as ET
+    from zipfile import ZipFile
+    with owned_word(hidden) as (word,_,_pid):
+        doc=word.Documents.Add(Visible=not hidden_session.get())
+        pane=pane_actions(doc)
         doc.Content.Text="Before mixed\rPictures here\rShape anchor\rTail"
         pic_at=doc.Paragraphs(2).Range.Start
         for i,(icon,alt) in enumerate([(16,"owb:math:feedabcd x"),(32,"ordinary"),(80,"owb:math:feedabcd x")]):
@@ -41,12 +42,12 @@ def exercise(repo,fixture):
         links=image_links(before_file)
         assert [alt for alt,_ in links]==["owb:math:feedabcd x","ordinary","owb:math:feedabcd x"]
         assert len(set(digest for _,digest in links))==3
-        subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
+        pane('-Open', '-OpenOnly', timeout=45)
         doc.Paragraphs(2).Range.Select()
-        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->"],check=True,timeout=30)
+        pane('$x$<!-- Word 개체 3 -->', timeout=30)
         doc.Content.Select()
         baseline=doc.Content.Text
-        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->","-Blocks"],check=True,timeout=30)
+        pane('$x$<!-- Word 개체 3 -->', '-Blocks', timeout=30)
         edited=baseline.replace("Before","Added\rRevised")
         assert doc.Content.Text==edited
         assert doc.Undo() and doc.Content.Text==baseline
@@ -54,22 +55,22 @@ def exercise(repo,fixture):
         after_file=Path(fixture)/"mixed-edited.docx"
         doc.SaveAs2(str(after_file),FileFormat=16)
         assert image_links(after_file)==links
-    with owned_word() as (word,_,_pid):
-        doc=word.Documents.Open(str(after_file))
-        doc.Activate()
+    with owned_word(hidden) as (word,_,_pid):
+        doc=open_document(word,str(after_file))
+        if not hidden_session.get(): doc.Activate()
         doc.ActiveWindow.View.Type=3
-        pane=[*pane[:-1],str(doc.ActiveWindow.Hwnd)]
+        pane=pane_actions(doc)
         assert doc.Content.Text==edited and doc.Shapes.Count==1 and doc.Tables.Count==1
         assert doc.Shapes(1).TextFrame.TextRange.Text.rstrip("\r")=="Mixed box"
         assert doc.Tables(1).Cell(1,1).Range.Text=="Merged cell\r\x07"
         # Opening the pane after a Word restart can collapse the selection.
-        subprocess.run([*pane,"-Open","-OpenOnly"],check=True,timeout=45)
+        pane('-Open', '-OpenOnly', timeout=45)
         doc.InlineShapes(1).Range.Paragraphs(1).Range.Select()
         assert word.Selection.InlineShapes.Count==3
-        subprocess.run([*pane,"$x$<!-- Word 개체 3 -->"],check=True,timeout=45)
+        pane('$x$<!-- Word 개체 3 -->', timeout=45)
         # Read a different unique range after reopening to exclude a stale WebView result.
         doc.Paragraphs(1).Range.Select()
-        subprocess.run([*pane,"Added","-EditText"],check=True,timeout=30)
+        pane('Added', '-EditText', timeout=30)
         assert doc.Content.Text==edited.replace("Added","revised",1)
         assert doc.Undo() and doc.Content.Text==edited
         print("PASS: repeated equation sources, image relationships and opaque objects after edit, Undo/Redo and reopen")

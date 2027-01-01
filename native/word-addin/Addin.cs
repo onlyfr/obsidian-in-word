@@ -68,18 +68,23 @@ namespace ObsidianInWord.NativePane
         // The automation client may enter through an MTA. WebView2 and Word
         // both require the original Word UI thread, even with no visible form.
         private Control dispatcher;
-        private EditorControl fixture;
+        private readonly Dictionary<int,EditorControl> fixtures=new Dictionary<int,EditorControl>();
         public string Fixture(string action,object window) {
             if(dispatcher.InvokeRequired)
                 return (string)dispatcher.Invoke(new Func<string>(()=>Fixture(action,window)));
+            int hwnd=((dynamic)window).Hwnd;
+            fixtures.TryGetValue(hwnd,out var fixture);
             if(action=="open") {
+                fixture?.Parent?.Dispose();
                 fixture=new EditorControl {OwnerWindow=window,Width=380,Height=800};
+                fixtures[hwnd]=fixture;
                 var host=new Form {Width=400,Height=820,ShowInTaskbar=false};
                 host.Controls.Add(fixture);
                 _=host.Handle;
                 _=fixture.Handle;
             }
-            if(action=="close") { fixture.Parent.Dispose(); fixture=null; return "closed"; }
+            if(fixture==null) throw new InvalidOperationException("No fixture for this window");
+            if(action=="close") { fixture.Parent.Dispose(); fixtures.Remove(hwnd); return "closed"; }
             return fixture.ActionForTest(action);
         }
 #endif
@@ -88,7 +93,8 @@ namespace ObsidianInWord.NativePane
         public void OnBeginShutdown(ref Array custom) { panes.Clear(); factory=null; }
         public void OnDisconnection(int mode,ref Array custom) {
 #if TEST_HIDDEN
-            fixture?.Parent?.Dispose();
+            foreach(var fixture in fixtures.Values) fixture.Parent?.Dispose();
+            fixtures.Clear();
             dispatcher?.Dispose();
 #endif
             panes.Clear();
@@ -139,10 +145,14 @@ namespace ObsidianInWord.NativePane
         }
 #if TEST_HIDDEN
         private string testStatus="";
+        private CoreWebView2 testCore;
         internal string ActionForTest(string action) {
-            if(action=="read" || action=="apply") {
+            if(action.StartsWith("edit:") || action=="inspect") {
                 testStatus="";
-                var button=action=="read" ? read : apply;
+                testCore.PostWebMessageAsString(action);
+            } else if(action=="read" || action=="apply" || action=="partial" || action=="insert") {
+                testStatus="";
+                var button=action=="read" ? read : action=="insert" ? insert : action=="partial" ? partial : apply;
                 if(!button.Enabled) throw new InvalidOperationException("Disabled button");
                 typeof(Button).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)
                     .Invoke(button,new object[]{EventArgs.Empty});
@@ -184,6 +194,7 @@ namespace ObsidianInWord.NativePane
 #endif
                 await web.EnsureCoreWebView2Async();
 #if TEST_HIDDEN
+                testCore=web.CoreWebView2;
                 testStatus="initialized";
 #endif
                 if (IsDisposed || web.IsDisposed) return;

@@ -1,10 +1,10 @@
 """Temporarily register the native add-in in HKCU for an owned, blank desktop Word instance."""
 import argparse
 import os
-from contextlib import ExitStack
-from pathlib import Path
 import subprocess
 import tempfile
+from contextlib import ExitStack
+from pathlib import Path
 
 from editor_fixture import prepare_editor
 from word_session import check_unregistered, owned_word, register_fixture
@@ -16,7 +16,7 @@ scenarios = {
     "--complex-scopes", "--compound", "--conversion-edges", "--dense", "--drafts",
     "--embeds", "--hybrid-edit", "--lists", "--long", "--many-math", "--md-stress",
     "--mixed-math-font", "--note-formats", "--notes", "--omml-syntax", "--plugins",
-    "--preflight", "--protected", "--public", "--quantum", "--repeat-style",
+    "--preflight", "--reapply", "--protected", "--public", "--quantum", "--repeat-style",
     "--restore-rollback", "--restore-sections", "--restore", "--stress", "--styles",
     "--upgrade", "--vault",
 }
@@ -34,10 +34,14 @@ def parse_options(argv=None):
         else:
             group.add_argument(scenario,action="store_true")
     parser.add_argument("--images",action="store_true")
-    parser.add_argument("--hidden",action="store_true")
+    visibility=parser.add_mutually_exclusive_group()
+    visibility.add_argument("--hidden",action="store_true",default=True,help="Run Word in the background (default)")
+    visibility.add_argument("--visible",dest="hidden",action="store_false",help="Exercise the desktop ribbon and layout")
     options=parser.parse_args(argv)
-    if options.hidden and (not options.deep_public or os.environ.get("OIW_PREVIOUS_NATIVE_PACKAGE")):
-        parser.error("--hidden requires --deep-public without an upgrade fixture")
+    if options.hidden and os.environ.get("OIW_NATIVE_PACKAGE"):
+        parser.error("Packaged DLL checks require --visible. Hidden mode builds a test DLL from source.")
+    if options.hidden and (options.actions or os.environ.get("OIW_PREVIOUS_NATIVE_PACKAGE")):
+        parser.error("Overwrite dialogs and in-place upgrade checks require --visible")
     if options.images and not (options.quantum or options.bullets or options.alignment):
         parser.error("--images requires --quantum, --bullets or --alignment")
     return options
@@ -141,9 +145,9 @@ def run_scenario(word,doc,pid,data,options):
         from style_checks import run_styles
         run_styles(word,doc,fixture)
         return
-    if options.actions:
+    if options.actions or options.reapply:
         from style_checks import run_actions
-        run_actions(word,doc,fixture,pid)
+        run_actions(word,doc,fixture,pid,options.actions)
         return
     if options.notes:
         from style_checks import run_notes
@@ -158,8 +162,9 @@ def run_scenario(word,doc,pid,data,options):
         run_long(word,doc,fixture)
         return
     if options.plugins or options.drafts:
-        subprocess.run(["powershell.exe","-NoProfile","-File",str(Path(__file__).with_name("open.ps1")),
-                        str(doc.ActiveWindow.Hwnd),"-PluginTest"],check=True,timeout=150)
+        from pane_driver import pane_actions
+        # Hidden WebView2 can throttle per-character snippet timers to one second.
+        pane_actions(doc)("-PluginTest",timeout=240 if options.plugins and options.hidden else 150)
         return
     raise AssertionError("Missing scenario handler")
 
@@ -176,8 +181,15 @@ def main():
         profile = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
         os.environ["WEBVIEW2_USER_DATA_FOLDER"]=str(profile)
         data=prepare_editor(cleanup,repo,dll,options)
+        if options.hidden:
+            # Avoid throttling every simulated keystroke to a one-second timer
+            # in the dedicated WebView2 test profile.
+            key="WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+            os.environ[key]=(os.getenv(key,"")+" --disable-background-timer-throttling").strip()
+            from hidden_pane import build
+            build(repo, data.folder, data.dll, options.restore_rollback)
         upgrade_file=register_fixture(cleanup,data.dll)
-        default=not any(vars(options).values())
+        default=not any(v for k,v in vars(options).items() if k!="hidden")
         with owned_word(options.hidden) as (word,doc,pid):
             if default:
                 import default_checks
@@ -186,7 +198,7 @@ def main():
                 run_scenario(word,doc,pid,data,options)
         if default:
             import reopen_checks
-            reopen_checks.exercise(repo,data.folder)
+            reopen_checks.exercise(repo,data.folder,options.hidden)
 
     check_unregistered()
 

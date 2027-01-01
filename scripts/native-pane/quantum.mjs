@@ -18,7 +18,9 @@ if(!localStorage.getItem(test.key)){
     } else if(!checked) {
       checked=true;
       rows[0].click();
-      setTimeout(()=>{
+      const cancelled=setInterval(()=>{
+        if(document.getElementById("status").textContent!=="적용을 취소했습니다.") return;
+        clearInterval(cancelled);
         const sel=view.state.selection.main;
         if(view.state.sliceDoc(sel.from,sel.to)==="$\\unknownOiw{a_b}$")
           document.getElementById("status").textContent="Quantum warning verified";
@@ -39,7 +41,9 @@ if(!localStorage.getItem(test.key)){
           return;
         }
         first.click();
-        setTimeout(()=>{
+        const closed=setInterval(()=>{
+          if(result.isConnected) return;
+          clearInterval(closed);
           const sel=view.state.selection.main;
           if(view.state.sliceDoc(sel.from,sel.to)==="$\\unknownOiw{a_b}$")
             document.querySelector("#status").textContent="Report jump passed";

@@ -1,12 +1,12 @@
 """Prepare the disposable editor bundle and per-scenario input data."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import json
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass
@@ -139,11 +139,14 @@ def prepare_editor(cleanup, repo, dll, options):
             const row=dialog.querySelector(".review-list button");
             if(!row.textContent.includes("5행")) { dialog.close();clearInterval(timer);return; }
             row.click();
-            setTimeout(()=>{
+            // Hidden WebView2 throttles timers. Wait for both the jump and the host response.
+            const checked=setInterval(()=>{
+              if(status.textContent!=="적용을 취소했습니다.") return;
+              clearInterval(checked);
               const sel=view.state.selection.main;
-              if(view.state.sliceDoc(sel.from,sel.to)==="[^lost]")
-                status.textContent="Review jump passed";
-            },600);
+              status.textContent=view.state.sliceDoc(sel.from,sel.to)==="[^lost]"
+                ? "Review jump passed" : "시험 mismatch: review selection";
+            },100);
           } else {
             clearInterval(timer);
             dialog.querySelector("footer button:last-child").click();
@@ -228,7 +231,7 @@ def prepare_editor(cleanup, repo, dll, options):
           document.getElementById("status").textContent="Long input ready";
         },50);
         """.replace("SIZE_PT",os.getenv("OIW_SIZE","11")).replace("STYLE_MODE",os.getenv("OIW_STYLE","dedicated")),encoding="utf8")
-    if options.actions:
+    if options.actions or options.reapply:
         (editor/"fixture-edit.mjs").write_text("""
         const view=document.querySelector('.cm-content').cmTile.root.view;
         view.dispatch({changes:{from:0,insert:"**ActionCheck**"}});
@@ -329,15 +332,12 @@ def prepare_editor(cleanup, repo, dll, options):
     if options.stress or options.md_stress:
         script = "md-stress.mjs" if options.md_stress else "stress.mjs"
         shutil.copyfile(Path(__file__).with_name(script),editor/"fixture-edit.mjs")
-    if options.restore_rollback:
+    if options.restore_rollback and not options.hidden:
         from restore import build_rollback_fixture
         build_rollback_fixture(repo,fixture,dll)
     if options.deep_public:
         from deep_public import prepare
         prepare(options.deep_public,fixture,editor)
-        if options.hidden:
-            from hidden_pane import build
-            build(repo, fixture, dll)
     if options.public:
         from public_docs import prepare
         data.sample = prepare(Path(options.public), fixture, editor)

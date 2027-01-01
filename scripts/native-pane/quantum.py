@@ -1,13 +1,14 @@
 """Exercise real Word, including PNG ink and the pre-apply warning on repeated failures."""
 
-from pathlib import Path
-from io import BytesIO
-from zipfile import ZipFile
-from xml.etree import ElementTree as ET
 import json
 import os
+from io import BytesIO
+from pathlib import Path
 from uuid import uuid4
-import subprocess
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from pane_driver import open_document, pane_actions
 from PIL import Image
 
 NATIVE = [
@@ -62,18 +63,7 @@ def prepare(editor, images):
 
 def exercise(word, doc, fixture, images):
     def pane(*args):
-        subprocess.run(
-            [
-                "powershell.exe",
-                "-NoProfile",
-                "-File",
-                str(Path(__file__).with_name("open.ps1")),
-                str(doc.ActiveWindow.Hwnd),
-                *args,
-            ],
-            check=True,
-            timeout=120,
-        )
+        pane_actions(doc)(*args, timeout=120)
 
     pane("Quantum warning verified", "-Open", "-ApplyOnly")
     assert doc.Content.End == 1
@@ -136,7 +126,7 @@ def exercise(word, doc, fixture, images):
                 for x1, x2 in [(0, width // 2), (int(width * 0.70), width)]:
                     assert alpha.crop((x1, y1, x2, y2)).getbbox(), (alt, x1, y1)
         assert seen == set(TAGS)
-    doc = word.Documents.Open(str(saved), AddToRecentFiles=False)
+    doc = open_document(word,str(saved), AddToRecentFiles=False)
     assert verify() == before
     pane("-Open", "-OpenOnly")
     doc.InlineShapes(1 if not images else 1 + len(NATIVE)).Range.Select()
