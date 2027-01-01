@@ -112,8 +112,12 @@ python -u scripts/native-pane/check.py --public .\Zurich_trial.docx
 Taylor 보고서, Guess Who 부록, Stackelberg 부록을 순서대로 지정합니다. 아래 예시는 내려받은 파일 이름을 짧게 바꾼 경우입니다.
 
 ```powershell
-python -u scripts/native-pane/check.py --deep-public .\taylor.docx .\guess.docx .\game.docx
+python -u scripts/native-pane/check.py --hidden --deep-public .\taylor.docx .\guess.docx .\game.docx
 ```
+
+`--hidden`은 이 합본 시험에만 사용할 수 있습니다. [숨김 실행기](../scripts/native-pane/hidden_pane.py)는 임시 빌드에만 `TEST_HIDDEN`을 정의합니다. Word와 문서 창을 숨기고 Word UI 스레드에서 실제 편집기와 WebView2를 초기화합니다. 리본 조작이나 키 입력 없이 읽기·적용 버튼의 이벤트를 호출합니다. 실행 전 Word를 닫고, 시험용 등록을 해제할 때까지 다른 Word 창을 열지 마세요. 다른 앱은 계속 사용할 수 있습니다. 리본이나 포커스 동작을 볼 때는 `--hidden`을 생략하세요.
+
+숨김 실행은 합본에 앞서 별도 문서에서 공백, 문자 참조처럼 생긴 문자열, 꺾쇠 URL을 확인합니다. 이어서 행렬 옆 수식을 고치고 행렬 열 정렬과 색을 실행 취소·다시 실행·저장 후 재열기까지 대조합니다.
 
 [Word 시험](../scripts/native-pane/deep_public.py)이 임시 사본을 합치고 병합 셀과 중첩 표, 그림, 수식, 비교용 문단을 추가합니다. [작업창 시험](../scripts/native-pane/deep-public.mjs)은 고유한 일반 문단에 표시를 붙여 적용합니다. 본문, 수식 구조와 속성, 문단별 그림과 크기, 표, 차트 값, 각주, 필드, 구역을 적용 직후와 실행 취소·다시 실행 후에 대조합니다.
 

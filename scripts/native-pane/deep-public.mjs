@@ -6,6 +6,17 @@ new MutationObserver(() => {
   if (!status.textContent.startsWith("불러오기 완료")) return;
   const view = document.querySelector(".cm-content").cmTile.root.view;
   const md = view.state.doc.toString();
+  const replace=(insert,label)=>{
+    view.dispatch({changes:{from:0,to:md.length,insert}});
+    status.textContent="시험 "+label;
+  };
+  if (md.includes("Plain") && md.length<180) return replace(md.replace("Plain","PlainX"),"literal");
+  if (md.includes("Rich") && md.length<180) return replace(md.replace("Rich","RichX"),"literal");
+  if (md==="MatrixProbe") return replace("Matrix $\\begin{array}{lr} x & 1 \\\\ 12 & y \\end{array}$ and $z$","matrix input");
+  if (md.startsWith("Matrix ") && md.length<250) {
+    if(!md.includes("{lr}") || !md.includes("$z$")) {status.textContent="시험 mismatch "+md;return;}
+    return replace(md.replace("$z$","$u$"),"matrix revised");
+  }
   if (++reads === 1) {
     const submitted = md.split("\n\n").map(line =>
       eligible.has(line) && !line.startsWith("[Word 원본 ") ? line+" OIWedit" : line

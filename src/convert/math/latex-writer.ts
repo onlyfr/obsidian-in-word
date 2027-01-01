@@ -297,10 +297,14 @@ class Parser {
     return rows;
   }
 
-  private matrixXml(rows: MNode[][][]): string {
+  private matrixXml(rows: MNode[][][],spec=""): string {
     const cols = Math.max(...rows.map((r) => r.length));
     const mr = rows.map((r) => `<m:mr>${r.map((c) => wrapE("e", c)).join("")}${"<m:e/>".repeat(cols - r.length)}</m:mr>`).join("");
-    return `<m:m><m:mPr>${CTRL}</m:mPr>${mr}</m:m>`;
+    const align={l:"left",c:"center",r:"right"};
+    const columns=/[lr]/.test(spec) ? "<m:mcs>"+Array.from(spec,c=>
+      '<m:mc><m:mcPr><m:count m:val="1"/><m:mcJc m:val="'+align[c as keyof typeof align]+'"/></m:mcPr></m:mc>'
+    ).join("")+"</m:mcs>" : "";
+    return `<m:m><m:mPr>${columns}${CTRL}</m:mPr>${mr}</m:m>`;
   }
 
   private delimXml(beg: string, end: string, es: MNode[][], sep?: string): string {
@@ -501,16 +505,16 @@ class Parser {
         };
         if(env==="array") {
           const spec=this.rawGroupText().replace(/\s/g,"");
-          if(!/^c{1,63}(?:\|c{1,63})?$/.test(spec)) return fail("array layout");
+          if(!/^[lcr]{1,63}(?:\|[lcr]{1,63})?$/.test(spec)) return fail("array layout");
           const rows=this.rows(env), divider=spec.indexOf("|");
           if(rows.some(r=>r.length!==spec.replace("|","").length)) return fail("array width");
-          if(divider<0) return [xnode(this.matrixXml(rows))];
+          if(divider<0) return [xnode(this.matrixXml(rows,spec))];
           // Each side has independent row heights. Fractions/scripts could
           // silently misalign the rows, so keep those arrays as images.
           if(rows.some(row=>row.some(cell=>!cell.length || cell.some(n=>n.k!=="ch" || !/^[a-zA-Z0-9+−=]$/.test(n.c)))))
             return fail("variable height array");
           const sides=[rows.map(r=>r.slice(0,divider)),rows.map(r=>r.slice(divider))];
-          return [xnode(this.delimXml("","",sides.map(side=>[xnode(this.matrixXml(side))]),"|"))];
+          return [xnode(this.delimXml("","",sides.map((side,i)=>[xnode(this.matrixXml(side,spec.split("|")[i]))]),"|"))];
         }
         if (env === "matrix" || env in delims) {
           const mx = this.matrixXml(this.rows(env));

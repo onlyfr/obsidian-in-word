@@ -34,7 +34,10 @@ def parse_options(argv=None):
         else:
             group.add_argument(scenario,action="store_true")
     parser.add_argument("--images",action="store_true")
+    parser.add_argument("--hidden",action="store_true")
     options=parser.parse_args(argv)
+    if options.hidden and (not options.deep_public or os.environ.get("OIW_PREVIOUS_NATIVE_PACKAGE")):
+        parser.error("--hidden requires --deep-public without an upgrade fixture")
     if options.images and not (options.quantum or options.bullets or options.alignment):
         parser.error("--images requires --quantum, --bullets or --alignment")
     return options
@@ -60,7 +63,7 @@ def run_scenario(word,doc,pid,data,options):
         return
     if options.deep_public:
         from deep_public import exercise
-        exercise(word,fixture)
+        exercise(word,fixture,options.hidden)
         return
     if options.public:
         from public_docs import exercise
@@ -175,7 +178,7 @@ def main():
         data=prepare_editor(cleanup,repo,dll,options)
         upgrade_file=register_fixture(cleanup,data.dll)
         default=not any(vars(options).values())
-        with owned_word() as (word,doc,pid):
+        with owned_word(options.hidden) as (word,doc,pid):
             if default:
                 import default_checks
                 default_checks.exercise(word,doc,data.folder,repo,upgrade_file)

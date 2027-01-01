@@ -273,11 +273,37 @@ it("allows list-like prose when actual Word list rows stay in place",()=>{
  }
 });
 
-it.each(["Keep %% important %% text","Info ==lot== end","<u>literal</u>","![[file.png]]","[[Topic|Alias]]","Keep <br> text"])("preserves Word literals through a rich edit: %s",async original=>{
+it.each(["a &copy; b","a &#36; b","a <https://example.com> b","    indented"," leading","trailing ","Keep %% important %% text","Info ==lot== end","<u>literal</u>","![[file.png]]","[[Topic|Alias]]","Keep <br> text"])("preserves Word literals through a rich edit: %s",async original=>{
  const {renderNativeRich}=await import("../src/body/native-rich");
  const source=readNativeSelection(plain(original),original)+" edited";
  const {html,objects}=await renderNativeRich(source,"hybrid",{sizePt:11,color:"#000000"});
  const doc=new DOMParser().parseFromString(html,"text/html");
  expect(doc.querySelector("p")?.textContent).toBe(original+" edited");
  expect(objects).toHaveLength(0);
+});
+
+it.each(["a &copy; b","a &#36; b","a <https://example.com> b","    indented"," leading ","a  b"])("retains plain Word characters in run edits: %s",original=>{
+ const source=readNativeSelection(plain(original),original);
+ expect(nativeTextEdit(source)[0].map(r=>r.text).join("")).toBe(original);
+});
+
+it("recovers only edge spaces omitted by Word selection XML",()=>{
+ const md=readNativeSelection(plain("word"),"    word  ");
+ expect(nativeTextEdit(md)[0].map(r=>r.text).join("")).toBe("    word  ");
+ expect(()=>readNativeSelection(plain("word"),"  w ord  ")).toThrow();
+ expect(()=>readNativeSelection(plain("word"),"\tword")).toThrow();
+});
+
+it("reuses a unique unchanged native equation but never assigns its layout to duplicates",async()=>{
+ const {renderNativeRich}=await import("../src/body/native-rich");
+ const math=(s:string)=>'<m:oMath><m:r><w:rPr><w:color w:val="FA1234"/></w:rPr><m:t>'+s+'</m:t></m:r></m:oMath>';
+ const xml=wrapPackage('<w:p>'+math("x")+'<w:r><w:t> and </w:t></w:r>'+math("z")+'</w:p>');
+ const originals=new Map<string,string>();
+ const md=readNativeObjects({xml,text:"x and z",start:0,objects:[{math:true,start:0,end:1},{math:true,start:6,end:7}],sidecars:[]},[],"Consolas",originals);
+ const render=(s:string)=>renderNativeRich(s,"hybrid",{sizePt:11,color:"#000000"},undefined,undefined,originals);
+ const edited=await render(md.replace("$z$","$u$"));
+ expect(edited.objects[0].xml).toContain("FA1234");
+ expect(edited.objects[1].xml).not.toContain("FA1234");
+ const duplicated=await render("$x$ and $x$");
+ expect(duplicated.objects.every(item=>!item.xml.includes("FA1234"))).toBe(true);
 });

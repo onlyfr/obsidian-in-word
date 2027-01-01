@@ -166,7 +166,7 @@ function useInlineRuns(source:string) {
   const maxRunCharacters=4000;
   if(source.length>maxRunCharacters && !source.includes("<!-- word:blank -->")) return false;
   return source.split("\n\n").every(line=>line==="<!-- word:blank -->" ||
-        !/%%|^---[ \t]*$|==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line));
+        !/%%|^---[ \t]*$|==|[\n$#>\[\]|]|^[-*+] |^\d+\. |^~~~|^```/.test(line.replaceAll("&#32;"," ")));
 }
 
 {
@@ -321,7 +321,8 @@ function useInlineRuns(source:string) {
     validate();
     const count=note.scan.equations.length;
     if(count>=24) setStatus("수식 "+count+"개 준비 중…");
-    const {warnings,stats,...output}=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan);
+    const originals=!direct && current.mode==="objects" ? current.originals : undefined;
+    const {warnings,stats,...output}=await renderer.renderNativeRich(source,mode,appearance,fonts,note.scan,originals);
     validate();
     const reviewStart=performance.now();
     review(true);
@@ -415,6 +416,7 @@ function useInlineRuns(source:string) {
       const codeFace=fonts.body===fonts.code ? "" : fonts.code;
       const table = data.wholeTable ? readNativeTable(data.xml,codeFace) : undefined;
       const preserved:string[]=[];
+      const originals=new Map<string,string>();
       const newBlocks=data.blockData as Parameters<typeof nativeBlockChanges>[0]|undefined;
       const readPreview=previewReader(data.sidecars,codeFace);
       const sidecars=!newBlocks && !table && data.objects?.length ? parseSidecars(data.sidecars) : undefined;
@@ -431,7 +433,7 @@ function useInlineRuns(source:string) {
           // Unsupported Word objects remain editable in Word at the original location.
           return label;
         }
-      }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects({...data,sidecars},preserved,codeFace) : readNativeSelection(data.xml,data.text,codeFace));
+      }).join("\n\n") ?? table?.markdown ?? (data.objects?.length ? readNativeObjects({...data,sidecars},preserved,codeFace,originals) : readNativeSelection(data.xml,data.text,codeFace));
       const mapping=data.caretOffset>=0 ? (await import("../body/caret-map")).sourceCaret : undefined;
       if (!view.state.doc.eq(draft)) return false;
       regenerated=false;
@@ -447,14 +449,14 @@ function useInlineRuns(source:string) {
         ? {...base,mode:"table",plan:nativeCellChange,plain:table.planPlain} : {...base,mode:"locked"};
       else if(!data.objects?.length) selection={...base,mode:"text",map:mapping,plan:nativeTextEdit};
       else if(preserved.length && before) selection={
-        ...base,mode:"objects",clean:(text,removed)=>onlyMath ? stripEquationLabels(text,preserved,removed) : text,
+        ...base,mode:"objects",originals,clean:(text,removed)=>onlyMath ? stripEquationLabels(text,preserved,removed) : text,
         pieces:md=>{
           const parts=splitNativeObjects(md,preserved);
           if(!parts && !onlyMath) throw new Error("원본 개체를 고유하게 식별할 수 없습니다. 개체 표기와 순서를 유지하세요.");
           return parts?.map((part,i)=>{
             if(part===before[i]) return null;
             if (/[\\*`_~$<>\[\]\r\n]/.test(part+before[i])) throw new Error("개체 주변의 일반 텍스트만 수정할 수 있습니다.");
-            return part;
+            return part.replaceAll("&#32;"," ");
           });
         }
       };

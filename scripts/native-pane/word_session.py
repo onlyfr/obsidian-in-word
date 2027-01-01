@@ -13,12 +13,15 @@ import win32process
 
 
 @contextmanager
-def owned_word():
+def owned_word(hidden=False):
     word = win32com.client.DispatchEx("Word.Application")
     handle = None
     try:
-        word.Visible = True
-        doc = word.Documents.Add()
+        if hidden:
+            word.DisplayAlerts = 0
+        else:
+            word.Visible = True
+        doc = word.Documents.Add(Visible=not hidden)
         _, pid = win32process.GetWindowThreadProcessId(doc.ActiveWindow.Hwnd)
         handle = win32api.OpenProcess(0x00100000,False,pid)
         yield word,doc,pid

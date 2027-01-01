@@ -121,6 +121,8 @@ Counts refer to the source. The check cannot detect every TeX error or damaged i
 
 ## Line breaks and equations
 
+When loading a Word paragraph, the editor may show leading, trailing or repeated spaces as `&#32;`. Each occurrence represents one space. Literal text such as `&copy;` or `<https://example.com>` may include a backslash to prevent automatic conversion.
+
 In ordinary text, one Enter produces a manual line break in Word (Shift+Enter). Two start a new paragraph. Additional blank lines between paragraphs are preserved. You can also use `<br>`. In a list, Enter continues the list.
 
 Use `$x^2$` for inline math and `$$…$$` for display math. Display equations get their own paragraph even without surrounding blank lines. Place the cursor in an equation to preview it below the editor. Choose Word equations or image output under **Settings → Options → Equations**. See [Equation output and fonts](docs/equations.md) (Korean).

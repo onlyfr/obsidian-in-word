@@ -63,7 +63,7 @@ export function previewReader(parts:string[],codeFont:string) {
   };
 }
 
-export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|MemorySidecar}, preserved?: string[],codeFont="Consolas") {
+export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|MemorySidecar}, preserved?: string[],codeFont="Consolas",originals?:Map<string,string>) {
   const sidecar=Array.isArray(data.sidecars) ? parseSidecars(data.sidecars) : data.sidecars;
   const attachment=(alt:string)=>/^owb:attachment:(!\[\[[^\]\r\n]+\]\])$/.exec(alt)?.[1];
   if (typeof data.pictureAlt === "string") return attachment(data.pictureAlt) ?? pictureSource(data.pictureAlt,sidecar).markdown;
@@ -75,6 +75,7 @@ export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|Memo
     (el.namespaceURI === M && (el.localName === "oMathPara" || (el.localName === "oMath" && el.parentElement?.localName !== "oMathPara"))));
   const objects = [...data.objects].sort((a,b)=>a.start-b.start);
   if (!nodes.length || objects.length !== nodes.length) throw new Error("선택한 개체와 문서 원본이 일치하지 않습니다.");
+  const nativeXml:string[]=[];
   const replacements:string[] = [];
   const segments:string[] = [];
   let right=data.text.length;
@@ -89,7 +90,11 @@ export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|Memo
     const token = doc.createElementNS(W,"w:t");
     token.textContent = marker;
     if (obj.math) {
-      const equation = ommlToLatex(new XMLSerializer().serializeToString(node));
+      const xml=new XMLSerializer().serializeToString(node);
+      const equation = ommlToLatex(xml);
+      // Only self-contained equations can move to a new Flat OPC package.
+      if(originals && equation && !node.querySelector("drawing,object,pict,hyperlink,fldChar,bookmarkStart,bookmarkEnd") &&
+         !xml.includes("officeDocument/2006/relationships")) nativeXml[i]=xml;
       replacements[i] = !equation?.latex ? "[Word 수식 · 원본 유지]"
         : equation.display ? "$$\n"+equation.latex+"\n$$" : "$"+equation.latex+"$";
       const run = doc.createElementNS(W,"w:r");run.append(token);node.replaceWith(run);
@@ -108,6 +113,7 @@ export function readNativeObjects(data:ObjectSelection & {sidecars:string[]|Memo
     seen.add(source);
   }
   replacements.forEach((source,i)=>{
+    if(originals && nativeXml[i] && !duplicates.has(source)) originals.set(source,nativeXml[i]);
     if(duplicates.has(source)) replacements[i]=source+`<!-- Word 개체 ${i+1} -->`;
   });
   preserved?.push(...replacements);
@@ -248,8 +254,21 @@ export function nativeBlockChanges(blocks:WordBlock[],original:string,draft:stri
 
 export function readNativeSelection(xml:string|Document, expected:string,codeFont="Consolas") {
   const {paragraphs} = parseNativeParagraphs(xml,codeFont);
-  const visible = paragraphs.map(p => p.visible).join("\r");
-  if (expected !== visible && expected !== visible+"\r") throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");
+  // WordOpenXML can trim spaces on the edges of a selected range. Trust COM
+  // only for missing ASCII padding, and keep rejecting all other mismatches.
+  const lines=expected.split("\r");
+  if(lines.length===paragraphs.length+1 && lines.at(-1)==="") lines.pop();
+  const mismatch=()=>{throw new Error("선택한 본문과 문단 텍스트가 일치하지 않습니다");};
+  if(lines.length!==paragraphs.length) mismatch();
+  paragraphs.forEach((p,i)=>{
+    const line=lines[i];
+    if(line===p.visible) return;
+    const pad=line.length-line.trimStart().length-(p.visible.length-p.visible.trimStart().length);
+    if(pad<0 || line.slice(pad,pad+p.visible.length)!==p.visible ||
+       /[^ ]/.test(line.slice(0,pad)+line.slice(pad+p.visible.length))) mismatch();
+    p.html=line.slice(0,pad)+p.html+line.slice(pad+p.visible.length);
+    p.visible=line;
+  });
   return paragraphs.map(p=>{
     if(!p.visible) return "<!-- word:blank -->";
     // Protect actual Word text before Turndown adds semantic markup. Code is
@@ -257,9 +276,11 @@ export function readNativeSelection(xml:string|Document, expected:string,codeFon
     let prefix="OIWRAW";
     while(p.html.includes(prefix)) prefix+="X";
     const raw:string[]=[];
-    const html=p.html.replace(/<code>[\s\S]*?<\/code>|&lt;(?=\/?(?:u|br|font|mark)\b)|%{2,}|={2,}|\[\[| {2,}/gi,value=>{
+    const html=p.html.replace(/<code>[\s\S]*?<\/code>|&lt;|&amp;(?=(?:#(?:x[\da-f]+|\d+)|[a-z][a-z\d]+);)|%{2,}|={2,}|\[\[|(?<!\S)#(?=[\p{L}_])|^ +|(?<! ) +$| {2,}/giu,value=>{
       if(value.startsWith("<code>")) return value;
-      const escaped=value==="&lt;" ? "\\<" : value.startsWith(" ") ? value : value.replace(/./g,"\\$&");
+      // Numeric space entities survive Markdown block indentation and trimming.
+      const escaped=value==="&lt;" ? "\\<" : value==="&amp;" ? "\\&" :
+        value.startsWith(" ") ? "&#32;".repeat(value.length) : value.replace(/./g,"\\$&");
       return prefix+(raw.push(escaped)-1)+"END";
     });
     const md=inlineBodyCodec.markdown("<p>"+html+"</p>");

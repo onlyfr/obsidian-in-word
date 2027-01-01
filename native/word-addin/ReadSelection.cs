@@ -69,8 +69,9 @@ namespace ObsidianInWord.NativePane
                     blockMode=true;
                 blockMode |= hasBreaks;
                 var paragraphTexts=new Dictionary<int,string>();
+                var previews=new Dictionary<int,string>();
                 bool mapped=blockMode && ReadBlocks((object)doc,(object)range,selectionStart,selectionEnd,
-                    snapshot,text,special,hasBreaks,hasLists,shapePositions,boundaries,tableEnds,paragraphTexts);
+                    snapshot,text,special,hasBreaks,hasLists,shapePositions,boundaries,tableEnds,paragraphTexts,previews);
                 string pictureAlt = null;
                 if (!wholeTable && !blockMode && range.InlineShapes.Count == 1)
                 {
@@ -109,7 +110,7 @@ namespace ObsidianInWord.NativePane
                         sidecars.Add(payload);
                     }
                 }
-                var blockData=blockMode ? DescribeBlocks((object)doc,objects,mapped,text,selectionStart,paragraphTexts) : null;
+                var blockData=blockMode ? DescribeBlocks((object)doc,objects,mapped,text,selectionStart,paragraphTexts,previews) : null;
                 ReadText((object)doc,objects,blockMode,selectionStart,selectionEnd);
                 textSelection = !wholeTable && (pictureAlt==null || pictureAlt.StartsWith("owb:math:"));
                 caretPosition=caret;
@@ -180,7 +181,7 @@ namespace ObsidianInWord.NativePane
 
         private bool ReadBlocks(dynamic doc,dynamic range,int selectionStart,int selectionEnd,
             string snapshot,string text,bool special,bool hasBreaks,bool hasLists,SortedSet<int> shapePositions,
-            List<Tuple<int,int,string>> boundaries,Dictionary<int,int> tableEnds,Dictionary<int,string> paragraphTexts)
+            List<Tuple<int,int,string>> boundaries,Dictionary<int,int> tableEnds,Dictionary<int,string> paragraphTexts,Dictionary<int,string> previews)
         {
             var spans=new System.Collections.Generic.List<Tuple<int,int,string>>();
             var snapshots=new List<string>();
@@ -250,8 +251,9 @@ namespace ObsidianInWord.NativePane
                 dynamic p=complete ? para : doc.Range(at,end);
                 string paragraphText=(string)p.Text ?? "";
                 string kind=shapePositions.GetViewBetween(at,end-1).Any() ? "부동 개체 문단" : null;
-                bool hasObjects=(hasPictures && p.InlineShapes.Count>0) ||
-                    (hasMath && p.OMaths.Count>0) || (hasFields && p.Fields.Count>0);
+                bool fields=hasFields && p.Fields.Count>0;
+                bool hasObjects=fields || (hasPictures && p.InlineShapes.Count>0) ||
+                    (hasMath && p.OMaths.Count>0);
                 string markup=null;
                 if(plainSnapshots!=null && kind==null && !hasObjects && complete) {
                     if(paragraphText.Length==end-at) plainSnapshots.TryGetValue(paragraphText,out markup);
@@ -276,8 +278,12 @@ namespace ObsidianInWord.NativePane
                 }
                 if(kind==null && hasBreaks && HasLayoutBreak(paragraphText))
                     kind="구역·단·페이지 나누기";
-                if(kind==null && hasObjects)
+                if(kind==null && hasObjects) {
                     kind="개체 문단";
+                    // SelectionMarkup already contains the normalized body used for
+                    // classification. Preview consumes only content, never media IDs.
+                    if(!fields && markup!=null) previews.Add(at,markup);
+                }
                 if(kind==null) {
                     editable.Add(at,(object)p);
                     paragraphTexts.Add(at,paragraphText);
@@ -295,7 +301,7 @@ namespace ObsidianInWord.NativePane
             return mapped;
         }
 
-        private object[] DescribeBlocks(dynamic doc,List<object> objects,bool mapped,string text,int selectionStart,Dictionary<int,string> paragraphTexts)
+        private object[] DescribeBlocks(dynamic doc,List<object> objects,bool mapped,string text,int selectionStart,Dictionary<int,string> paragraphTexts,Dictionary<int,string> previews)
         {
             var descriptions=new List<object>();
             var ordered=objects.Cast<dynamic>().OrderBy(o=>(int)o.start).ToArray();
@@ -314,10 +320,16 @@ namespace ObsidianInWord.NativePane
                     descriptions.Add(new {kind=block.Item3,prefix=listPrefixes[index],text=paragraphText,start=block.Item1});
                     continue;
                 }
+                if(block.Item3=="표" || block.Item3=="변경 추적" || block.Item3=="특수 서식") {
+                    // These labels never display a text excerpt, even for a huge table.
+                    descriptions.Add(new {kind=block.Item3,text="",start=block.Item1});
+                    continue;
+                }
                 dynamic part=doc.Range(block.Item1,block.Item2);
-                bool preview=block.Item3=="개체 문단" && first<next && part.Fields.Count==0;
+                previews.TryGetValue(block.Item1,out var cached);
+                bool preview=block.Item3=="개체 문단" && first<next && (cached!=null || part.Fields.Count==0);
                 descriptions.Add(new {kind=block.Item3,prefix=listPrefixes[index],text=(string)part.Text,start=block.Item1,
-                    xml=preview ? XDocument.Parse((string)part.WordOpenXML)
+                    xml=preview ? cached ?? XDocument.Parse((string)part.WordOpenXML)
                         .Descendants(XName.Get("body","http://schemas.openxmlformats.org/wordprocessingml/2006/main"))
                         .Single().ToString(SaveOptions.DisableFormatting) : null,
                     objects=preview ? new ArraySegment<object>(ordered,first,next-first).ToArray() : null});

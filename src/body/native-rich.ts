@@ -6,7 +6,7 @@ import {MemorySidecar,sidecarToXml} from "../convert/sidecar";
 import {resolveMathImages,mathRasterizerFor,mathImagePackageParts,type MathOutputMode} from "../convert/mathimg";
 import {mathAppearanceKey,normalizeMathAppearance,type MathAppearance} from "../convert/math-appearance";
 
-export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance,fonts=defaultFonts,scan?:ReturnType<typeof checkNote>["scan"]) {
+export async function renderNativeRich(source:string,mode:MathOutputMode,appearance:MathAppearance,fonts=defaultFonts,scan?:ReturnType<typeof checkNote>["scan"],originals?:ReadonlyMap<string,string>) {
   if (source.length>200_000) throw new Error("마크다운은 최대 200,000자까지 적용할 수 있습니다.");
   source=source.replace(/\r\n?/g,"\n");
   if (scan?.source!==source) scan=checkNote(source).scan;
@@ -27,11 +27,26 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
   const alt=new Set<string>();
   const display=new Set(marked.filter(eq=>eq.display).map(eq=>eq.marker));
   let html=renderNoteHtml(scan.html,objects,prefix,fonts,display,alt,aligned);
+  // A unique unchanged Word equation can retain its exact run properties and
+  // layout. Ambiguous copies and explicit image output use the usual renderer.
+  const reusable=new Map<string,string>();
+  if(mode==="hybrid" && originals?.size) {
+    const seen=new Set<string>();
+    for(const eq of marked) {
+      const raw=source.slice(eq.start,eq.end);
+      const xml=originals.get(raw);
+      if(!xml) continue;
+      if(seen.has(raw)) reusable.delete(raw);
+      else { seen.add(raw); reusable.set(raw,xml); }
+    }
+  }
   const compact=marked.length>=24;
   const first=new Map<string,{omml:string;marker:string}>();
   const equations=marked.map(span=>{
     const {marker}=span;
     if(alt.has(marker)) return {...span,omml:"",equationRef:undefined};
+    const original=reusable.size && reusable.get(source.slice(span.start,span.end));
+    if(original) return {...span,omml:original,equationRef:undefined};
     const key=(span.display?"D":"I")+span.latex;
     const previous=first.get(key);
     const omml=previous?.omml ?? (mode==="images" ? "" : latexToOmml(span.latex,span.display) || "");
@@ -106,6 +121,12 @@ export async function renderNativeRich(source:string,mode:MathOutputMode,appeara
     html=doc.body.innerHTML;
   }
   html=html.replaceAll(prefix+"LTEND","&lt;");
+  if(source.includes("&#32;")) {
+    // Word collapses even numeric ASCII spaces during InsertFile. Its HTML
+    // importer honors white-space:pre on the space run itself.
+    html=html.replace(/<[^>]*>|(?<=>) +|(?<! ) +(?=<)| {2,}/g,run=>
+      run.startsWith("<") ? run : '<span style="white-space:pre">'+run+"</span>");
+  }
   // Word Find can only locate visible, unique markers. Validate before InsertFile.
   if(objects.length) {
     const text=html.replace(/<[^>]*>/g,"\n");

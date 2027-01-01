@@ -62,9 +62,13 @@ def find(doc, token):
     return r
 
 
-def exercise(word, folder):
-    doc = word.Documents.Open(str(folder/"taylor.docx"), AddToRecentFiles=False)
-    doc.Activate()
+def exercise(word, folder, hidden=False):
+    if hidden:
+        from hidden_pane import check_selection
+        check_selection(word, folder)
+    doc = word.Documents.Open(str(folder/"taylor.docx"), AddToRecentFiles=False, Visible=not hidden)
+    if not hidden:
+        doc.Activate()
     for name in ("guess", "game"):
         doc.Content.InsertAfter("\r")
         doc.Range(doc.Content.End-1, doc.Content.End-1).InsertFile(str(folder/(name+".docx")), Link=False)
@@ -84,7 +88,11 @@ def exercise(word, folder):
     pos = nested.Cell(2, 2).Range.Start
     icon = Path(__file__).with_name("fixtures")/"icon32.png"
     doc.InlineShapes.AddPicture(str(icon), False, True, doc.Range(pos, pos))
-    click = pane_actions(doc)
+    if hidden:
+        from hidden_pane import actions
+        click = actions(word, doc)
+    else:
+        click = pane_actions(doc)
     click("-Open", "-OpenOnly")
     doc.Content.Select()
     original = doc.Content.Text
@@ -144,8 +152,10 @@ def exercise(word, folder):
     click("시험 deep stable")
     saved = folder/"combined.docx"
     doc.SaveAs2(str(saved), FileFormat=16, AddToRecentFiles=False)
+    if hidden:
+        click("close")
     doc.Close(0)
-    reopened = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False)
+    reopened = word.Documents.Open(str(saved), ReadOnly=True, AddToRecentFiles=False, Visible=not hidden)
     result = fingerprint(reopened)
     reopened_text = reopened.Content.Text
     if final != reopened_text:

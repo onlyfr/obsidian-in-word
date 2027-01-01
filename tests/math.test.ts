@@ -54,6 +54,8 @@ const CORPUS: [string, string][] = [
   [r`\left| x \right|`, r`\left| x \right|`],
   [r`\left\langle a \middle| b \right\rangle`, r`\left\langle a \middle| b \right\rangle`],
   [r`\binom{n}{k}`, r`\binom{n}{k}`],
+  [r`\begin{array}{lr|c} a & b & c \\ d & e & f \end{array}`,r`\begin{array}{lr|c} a & b & c \\ d & e & f \end{array}`],
+  [r`\begin{array}{lcr} a & b & c \\ d & e & f \end{array}`,r`\begin{array}{lcr} a & b & c \\ d & e & f \end{array}`],
   [r`\begin{matrix} a & b \\ c & d \end{matrix}`, r`\begin{matrix} a & b \\ c & d \end{matrix}`],
   [r`\begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}`, r`\begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}`],
   [r`\begin{bmatrix} a & b \\ c & d \end{bmatrix}`, r`\begin{bmatrix} a & b \\ c & d \end{bmatrix}`],
@@ -125,4 +127,12 @@ it("removes TeX line comments and retains escaped percents",()=>{
  const aligned="\\begin{aligned}x&=1\\\\% ignore }\ny&=2\\end{aligned}";
  expect(latexToOmml(aligned,true)).toBeTruthy();
  expect(latexToOmml(aligned,true)).toBe(latexToOmml(aligned.replace("% ignore }",""),true));
+});
+
+it("reads grouped Word column counts and rejects malformed alignment metadata",()=>{
+ const source=latexToOmml(r`\begin{array}{ll} x & y \end{array}`)!;
+ const grouped=source.replace(/<m:mcs>.*?<\/m:mcs>/,'<m:mcs><m:mc><m:mcPr><m:count m:val="2"/><m:mcJc m:val="left"/></m:mcPr></m:mc></m:mcs>');
+ expect(ommlToLatex(grouped)?.latex).toContain("{ll}");
+ expect(ommlToLatex(grouped.replace('m:val="2"','m:val="99"'))).toBeNull();
+ expect(ommlToLatex(grouped.replace('m:val="left"','m:val="invalid"'))).toBeNull();
 });

@@ -134,6 +134,24 @@ function delimLatex(ch: string): string {
   return d;
 }
 
+// Word groups consecutive columns with identical alignment under m:count.
+function matrixSpec(m: Element): string {
+  const columns=child(child(m,"mPr"),"mcs");
+  const row=child(m,"mr");
+  const n=row ? kids(row).filter(c=>c.localName==="e").length : 0;
+  if(!columns) return "c".repeat(n);
+  let spec="";
+  for(const column of kids(columns).filter(c=>c.localName==="mc")) {
+    const pr=child(column,"mcPr");
+    const count=Number(valOf(child(pr,"count"))??"1");
+    const align=valOf(child(pr,"mcJc"))??"center";
+    if(!Number.isInteger(count) || count<1 || count>n-spec.length || !["left","center","right"].includes(align))
+      return unsupported("matrix columns");
+    spec+=align[0].repeat(count);
+  }
+  return spec.padEnd(n,"c");
+}
+
 function matrixBody(m: Element): string {
   const rows = kids(m)
     .filter((r) => r.localName === "mr")
@@ -165,7 +183,7 @@ function delimToLatex(el: Element): Piece {
     const o = only[0];
     if (o.localName === "m") {
       const env = ({ "()": "pmatrix", "[]": "bmatrix", "{}": "Bmatrix", "||": "vmatrix", "\u2016\u2016": "Vmatrix" } as Record<string, string>)[beg + end];
-      if (env) return { s: `\\begin{${env}} ${matrixBody(o)} \\end{${env}}`, atomic: true };
+      if (env && !/[lr]/.test(matrixSpec(o))) return { s: `\\begin{${env}} ${matrixBody(o)} \\end{${env}}`, atomic: true };
     }
     if (o.localName === "f" && valOf(child(child(o, "fPr"), "type")) === "noBar" && beg === "(" && end === ")")
       return { s: `\\binom${group(sub(o, "num").s)}${group(sub(o, "den").s)}`, atomic: true };
@@ -180,7 +198,7 @@ function delimToLatex(el: Element): Piece {
         .map(row=>kids(row).filter(c=>c.localName==="e").map(c=>seqToLatex(c).s)));
       if(sides[0].length && sides[0].length===sides[1].length &&
          sides.every(rows=>rows[0].length && rows.every(r=>r.length===rows[0].length))) {
-        const spec=sides.map(rows=>"c".repeat(rows[0].length)).join("|");
+        const spec=matrices.map(([m])=>matrixSpec(m)).join("|");
         const rows=sides[0].map((left,i)=>left.concat(sides[1][i]).join(" & "));
         return {s:"\\begin{array}{"+spec+"} "+rows.join(" \\\\ ")+" \\end{array}",atomic:true};
       }
@@ -233,8 +251,12 @@ function nodeToLatex(el: Element): Piece {
     }
     case "d":
       return delimToLatex(el);
-    case "m":
-      return { s: `\\begin{matrix} ${matrixBody(el)} \\end{matrix}`, atomic: true };
+    case "m": {
+      const spec=matrixSpec(el);
+      const array=/[lr]/.test(spec);
+      const env=array?"array":"matrix";
+      return {s:"\\begin{"+env+"}"+(array?"{"+spec+"}":"")+" "+matrixBody(el)+" \\end{"+env+"}",atomic:true};
+    }
     case "eqArr":
       return { s: `\\begin{aligned} ${eqArrBody(el)} \\end{aligned}`, atomic: true };
     case "acc": {

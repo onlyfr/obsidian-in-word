@@ -13,7 +13,12 @@ using ObsidianInWord.Launcher;
 namespace ObsidianInWord.NativePane
 {
     [ComVisible(true), Guid("B25E7D3B-3658-44AB-9502-71BBD0FBC878"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    public interface IRibbonActions { [DispId(1)] void OpenEditor(IRibbonControl control); }
+    public interface IRibbonActions {
+        [DispId(1)] void OpenEditor(IRibbonControl control);
+#if TEST_HIDDEN
+        [DispId(2)] string Fixture(string action, object window);
+#endif
+    }
 
     [ComVisible(true), Guid("EA0FD484-E7CD-4CBE-BA43-C3379B613B9C"), ClassInterface(ClassInterfaceType.None), ComDefaultInterface(typeof(IRibbonActions))]
     public sealed class Addin : IOfficeConnection, IRibbonExtensibility, ICustomTaskPaneConsumer, IRibbonActions
@@ -52,11 +57,43 @@ namespace ObsidianInWord.NativePane
             pane.Width = 380;
             pane.Visible = true;
         }
-        public void OnConnection(object app,int mode,object instance,ref Array custom) {}
+        public void OnConnection(object app,int mode,object instance,ref Array custom) {
+#if TEST_HIDDEN
+            dispatcher=new Control();
+            _=dispatcher.Handle;
+            ((dynamic)instance).Object=this;
+#endif
+        }
+#if TEST_HIDDEN
+        // The automation client may enter through an MTA. WebView2 and Word
+        // both require the original Word UI thread, even with no visible form.
+        private Control dispatcher;
+        private EditorControl fixture;
+        public string Fixture(string action,object window) {
+            if(dispatcher.InvokeRequired)
+                return (string)dispatcher.Invoke(new Func<string>(()=>Fixture(action,window)));
+            if(action=="open") {
+                fixture=new EditorControl {OwnerWindow=window,Width=380,Height=800};
+                var host=new Form {Width=400,Height=820,ShowInTaskbar=false};
+                host.Controls.Add(fixture);
+                _=host.Handle;
+                _=fixture.Handle;
+            }
+            if(action=="close") { fixture.Parent.Dispose(); fixture=null; return "closed"; }
+            return fixture.ActionForTest(action);
+        }
+#endif
         public void OnStartupComplete(ref Array custom) {}
         public void OnAddInsUpdate(ref Array custom) {}
         public void OnBeginShutdown(ref Array custom) { panes.Clear(); factory=null; }
-        public void OnDisconnection(int mode,ref Array custom) { panes.Clear(); factory=null; }
+        public void OnDisconnection(int mode,ref Array custom) {
+#if TEST_HIDDEN
+            fixture?.Parent?.Dispose();
+            dispatcher?.Dispose();
+#endif
+            panes.Clear();
+            factory=null;
+        }
     }
 
     [ProgId("ObsidianInWord.NativeEditorControl"), ComVisible(true), Guid("76BB8C3A-746A-4C5D-A9EC-6066B73F4C8A"), ClassInterface(ClassInterfaceType.AutoDispatch)]
@@ -100,6 +137,19 @@ namespace ObsidianInWord.NativePane
                 button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             }
         }
+#if TEST_HIDDEN
+        private string testStatus="";
+        internal string ActionForTest(string action) {
+            if(action=="read" || action=="apply") {
+                testStatus="";
+                var button=action=="read" ? read : apply;
+                if(!button.Enabled) throw new InvalidOperationException("Disabled button");
+                typeof(Button).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)
+                    .Invoke(button,new object[]{EventArgs.Empty});
+            }
+            return testStatus;
+        }
+#endif
         private bool pickingFolder;
         private bool darkTheme;
         private bool applying;
@@ -128,7 +178,14 @@ namespace ObsidianInWord.NativePane
                 Controls.Add(web);
                 // WinForms docks in reverse z-order. Reserve every visible top button before filling the remainder.
                 web.BringToFront();
+#if TEST_HIDDEN
+                testStatus="initializing";
+                _=web.Handle;
+#endif
                 await web.EnsureCoreWebView2Async();
+#if TEST_HIDDEN
+                testStatus="initialized";
+#endif
                 if (IsDisposed || web.IsDisposed) return;
                 var core = web.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed=false;
@@ -137,6 +194,9 @@ namespace ObsidianInWord.NativePane
                     if (args.Source!=EditorUrl) return;
                     string message;
                     try { message=args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+#if TEST_HIDDEN
+                    if(message.StartsWith("fixture:")) { testStatus=message.Substring(8); return; }
+#endif
                     if(message.StartsWith("apply:",StringComparison.Ordinal)) return;
                     if(pendingRead!=null && (message=="read-ok:"+pendingRead || message=="read-cancel:"+pendingRead)) {
                         pendingRead=null;
@@ -205,7 +265,11 @@ namespace ObsidianInWord.NativePane
                 core.NewWindowRequested += (_,args) => args.Handled=true;
                 core.Navigate(EditorUrl);
             }
-            catch (Exception error) { if (!IsDisposed) { var label = new Label {Dock=DockStyle.Fill,Text=Ui("편집기를 열 수 없습니다. ")+error.Message}; Controls.Add(label); label.BringToFront(); } }
+            catch (Exception error) {
+#if TEST_HIDDEN
+                testStatus="failed "+error.ToString();
+#endif
+                if (!IsDisposed) { var label = new Label {Dock=DockStyle.Fill,Text=Ui("편집기를 열 수 없습니다. ")+error.Message}; Controls.Add(label); label.BringToFront(); } }
         }
     }
 }

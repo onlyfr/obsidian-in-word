@@ -335,6 +335,9 @@ def prepare_editor(cleanup, repo, dll, options):
     if options.deep_public:
         from deep_public import prepare
         prepare(options.deep_public,fixture,editor)
+        if options.hidden:
+            from hidden_pane import build
+            build(repo, fixture, dll)
     if options.public:
         from public_docs import prepare
         data.sample = prepare(Path(options.public), fixture, editor)
